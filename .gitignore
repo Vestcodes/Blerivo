@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+target/
+.turbo/
+.astro/
+*.tsbuildinfo
+.env
+.env.*
+.DS_Store
+*.apk
+*.xapk
+*.apks
+*.apkm
+jadx/
