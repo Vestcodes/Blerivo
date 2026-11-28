@@ -1,0 +1,30 @@
+name: Bug report
+description: Something in Blerivo does not work as expected.
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Wearable
+      description: Brand, model and the name it advertises over Bluetooth, if the bug involves a device.
+      placeholder: Fire-Boltt Ninja Call Pro, advertises "FB Ninja Call Pro"
+  - type: input
+    id: package
+    attributes:
+      label: Package and version
+      placeholder: "@blerivo/core 0.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or bytes
+      description: Relevant logs or captured frames. Remove any personal or health data first.
+      render: text
