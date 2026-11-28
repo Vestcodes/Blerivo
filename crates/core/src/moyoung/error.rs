@@ -8,6 +8,7 @@ pub enum Error {
     OversizedFrame { expected: usize, actual: usize },
     ContinuationWithoutStart,
     InvalidActivityLength { length: usize },
+    ClockOutOfRange,
 }
 
 impl fmt::Display for Error {
@@ -32,6 +33,7 @@ impl fmt::Display for Error {
                     "today's activity value has {length} bytes, expected 9 or 12"
                 )
             }
+            Error::ClockOutOfRange => write!(formatter, "time is outside the watch clock range"),
         }
     }
 }
