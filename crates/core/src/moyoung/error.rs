@@ -10,6 +10,8 @@ pub enum Error {
     InvalidActivityLength { length: usize },
     ClockOutOfRange,
     InvalidRecordLength { length: usize, record_length: usize },
+    InvalidPartIndex { index: u8 },
+    EmptyPayload,
 }
 
 impl fmt::Display for Error {
@@ -42,6 +44,10 @@ impl fmt::Display for Error {
                 formatter,
                 "{length} bytes are not whole {record_length}-byte records"
             ),
+            Error::InvalidPartIndex { index } => {
+                write!(formatter, "part index {index} is not 0 to 7")
+            }
+            Error::EmptyPayload => write!(formatter, "reply payload is empty"),
         }
     }
 }
