@@ -1,5 +1,8 @@
-# WearMesh
+# Blerivo
 
-Open-source Bluetooth protocols for the smartwatches India actually wears.
+Blerivo is an India-first, open-source wearable connectivity framework that enables seamless integration of
+smartwatches, fitness bands, smart rings, and health sensors through Bluetooth Low Energy (BLE), vendor APIs, and health
+platforms. Built to make India's diverse wearable ecosystem accessible to developers, Blerivo provides a unified,
+vendor-agnostic interface for wearable health data, with global interoperability at its core.
 
 Apache-2.0. A Vestcodes project.
