@@ -1,0 +1,11 @@
+{
+  "name": "@blerivo/core",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "scripts": {
+    "build": "cargo build -p blerivo-core --release",
+    "lint": "cargo fmt -p blerivo-core --check && cargo clippy -p blerivo-core --all-targets -- -D warnings",
+    "test": "cargo test -p blerivo-core"
+  }
+}
