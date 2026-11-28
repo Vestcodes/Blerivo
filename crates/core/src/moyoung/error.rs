@@ -9,6 +9,7 @@ pub enum Error {
     ContinuationWithoutStart,
     InvalidActivityLength { length: usize },
     ClockOutOfRange,
+    InvalidRecordLength { length: usize, record_length: usize },
 }
 
 impl fmt::Display for Error {
@@ -34,6 +35,13 @@ impl fmt::Display for Error {
                 )
             }
             Error::ClockOutOfRange => write!(formatter, "time is outside the watch clock range"),
+            Error::InvalidRecordLength {
+                length,
+                record_length,
+            } => write!(
+                formatter,
+                "{length} bytes are not whole {record_length}-byte records"
+            ),
         }
     }
 }
