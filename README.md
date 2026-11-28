@@ -5,4 +5,13 @@ smartwatches, fitness bands, smart rings, and health sensors through Bluetooth L
 platforms. Built to make India's diverse wearable ecosystem accessible to developers, Blerivo provides a unified,
 vendor-agnostic interface for wearable health data, with global interoperability at its core.
 
+## Development
+
+```bash
+pnpm install
+pnpm run ci
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, the repository layout and the rules for protocol work.
+
 Apache-2.0. A Vestcodes project.
