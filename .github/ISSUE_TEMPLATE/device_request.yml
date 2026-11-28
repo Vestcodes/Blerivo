@@ -1,0 +1,30 @@
+name: Device support request
+description: Ask for a smartwatch, band, ring or sensor to be supported.
+labels: [device-request]
+body:
+  - type: input
+    id: device
+    attributes:
+      label: Wearable
+      description: Brand and model.
+      placeholder: Noise ColorFit Pro 6
+    validations:
+      required: true
+  - type: input
+    id: companion-app
+    attributes:
+      label: Companion app
+      description: The phone app the wearable pairs with, and its Play Store package if you know it.
+      placeholder: NoiseFit (com.noisefit)
+    validations:
+      required: true
+  - type: input
+    id: advertised-name
+    attributes:
+      label: Advertised Bluetooth name
+      description: The name the wearable shows in a Bluetooth scan, if you know it.
+  - type: textarea
+    id: data
+    attributes:
+      label: Data you need
+      description: Steps, sleep, heart rate, SpO2, stress, HRV, temperature or anything else.
