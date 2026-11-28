@@ -7,6 +7,7 @@ pub enum Error {
     TruncatedFrame { expected: usize, actual: usize },
     OversizedFrame { expected: usize, actual: usize },
     ContinuationWithoutStart,
+    InvalidActivityLength { length: usize },
 }
 
 impl fmt::Display for Error {
@@ -24,6 +25,12 @@ impl fmt::Display for Error {
             }
             Error::ContinuationWithoutStart => {
                 write!(formatter, "continuation chunk arrived before a frame start")
+            }
+            Error::InvalidActivityLength { length } => {
+                write!(
+                    formatter,
+                    "today's activity value has {length} bytes, expected 9 or 12"
+                )
             }
         }
     }
