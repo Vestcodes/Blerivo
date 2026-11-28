@@ -1,9 +1,9 @@
 use super::{Error, encode_frame};
+use crate::time::MinuteOfDay;
 
 const SLEEP_TODAY_COMMAND: u8 = 0x32;
 const RECORD_LENGTH: usize = 3;
 const HOURS_PER_DAY: u16 = 24;
-const MINUTES_PER_HOUR: u16 = 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SleepStage {
@@ -25,10 +25,6 @@ impl From<u8> for SleepStage {
         }
     }
 }
-
-/// Minutes since local midnight.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct MinuteOfDay(pub u16);
 
 /// A stage that starts at `starts_at` and lasts until the next record's start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +54,7 @@ fn sleep_record([stage, hour, minute]: &[u8; RECORD_LENGTH]) -> SleepRecord {
     let minute = u16::from(*minute);
     SleepRecord {
         stage: SleepStage::from(*stage),
-        starts_at: MinuteOfDay(hour * MINUTES_PER_HOUR + minute),
+        starts_at: MinuteOfDay::at(hour, minute),
     }
 }
 

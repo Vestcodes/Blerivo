@@ -1,6 +1,7 @@
 use std::ops::RangeInclusive;
 
-use super::{Error, MinuteOfDay, encode_frame};
+use super::{Error, encode_frame};
+use crate::time::MinuteOfDay;
 
 const TIMED_HEART_RATE_COMMAND: u8 = 0x35;
 const LAST_PART_INDEX: u8 = 7;
