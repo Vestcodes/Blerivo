@@ -2,7 +2,8 @@ use super::bytes::{byte_at, date_at, u16_at, u32_at};
 use super::packets::first_items;
 use super::{Error, WatchTime};
 use crate::long_frame::LongFrame;
-use crate::time::LocalDate;
+use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use crate::time::{LocalDate, UtcOffset};
 
 const HEALTH_DATA_COMMAND: u16 = 0x0004;
 const GET_OPERATION: u8 = 0x00;
@@ -44,6 +45,28 @@ pub struct Spo2Block {
     pub date: LocalDate,
     pub has_more: bool,
     pub readings: Vec<Spo2Reading>,
+}
+
+impl Spo2Block {
+    /// Spot readings, so each sample starts and ends at its reading.
+    pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+        self.readings
+            .iter()
+            .map(|reading| {
+                let at = reading
+                    .measured_at
+                    .instant(offset)
+                    .ok_or(InstantOutOfRange)?;
+                Ok(Sample {
+                    start: at,
+                    end: at,
+                    measurement: Measurement::OxygenSaturation {
+                        percent: reading.percent,
+                    },
+                })
+            })
+            .collect()
+    }
 }
 
 /// The vendor states no unit for `stress` and no meaning for `extra`.
@@ -136,6 +159,7 @@ fn block_items(payload: &[u8]) -> Result<Vec<[u8; ITEM_LENGTH]>, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::UnixSeconds;
     use crate::touchgui::LONG_FRAME_WRITE_LENGTH;
 
     const SPO2_BLOCK: [u8; 45] = [
@@ -205,6 +229,40 @@ mod tests {
                     spo2(1_795_918_200, 98, 58),
                 ],
             })
+        );
+    }
+
+    #[test]
+    fn turns_spo2_readings_into_instant_samples() {
+        let india = UtcOffset { minutes: 330 };
+        let samples = decode_spo2_block(&SPO2_BLOCK).unwrap().samples(india);
+
+        assert_eq!(
+            samples,
+            Ok([
+                (1_795_897_800, 97),
+                (1_795_898_100, 96),
+                (1_795_898_400, 98)
+            ]
+            .map(|(seconds, percent)| Sample {
+                start: UnixSeconds(seconds),
+                end: UnixSeconds(seconds),
+                measurement: Measurement::OxygenSaturation { percent },
+            })
+            .to_vec())
+        );
+    }
+
+    #[test]
+    fn rejects_an_spo2_reading_before_1970() {
+        let block = Spo2Block {
+            readings: vec![spo2(0, 97, 61)],
+            ..decode_spo2_block(&SPO2_BLOCK).unwrap()
+        };
+
+        assert_eq!(
+            block.samples(UtcOffset { minutes: 330 }),
+            Err(InstantOutOfRange)
         );
     }
 

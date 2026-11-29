@@ -1,7 +1,8 @@
 use super::Error;
 use super::bytes::{byte_at, date_at, u16_at, u32_at};
 use super::packets::{first_items, packet, packets_from};
-use crate::time::{LocalDate, MinuteOfDay};
+use crate::readings::{InstantOutOfRange, Sample, StepSample, slot_samples};
+use crate::time::{LocalDate, LocalDay, MinuteOfDay, UtcOffset};
 
 const HEADER_SERIAL: u8 = 1;
 const SUMMARY_SERIAL: u8 = 2;
@@ -60,6 +61,30 @@ pub struct StepsDay {
     pub slots: Vec<StepSlot>,
 }
 
+impl StepsDay {
+    /// One step count per slot; the watch keeps local time, so `offset` is the one in force that day.
+    pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let readings = (0u32..)
+            .zip(&self.slots)
+            .map(|(index, slot)| self.step_sample(index, slot))
+            .collect::<Result<Vec<_>, _>>()?;
+        let day = LocalDay {
+            date: self.date,
+            offset,
+        };
+        slot_samples(day, &readings, u16::from(self.slot_minutes))
+    }
+
+    fn step_sample(&self, index: u32, slot: &StepSlot) -> Result<StepSample, InstantOutOfRange> {
+        let minute = u32::from(self.first_slot_at.0) + index * u32::from(self.slot_minutes);
+        let starts_at = u16::try_from(minute).map_err(|_| InstantOutOfRange)?;
+        Ok(StepSample {
+            starts_at: MinuteOfDay(starts_at),
+            steps: slot.steps,
+        })
+    }
+}
+
 struct BitField {
     shift: u32,
     width: u32,
@@ -110,6 +135,8 @@ fn step_slot(item: [u8; ITEM_LENGTH]) -> StepSlot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::readings::Measurement;
+    use crate::time::UnixSeconds;
 
     const HEADER: [u8; 18] = [
         0x01, 0x09, 0xEA, 0x07, 0x0B, 0x1D, 0x68, 0x01, 0x0F, 0x04, 0x04, 0x00, 0x00, 0x00, 0x00,
@@ -182,6 +209,42 @@ mod tests {
                     },
                 ],
             })
+        );
+    }
+
+    #[test]
+    fn turns_each_slot_into_a_step_count_from_the_first_slot_minute() {
+        let india = UtcOffset { minutes: 330 };
+        let expected: Vec<Sample> = [
+            (1_795_912_200, 1_795_913_100, 120),
+            (1_795_913_100, 1_795_914_000, 4095),
+            (1_795_914_000, 1_795_914_900, 0),
+            (1_795_914_900, 1_795_915_800, 300),
+        ]
+        .into_iter()
+        .map(|(start, end, steps)| Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement: Measurement::StepCount(steps),
+        })
+        .collect();
+
+        assert_eq!(
+            decode_steps_day(&packets()).unwrap().samples(india),
+            Ok(expected)
+        );
+    }
+
+    #[test]
+    fn rejects_a_slot_beyond_the_minute_range() {
+        let day = StepsDay {
+            first_slot_at: MinuteOfDay(u16::MAX),
+            ..decode_steps_day(&packets()).unwrap()
+        };
+
+        assert_eq!(
+            day.samples(UtcOffset { minutes: 0 }),
+            Err(InstantOutOfRange)
         );
     }
 
