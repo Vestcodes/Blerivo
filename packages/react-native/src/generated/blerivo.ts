@@ -6,7 +6,7 @@
 import nativeModule from "./blerivo-ffi";
 import { type UniffiRustFutureContinuationCallback, type UniffiForeignFutureDroppedCallback, type UniffiForeignFutureDroppedCallbackStruct,
 } from "./blerivo-ffi";
-import { type FfiConverter, type UniffiByteArray, type UniffiGcObject, type UniffiHandle, type UniffiObjectFactory, AbstractFfiConverterByteArray, Cursor, FfiConverterArray, FfiConverterArrayBuffer, FfiConverterBool, FfiConverterInt16, FfiConverterObject, FfiConverterOptional, FfiConverterUInt16, FfiConverterUInt32, FfiConverterUInt64, FfiConverterUInt8, RustBuffer, UniffiAbstractObject, UniffiEnum, UniffiError, UniffiInternalError, UniffiRustCaller, destructorGuardSymbol, pointerLiteralSymbol, uniffiCreateFfiConverterString, uniffiCreateRecord, uniffiTypeNameSymbol, variantOrdinalSymbol,
+import { type FfiConverter, type UniffiByteArray, type UniffiGcObject, type UniffiHandle, type UniffiObjectFactory, AbstractFfiConverterByteArray, Cursor, FfiConverterArray, FfiConverterArrayBuffer, FfiConverterBool, FfiConverterInt16, FfiConverterInt32, FfiConverterObject, FfiConverterOptional, FfiConverterUInt16, FfiConverterUInt32, FfiConverterUInt8, RustBuffer, UniffiAbstractObject, UniffiEnum, UniffiError, UniffiInternalError, UniffiRustCaller, destructorGuardSymbol, pointerLiteralSymbol, uniffiCreateFfiConverterString, uniffiCreateRecord, uniffiTypeNameSymbol, variantOrdinalSymbol,
 } from "@ubjs/core";
 const uniffiCaller = new UniffiRustCaller(() => ({ code: 0 }));
 
@@ -862,61 +862,56 @@ const FfiConverterTypeMergedSample = (() => {
     return new FFIConverter();
 })();
 
-export type MoyoungConfig = {
-    now: LocalDateTime,
-    utcOffsetMinutes: number,
+/**
+ * The phone's Java time zone, which a Noise_Wear watch takes with the clock.
+ */
+export type NoiseWearTimeZone = {
+    id: string,
     /**
-     * When the watch was first bound, in milliseconds since 1970; on a first bind, now, kept once the sync finishes.
+     * The standard offset, without daylight saving.
      */
-    bindTimeMilliseconds?: bigint,
+    offsetSeconds: number,
     /**
-     * The function bits of the watch's FEEA advertisement.
+     * The zone's daylight-saving shift, whether or not it is in force now.
      */
-    functionBits?: number,
-    historyDays: number
+    dstSavingsSeconds: number
 }
 
 /**
- * Generated factory for {@link MoyoungConfig} record objects.
+ * Generated factory for {@link NoiseWearTimeZone} record objects.
  */
-export const MoyoungConfig = (() => {
+export const NoiseWearTimeZone = (() => {
     const defaults = () => ({
     });
     const create = (() => {
-        return uniffiCreateRecord<MoyoungConfig, ReturnType<typeof defaults>>(defaults);
+        return uniffiCreateRecord<NoiseWearTimeZone, ReturnType<typeof defaults>>(defaults);
     })();
     return Object.freeze({
         create,
         new: create,
-        defaults: () => Object.freeze(defaults()) as Partial<MoyoungConfig>,
+        defaults: () => Object.freeze(defaults()) as Partial<NoiseWearTimeZone>,
     });
 })();
 
-const FfiConverterTypeMoyoungConfig = (() => {
-    type TypeName = MoyoungConfig;
+const FfiConverterTypeNoiseWearTimeZone = (() => {
+    type TypeName = NoiseWearTimeZone;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
         readFromCursor(c: Cursor): TypeName {
             return {
-                now: FfiConverterTypeLocalDateTime.readFromCursor(c), 
-                utcOffsetMinutes: FfiConverterInt16.readFromCursor(c), 
-                bindTimeMilliseconds: FfiConverterOptionalUInt64.readFromCursor(c), 
-                functionBits: FfiConverterOptionalUInt16.readFromCursor(c), 
-                historyDays: FfiConverterUInt8.readFromCursor(c)
+                id: FfiConverterString.readFromCursor(c), 
+                offsetSeconds: FfiConverterInt32.readFromCursor(c), 
+                dstSavingsSeconds: FfiConverterUInt32.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: Cursor): void {
-            FfiConverterTypeLocalDateTime.writeIntoCursor(value.now, c);
-            FfiConverterInt16.writeIntoCursor(value.utcOffsetMinutes, c);
-            FfiConverterOptionalUInt64.writeIntoCursor(value.bindTimeMilliseconds, c);
-            FfiConverterOptionalUInt16.writeIntoCursor(value.functionBits, c);
-            FfiConverterUInt8.writeIntoCursor(value.historyDays, c);
+            FfiConverterString.writeIntoCursor(value.id, c);
+            FfiConverterInt32.writeIntoCursor(value.offsetSeconds, c);
+            FfiConverterUInt32.writeIntoCursor(value.dstSavingsSeconds, c);
         }
         allocationSize(value: TypeName): number {
-            return FfiConverterTypeLocalDateTime.allocationSize(value.now) +
-             FfiConverterInt16.allocationSize(value.utcOffsetMinutes) +
-             FfiConverterOptionalUInt64.allocationSize(value.bindTimeMilliseconds) +
-             FfiConverterOptionalUInt16.allocationSize(value.functionBits) +
-             FfiConverterUInt8.allocationSize(value.historyDays);
+            return FfiConverterString.allocationSize(value.id) +
+             FfiConverterInt32.allocationSize(value.offsetSeconds) +
+             FfiConverterUInt32.allocationSize(value.dstSavingsSeconds);
             
         }
     };
@@ -1261,6 +1256,58 @@ const FfiConverterTypeProgress = (() => {
 })();
 
 /**
+ * The phone's time zone as a Ryeex clock push names it.
+ */
+export type RyeexTimeZone = {
+    /**
+     * The IANA id, such as `Asia/Kolkata`.
+     */
+    id: string,
+    /**
+     * Whether daylight saving is in force now.
+     */
+    daylightSaving: boolean
+}
+
+/**
+ * Generated factory for {@link RyeexTimeZone} record objects.
+ */
+export const RyeexTimeZone = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<RyeexTimeZone, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<RyeexTimeZone>,
+    });
+})();
+
+const FfiConverterTypeRyeexTimeZone = (() => {
+    type TypeName = RyeexTimeZone;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: Cursor): TypeName {
+            return {
+                id: FfiConverterString.readFromCursor(c), 
+                daylightSaving: FfiConverterBool.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: Cursor): void {
+            FfiConverterString.writeIntoCursor(value.id, c);
+            FfiConverterBool.writeIntoCursor(value.daylightSaving, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.id) +
+             FfiConverterBool.allocationSize(value.daylightSaving);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
  * One service-data entry: its 16-bit UUID and the bytes after it.
  */
 export type ServiceData = {
@@ -1346,6 +1393,62 @@ const FfiConverterTypeSourceSamples = (() => {
         allocationSize(value: TypeName): number {
             return FfiConverterString.allocationSize(value.source) +
              FfiConverterSequenceTypeSample.allocationSize(value.samples);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * What every driver needs before it connects.
+ */
+export type SyncSettings = {
+    now: LocalDateTime,
+    /**
+     * The offset in force now, daylight saving included.
+     */
+    utcOffsetMinutes: number,
+    /**
+     * Days before today to read; drivers whose watch decides what it sends ignore it.
+     */
+    historyDays: number
+}
+
+/**
+ * Generated factory for {@link SyncSettings} record objects.
+ */
+export const SyncSettings = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<SyncSettings, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<SyncSettings>,
+    });
+})();
+
+const FfiConverterTypeSyncSettings = (() => {
+    type TypeName = SyncSettings;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: Cursor): TypeName {
+            return {
+                now: FfiConverterTypeLocalDateTime.readFromCursor(c), 
+                utcOffsetMinutes: FfiConverterInt16.readFromCursor(c), 
+                historyDays: FfiConverterUInt8.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: Cursor): void {
+            FfiConverterTypeLocalDateTime.writeIntoCursor(value.now, c);
+            FfiConverterInt16.writeIntoCursor(value.utcOffsetMinutes, c);
+            FfiConverterUInt8.writeIntoCursor(value.historyDays, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterTypeLocalDateTime.allocationSize(value.now) +
+             FfiConverterInt16.allocationSize(value.utcOffsetMinutes) +
+             FfiConverterUInt8.allocationSize(value.historyDays);
             
         }
     };
@@ -1679,6 +1782,136 @@ const FfiConverterTypeEvent = (() => {
     return new FFIConverter();
 })();
 
+/**
+ * NoiseFit binds a FitCloud watch on a new pairing and logs in on every later connect.
+ */
+export enum FitCloudAuth {
+    Bind,
+    Login
+}
+
+const FfiConverterTypeFitCloudAuth = (() => {
+    type TypeName = FitCloudAuth;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: Cursor): TypeName {
+            switch (c.readI32()) {
+                case 1: return FitCloudAuth.Bind;
+                case 2: return FitCloudAuth.Login;
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        writeIntoCursor(value: TypeName, c: Cursor): void {
+            switch (value) {
+                case FitCloudAuth.Bind: return c.writeI32(1);
+                case FitCloudAuth.Login: return c.writeI32(2);
+            }
+        }
+        allocationSize(value: TypeName): number {
+            return 4;
+        }
+    }
+    return new FFIConverter();
+})();
+
+export enum HourFormat {
+    TwelveHour,
+    TwentyFourHour
+}
+
+const FfiConverterTypeHourFormat = (() => {
+    type TypeName = HourFormat;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: Cursor): TypeName {
+            switch (c.readI32()) {
+                case 1: return HourFormat.TwelveHour;
+                case 2: return HourFormat.TwentyFourHour;
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        writeIntoCursor(value: TypeName, c: Cursor): void {
+            switch (value) {
+                case HourFormat.TwelveHour: return c.writeI32(1);
+                case HourFormat.TwentyFourHour: return c.writeI32(2);
+            }
+        }
+        allocationSize(value: TypeName): number {
+            return 4;
+        }
+    }
+    return new FFIConverter();
+})();
+
+/**
+ * A history a KaHa watch keeps by day; which ones it keeps follows from its watch type.
+ */
+export enum KahaHistory {
+    Steps,
+    Sleep,
+    HeartRate,
+    SkinTemperature,
+    Spo2
+}
+
+const FfiConverterTypeKahaHistory = (() => {
+    type TypeName = KahaHistory;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: Cursor): TypeName {
+            switch (c.readI32()) {
+                case 1: return KahaHistory.Steps;
+                case 2: return KahaHistory.Sleep;
+                case 3: return KahaHistory.HeartRate;
+                case 4: return KahaHistory.SkinTemperature;
+                case 5: return KahaHistory.Spo2;
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        writeIntoCursor(value: TypeName, c: Cursor): void {
+            switch (value) {
+                case KahaHistory.Steps: return c.writeI32(1);
+                case KahaHistory.Sleep: return c.writeI32(2);
+                case KahaHistory.HeartRate: return c.writeI32(3);
+                case KahaHistory.SkinTemperature: return c.writeI32(4);
+                case KahaHistory.Spo2: return c.writeI32(5);
+            }
+        }
+        allocationSize(value: TypeName): number {
+            return 4;
+        }
+    }
+    return new FFIConverter();
+})();
+
+/**
+ * Whether the KaHa watch type takes the phone-type command after the clock.
+ */
+export enum KahaPhoneTypeCommand {
+    Supported,
+    Unsupported
+}
+
+const FfiConverterTypeKahaPhoneTypeCommand = (() => {
+    type TypeName = KahaPhoneTypeCommand;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: Cursor): TypeName {
+            switch (c.readI32()) {
+                case 1: return KahaPhoneTypeCommand.Supported;
+                case 2: return KahaPhoneTypeCommand.Unsupported;
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        writeIntoCursor(value: TypeName, c: Cursor): void {
+            switch (value) {
+                case KahaPhoneTypeCommand.Supported: return c.writeI32(1);
+                case KahaPhoneTypeCommand.Unsupported: return c.writeI32(2);
+            }
+        }
+        allocationSize(value: TypeName): number {
+            return 4;
+        }
+    }
+    return new FFIConverter();
+})();
+
 
 // Error type: MergeError
 export enum MergeError_Tags {
@@ -1817,7 +2050,10 @@ const FfiConverterTypeProtocol = (() => {
 export enum SessionError_Tags {
     InvalidUuid = "InvalidUuid",
     Watch = "Watch",
-    Interrupted = "Interrupted"
+    Interrupted = "Interrupted",
+    InvalidSavedState = "InvalidSavedState",
+    InvalidBluetoothAddress = "InvalidBluetoothAddress",
+    RandomnessUnavailable = "RandomnessUnavailable"
 }
 export const SessionError = (() => {
 
@@ -1929,6 +2165,108 @@ Readonly<{message: string}> {
 
     }
 
+    type InvalidSavedState__interface = {
+        tag: SessionError_Tags.InvalidSavedState
+    };
+    /**
+     * The bytes are not a state this driver saved; forget them and connect without.
+     */
+    class InvalidSavedState_ extends UniffiError implements InvalidSavedState__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "SessionError";
+        readonly tag = SessionError_Tags.InvalidSavedState;
+        constructor() {
+            super("SessionError", "InvalidSavedState");
+        }
+
+        static new(): InvalidSavedState_ {
+            return new InvalidSavedState_();
+        }
+
+        static instanceOf(obj: any): obj is InvalidSavedState_ {
+            return obj.tag === SessionError_Tags.InvalidSavedState;
+        }
+        static hasInner(obj: any): obj is InvalidSavedState_ {
+            return false;
+        }
+
+    }
+
+    type InvalidBluetoothAddress__interface = {
+        tag: SessionError_Tags.InvalidBluetoothAddress
+    };
+    /**
+     * The watch needs its 6-byte Bluetooth address, which iOS cannot read.
+     */
+    class InvalidBluetoothAddress_ extends UniffiError implements InvalidBluetoothAddress__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "SessionError";
+        readonly tag = SessionError_Tags.InvalidBluetoothAddress;
+        constructor() {
+            super("SessionError", "InvalidBluetoothAddress");
+        }
+
+        static new(): InvalidBluetoothAddress_ {
+            return new InvalidBluetoothAddress_();
+        }
+
+        static instanceOf(obj: any): obj is InvalidBluetoothAddress_ {
+            return obj.tag === SessionError_Tags.InvalidBluetoothAddress;
+        }
+        static hasInner(obj: any): obj is InvalidBluetoothAddress_ {
+            return false;
+        }
+
+    }
+
+    type RandomnessUnavailable__interface = {
+        tag: SessionError_Tags.RandomnessUnavailable;
+        inner: 
+Readonly<{message: string}>
+    };
+    /**
+     * The system could not supply the random bytes a first bind needs.
+     */
+    class RandomnessUnavailable_ extends UniffiError implements RandomnessUnavailable__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "SessionError";
+        readonly tag = SessionError_Tags.RandomnessUnavailable;
+        readonly inner: 
+Readonly<{message: string}>;
+        constructor(
+inner: {message: string }) {
+            super("SessionError", "RandomnessUnavailable");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {message: string }): RandomnessUnavailable_ {
+            return new RandomnessUnavailable_(inner);
+        }
+
+        static instanceOf(obj: any): obj is RandomnessUnavailable_ {
+            return obj.tag === SessionError_Tags.RandomnessUnavailable;
+        }
+        static hasInner(obj: any): obj is RandomnessUnavailable_ {
+            return RandomnessUnavailable_.instanceOf(obj);
+        }
+
+        static getInner(obj: RandomnessUnavailable_): 
+Readonly<{message: string}> {
+            return obj.inner;
+        }
+
+    }
+
     function instanceOf(obj: any): obj is SessionError {
         return obj[uniffiTypeNameSymbol] === "SessionError";
     }
@@ -1937,12 +2275,15 @@ Readonly<{message: string}> {
         instanceOf,
   InvalidUuid: InvalidUuid_, 
   Watch: Watch_, 
-  Interrupted: Interrupted_
+  Interrupted: Interrupted_, 
+  InvalidSavedState: InvalidSavedState_, 
+  InvalidBluetoothAddress: InvalidBluetoothAddress_, 
+  RandomnessUnavailable: RandomnessUnavailable_
     });
 
 })();
 export type SessionError = InstanceType<
-    typeof SessionError['InvalidUuid' | 'Watch' | 'Interrupted']
+    typeof SessionError['InvalidUuid' | 'Watch' | 'Interrupted' | 'InvalidSavedState' | 'InvalidBluetoothAddress' | 'RandomnessUnavailable']
 >;
 
 // FfiConverter for enum SessionError
@@ -1954,6 +2295,9 @@ const FfiConverterTypeSessionError = (() => {
                 case 1: return new SessionError.InvalidUuid({value: FfiConverterString.readFromCursor(c) });
                 case 2: return new SessionError.Watch({message: FfiConverterString.readFromCursor(c) });
                 case 3: return new SessionError.Interrupted();
+                case 4: return new SessionError.InvalidSavedState();
+                case 5: return new SessionError.InvalidBluetoothAddress();
+                case 6: return new SessionError.RandomnessUnavailable({message: FfiConverterString.readFromCursor(c) });
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
@@ -1973,6 +2317,20 @@ const FfiConverterTypeSessionError = (() => {
                 }
                 case SessionError_Tags.Interrupted: {
                     c.writeI32(3);
+                    return;
+                }
+                case SessionError_Tags.InvalidSavedState: {
+                    c.writeI32(4);
+                    return;
+                }
+                case SessionError_Tags.InvalidBluetoothAddress: {
+                    c.writeI32(5);
+                    return;
+                }
+                case SessionError_Tags.RandomnessUnavailable: {
+                    c.writeI32(6);
+                    const inner = value.inner;
+                    FfiConverterString.writeIntoCursor(inner.message, c);
                     return;
                 }
                 default:
@@ -1997,6 +2355,185 @@ const FfiConverterTypeSessionError = (() => {
                 case SessionError_Tags.Interrupted: {
                     return 4;
                 }
+                case SessionError_Tags.InvalidSavedState: {
+                    return 4;
+                }
+                case SessionError_Tags.InvalidBluetoothAddress: {
+                    return 4;
+                }
+                case SessionError_Tags.RandomnessUnavailable: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterString.allocationSize(inner.message);
+                    return size;
+                }
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+    }
+    return new FFIConverter();
+})();
+
+
+// Enum: WiiteerDeviceType
+export enum WiiteerDeviceType_Tags {
+    C16 = "C16",
+    N02 = "N02",
+    C16t = "C16t"
+}
+/**
+ * The device type the Wiiteer watch's QR code names.
+ */
+export const WiiteerDeviceType = (() => {
+
+    type C16__interface = {
+        tag: WiiteerDeviceType_Tags.C16
+    };
+    class C16_ extends UniffiEnum implements C16__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "WiiteerDeviceType";
+        readonly tag = WiiteerDeviceType_Tags.C16;
+        constructor() {
+            super("WiiteerDeviceType", "C16");
+        }
+
+        static new(): C16_ {
+            return new C16_();
+        }
+
+        static instanceOf(obj: any): obj is C16_ {
+            return obj.tag === WiiteerDeviceType_Tags.C16;
+        }
+
+    }
+
+    type N02__interface = {
+        tag: WiiteerDeviceType_Tags.N02
+    };
+    class N02_ extends UniffiEnum implements N02__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "WiiteerDeviceType";
+        readonly tag = WiiteerDeviceType_Tags.N02;
+        constructor() {
+            super("WiiteerDeviceType", "N02");
+        }
+
+        static new(): N02_ {
+            return new N02_();
+        }
+
+        static instanceOf(obj: any): obj is N02_ {
+            return obj.tag === WiiteerDeviceType_Tags.N02;
+        }
+
+    }
+
+    type C16t__interface = {
+        tag: WiiteerDeviceType_Tags.C16t;
+        inner: 
+Readonly<{standardOffsetMinutes: number}>
+    };
+    /**
+     * Keeps local standard time, so it takes the zone's offset without daylight saving.
+     */
+    class C16t_ extends UniffiEnum implements C16t__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "WiiteerDeviceType";
+        readonly tag = WiiteerDeviceType_Tags.C16t;
+        readonly inner: 
+Readonly<{standardOffsetMinutes: number}>;
+        constructor(
+inner: {standardOffsetMinutes: number }) {
+            super("WiiteerDeviceType", "C16t");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {standardOffsetMinutes: number }): C16t_ {
+            return new C16t_(inner);
+        }
+
+        static instanceOf(obj: any): obj is C16t_ {
+            return obj.tag === WiiteerDeviceType_Tags.C16t;
+        }
+
+    }
+
+    function instanceOf(obj: any): obj is WiiteerDeviceType {
+        return obj[uniffiTypeNameSymbol] === "WiiteerDeviceType";
+    }
+
+    return Object.freeze({
+        instanceOf,
+  C16: C16_, 
+  N02: N02_, 
+  C16t: C16t_
+    });
+
+})();
+/**
+ * The device type the Wiiteer watch's QR code names.
+ */
+export type WiiteerDeviceType = InstanceType<
+    typeof WiiteerDeviceType['C16' | 'N02' | 'C16t']
+>;
+
+// FfiConverter for enum WiiteerDeviceType
+const FfiConverterTypeWiiteerDeviceType = (() => {
+    type TypeName = WiiteerDeviceType;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: Cursor): TypeName {
+            switch (c.readI32()) {
+                case 1: return new WiiteerDeviceType.C16();
+                case 2: return new WiiteerDeviceType.N02();
+                case 3: return new WiiteerDeviceType.C16t({standardOffsetMinutes: FfiConverterInt16.readFromCursor(c) });
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        writeIntoCursor(value: TypeName, c: Cursor): void {
+            switch (value.tag) {
+                case WiiteerDeviceType_Tags.C16: {
+                    c.writeI32(1);
+                    return;
+                }
+                case WiiteerDeviceType_Tags.N02: {
+                    c.writeI32(2);
+                    return;
+                }
+                case WiiteerDeviceType_Tags.C16t: {
+                    c.writeI32(3);
+                    const inner = value.inner;
+                    FfiConverterInt16.writeIntoCursor(inner.standardOffsetMinutes, c);
+                    return;
+                }
+                default:
+                    // Throwing from here means that WiiteerDeviceType_Tags hasn't matched an ordinal.
+                    throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        allocationSize(value: TypeName): number {
+            switch (value.tag) {
+                case WiiteerDeviceType_Tags.C16: {
+                    return 4;
+                }
+                case WiiteerDeviceType_Tags.N02: {
+                    return 4;
+                }
+                case WiiteerDeviceType_Tags.C16t: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterInt16.allocationSize(inner.standardOffsetMinutes);
+                    return size;
+                }
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
@@ -2010,6 +2547,10 @@ const FfiConverterTypeSessionError = (() => {
 export interface WatchSessionLike {
     
     handle(event: Event) /*throws*/: Progress;
+/**
+ * Bytes to store for this watch whenever they change, even if the sync later fails; pass them to the next session.
+ */
+    savedState(): ArrayBuffer | undefined;
 }
 /**
  * @deprecated Use `WatchSessionLike` instead.
@@ -2033,11 +2574,293 @@ private constructor(pointer: UniffiHandle) {
 }
 
     
-    static moyoung(config: MoyoungConfig): WatchSessionLike {
-    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCall(
+    static appscomm(settings: SyncSettings, savedState: ArrayBuffer | undefined): WatchSessionLike /*throws*/ {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_appscomm(
+        FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
+ * `user_id` is the app's user id, which the watch keeps once bound.
+ */
+    static creek(settings: SyncSettings, savedState: ArrayBuffer | undefined, userId: ArrayBuffer): WatchSessionLike /*throws*/ {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_creek(
+        FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
+        FfiConverterArrayBuffer.lower(userId, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
+ * An unbound watch is bound with its `bluetooth_address`.
+ */
+    static eastapex(settings: SyncSettings, savedState: ArrayBuffer | undefined, bluetoothAddress: ArrayBuffer | undefined, hourFormat: HourFormat): WatchSessionLike /*throws*/ {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_eastapex(
+        FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(bluetoothAddress, nativeModule().rustbuffer_alloc),
+        FfiConverterTypeHourFormat.lower(hourFormat, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
+ * `user_id` is the app's account id; with `bluetooth_address` it keys the encryption the watch may switch on.
+ */
+    static fitcloud(settings: SyncSettings, savedState: ArrayBuffer | undefined, bluetoothAddress: ArrayBuffer | undefined, userId: string, auth: FitCloudAuth): WatchSessionLike /*throws*/ {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_fitcloud(
+        FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(bluetoothAddress, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(userId, nativeModule().rustbuffer_alloc),
+        FfiConverterTypeFitCloudAuth.lower(auth, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+    static ido(settings: SyncSettings, savedState: ArrayBuffer | undefined): WatchSessionLike /*throws*/ {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_ido(
+        FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+    static jstyleJ1860(settings: SyncSettings, savedState: ArrayBuffer | undefined): WatchSessionLike /*throws*/ {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_jstyle_j1860(
+        FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
+ * `histories` are the ones the watch type keeps.
+ */
+    static kaha(settings: SyncSettings, savedState: ArrayBuffer | undefined, phoneTypeCommand: KahaPhoneTypeCommand, histories: Array<KahaHistory>): WatchSessionLike /*throws*/ {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_kaha(
+        FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
+        FfiConverterTypeKahaPhoneTypeCommand.lower(phoneTypeCommand, nativeModule().rustbuffer_alloc),
+        FfiConverterSequenceTypeKahaHistory.lower(histories, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
+ * `function_bits` come from the watch's FEEA advertisement.
+ */
+    static moyoung(settings: SyncSettings, savedState: ArrayBuffer | undefined, functionBits: number | undefined): WatchSessionLike /*throws*/ {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
             /*caller:*/ (callStatus) => {
                 return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_moyoung(
-        FfiConverterTypeMoyoungConfig.lower(config, nativeModule().rustbuffer_alloc),
+        FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalUInt16.lower(functionBits, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+    static noiseWear(settings: SyncSettings, savedState: ArrayBuffer | undefined, timeZone: NoiseWearTimeZone, hourFormat: HourFormat): WatchSessionLike /*throws*/ {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_noise_wear(
+        FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
+        FfiConverterTypeNoiseWearTimeZone.lower(timeZone, nativeModule().rustbuffer_alloc),
+        FfiConverterTypeHourFormat.lower(hourFormat, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+    static qcRing(settings: SyncSettings, savedState: ArrayBuffer | undefined): WatchSessionLike /*throws*/ {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_qc_ring(
+        FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
+ * `account_id` is the app's user id, which the watch gets in clear on every connect.
+ */
+    static rtThread(settings: SyncSettings, savedState: ArrayBuffer | undefined, accountId: string): WatchSessionLike /*throws*/ {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_rt_thread(
+        FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(accountId, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
+ * A first bind needs the watch's `bluetooth_address`; later logins use the saved state instead.
+ */
+    static ryeex(settings: SyncSettings, savedState: ArrayBuffer | undefined, bluetoothAddress: ArrayBuffer | undefined, timeZone: RyeexTimeZone): WatchSessionLike /*throws*/ {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_ryeex(
+        FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(bluetoothAddress, nativeModule().rustbuffer_alloc),
+        FfiConverterTypeRyeexTimeZone.lower(timeZone, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+    static sma(settings: SyncSettings, savedState: ArrayBuffer | undefined): WatchSessionLike /*throws*/ {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_sma(
+        FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+    static touchgui(settings: SyncSettings, savedState: ArrayBuffer | undefined): WatchSessionLike /*throws*/ {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_touchgui(
+        FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
+ * `time_zone_id` is the phone's IANA id, such as `Asia/Kolkata`.
+ */
+    static wiiteer(settings: SyncSettings, savedState: ArrayBuffer | undefined, timeZoneId: string, hourFormat: HourFormat, deviceType: WiiteerDeviceType): WatchSessionLike /*throws*/ {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_wiiteer(
+        FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(timeZoneId, nativeModule().rustbuffer_alloc),
+        FfiConverterTypeHourFormat.lower(hourFormat, nativeModule().rustbuffer_alloc),
+        FfiConverterTypeWiiteerDeviceType.lower(deviceType, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+    static ycUte(settings: SyncSettings, savedState: ArrayBuffer | undefined): WatchSessionLike /*throws*/ {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_yc_ute(
+        FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+    static zhApricot(settings: SyncSettings, savedState: ArrayBuffer | undefined): WatchSessionLike /*throws*/ {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_zh_apricot(
+        FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+/**
+ * Android only: the SPP socket goes in as characteristic 1101 of service 1101, its bytes as writes and notifications.
+ */
+    static zhBerry(settings: SyncSettings, savedState: ArrayBuffer | undefined, phoneName: string, systemVersion: string): WatchSessionLike /*throws*/ {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_zh_berry(
+        FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(phoneName, nativeModule().rustbuffer_alloc),
+        FfiConverterString.lower(systemVersion, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+    static zhNavplus(settings: SyncSettings, savedState: ArrayBuffer | undefined): WatchSessionLike /*throws*/ {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_zh_navplus(
+        FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
                 callStatus);
             },
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
@@ -2059,6 +2882,25 @@ private constructor(pointer: UniffiHandle) {
     );
     try {
         return FfiConverterTypeProgress.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+/**
+ * Bytes to store for this watch whenever they change, even if the sync later fails; pass them to the next session.
+ */
+    savedState(): ArrayBuffer | undefined {
+    const __rb: Uint8Array = uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_method_watchsession_saved_state(
+                uniffiTypeWatchSessionObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterOptionalBytes.lift(__rb);
     } finally {
         nativeModule().rustbuffer_free(__rb);
     }
@@ -2134,12 +2976,6 @@ const uniffiTypeWatchSessionObjectFactory: UniffiObjectFactory<WatchSessionLike>
 }})();
 const FfiConverterTypeWatchSession = new FfiConverterObject(uniffiTypeWatchSessionObjectFactory);
 
-// FfiConverter for bigint | undefined
-const FfiConverterOptionalUInt64 = new FfiConverterOptional(FfiConverterUInt64);
-
-// FfiConverter for number | undefined
-const FfiConverterOptionalUInt16 = new FfiConverterOptional(FfiConverterUInt16);
-
 // FfiConverter for Array<Request>
 const FfiConverterSequenceTypeRequest = new FfiConverterArray(FfiConverterTypeRequest);
 
@@ -2148,6 +2984,9 @@ const FfiConverterSequenceTypeSample = new FfiConverterArray(FfiConverterTypeSam
 
 // FfiConverter for Array<Characteristic>
 const FfiConverterSequenceTypeCharacteristic = new FfiConverterArray(FfiConverterTypeCharacteristic);
+
+// FfiConverter for ArrayBuffer | undefined
+const FfiConverterOptionalBytes = new FfiConverterOptional(FfiConverterArrayBuffer);
 
 // FfiConverter for Array<ServiceData>
 const FfiConverterSequenceTypeServiceData = new FfiConverterArray(FfiConverterTypeServiceData);
@@ -2160,6 +2999,12 @@ const FfiConverterSequenceTypeSourceSamples = new FfiConverterArray(FfiConverter
 
 // FfiConverter for Array<MergedSample>
 const FfiConverterSequenceTypeMergedSample = new FfiConverterArray(FfiConverterTypeMergedSample);
+
+// FfiConverter for Array<KahaHistory>
+const FfiConverterSequenceTypeKahaHistory = new FfiConverterArray(FfiConverterTypeKahaHistory);
+
+// FfiConverter for number | undefined
+const FfiConverterOptionalUInt16 = new FfiConverterOptional(FfiConverterUInt16);
 
 
 /**
@@ -2186,11 +3031,68 @@ function uniffiEnsureInitialized() {
     if (nativeModule().ubrn_uniffi_blerivo_checksum_func_merge() !== 61175) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_func_merge");
     }
-    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_moyoung() !== 49497) {
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_appscomm() !== 39913) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_appscomm");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_creek() !== 11674) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_creek");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_eastapex() !== 38247) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_eastapex");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_fitcloud() !== 5677) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_fitcloud");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_ido() !== 51018) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_ido");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_jstyle_j1860() !== 25389) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_jstyle_j1860");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_kaha() !== 56684) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_kaha");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_moyoung() !== 15617) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_moyoung");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_noise_wear() !== 52043) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_noise_wear");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_qc_ring() !== 24677) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_qc_ring");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_rt_thread() !== 12096) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_rt_thread");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_ryeex() !== 50751) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_ryeex");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_sma() !== 40799) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_sma");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_touchgui() !== 30118) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_touchgui");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_wiiteer() !== 64445) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_wiiteer");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_yc_ute() !== 7661) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_yc_ute");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_zh_apricot() !== 59318) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_zh_apricot");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_zh_berry() !== 52562) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_zh_berry");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_zh_navplus() !== 64094) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_zh_navplus");
     }
     if (nativeModule().ubrn_uniffi_blerivo_checksum_method_watchsession_handle() !== 58258) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_method_watchsession_handle");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_method_watchsession_saved_state() !== 16186) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_method_watchsession_saved_state");
     }
 
     }
@@ -2200,19 +3102,26 @@ export default Object.freeze({
   converters: {
     FfiConverterTypeCharacteristic,
     FfiConverterTypeEvent,
+    FfiConverterTypeFitCloudAuth,
+    FfiConverterTypeHourFormat,
+    FfiConverterTypeKahaHistory,
+    FfiConverterTypeKahaPhoneTypeCommand,
     FfiConverterTypeLocalDateTime,
     FfiConverterTypeMeasurement,
     FfiConverterTypeMergeError,
     FfiConverterTypeMergedSample,
-    FfiConverterTypeMoyoungConfig,
+    FfiConverterTypeNoiseWearTimeZone,
     FfiConverterTypeProgress,
     FfiConverterTypeProtocol,
     FfiConverterTypeRequest,
+    FfiConverterTypeRyeexTimeZone,
     FfiConverterTypeSample,
     FfiConverterTypeServiceData,
     FfiConverterTypeSessionError,
     FfiConverterTypeSleepStage,
     FfiConverterTypeSourceSamples,
+    FfiConverterTypeSyncSettings,
     FfiConverterTypeWatchSession,
+    FfiConverterTypeWiiteerDeviceType,
   }
 });
