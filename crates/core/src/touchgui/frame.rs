@@ -62,6 +62,13 @@ pub struct ShortFrame {
     pub payload: Vec<u8>,
 }
 
+impl ShortFrame {
+    /// A reply carries the command and key of its request.
+    pub(super) fn answers(&self, request: &[u8]) -> bool {
+        request.starts_with(&[self.command, self.key])
+    }
+}
+
 /// `[command][key][payload]` in at most 20 bytes, with no length field or checksum.
 pub fn encode_short_frame(command: u8, key: u8, payload: &[u8]) -> Result<Vec<u8>, Error> {
     if COMMAND_AND_KEY_LENGTH + payload.len() > MAX_SHORT_FRAME_LENGTH {
@@ -162,6 +169,21 @@ mod tests {
                 key: 0x01,
                 payload: vec![0x00, 0x00],
             })
+        );
+    }
+
+    #[test]
+    fn answers_only_a_request_with_its_command_and_key() {
+        let reply = ShortFrame {
+            command: 0x08,
+            key: 0x03,
+            payload: vec![0x02],
+        };
+
+        assert_eq!(
+            [&[0x08, 0x03, 0x01][..], &[0x08, 0x04, 0x01], &[0x02, 0x03]]
+                .map(|request| reply.answers(request)),
+            [true, false, false]
         );
     }
 
