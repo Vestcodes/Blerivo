@@ -56,7 +56,7 @@ impl TryFrom<u8> for ChecksumMode {
     }
 }
 
-/// `[AB][00][length u16 BE = total - 8][checksum, 4 bytes][command][00][key][value length u16 BE][value]`.
+/// `[AB 00][length][checksum, 4 bytes][command][00][key][value length][value]`; length = total - 8.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
     pub command: u8,
@@ -148,7 +148,7 @@ fn verify_checksum(frame: &[u8], mode: ChecksumMode) -> Result<(), Error> {
     }
 }
 
-/// The value, bounded by the low length byte alone as the vendor does, so a long value is checked in part.
+/// Bounded by the low length byte alone, as the vendor does, so a long value is checked in part.
 fn crc8_range(frame: &[u8]) -> &[u8] {
     let end = LENGTH_OVERHEAD + usize::from(frame[LOW_LENGTH_OFFSET]);
     frame.get(HEADER_LENGTH..end).unwrap_or_default()
@@ -167,7 +167,7 @@ fn crc8(bytes: &[u8]) -> u8 {
     })
 }
 
-/// MSB-first CRC-32 with the vendor constant 0x14C11DB7 (not 0x04C11DB7), initial value FFFFFFFF, no final XOR.
+/// MSB-first CRC-32 with the vendor's 0x14C11DB7 (not 0x04C11DB7), initial FFFFFFFF, no final XOR.
 fn crc32(bytes: &[u8]) -> u32 {
     bytes.iter().fold(CRC32_INITIAL, |crc, &byte| {
         (0..BITS_PER_BYTE).fold(crc ^ (u32::from(byte) << CRC32_TOP_SHIFT), |crc, _| {
@@ -180,7 +180,7 @@ fn crc32(bytes: &[u8]) -> u32 {
     })
 }
 
-/// Joins notification chunks: a frame starts on AB, and later chunks continue it until its declared length.
+/// Joins chunks: a frame starts on AB and takes every later chunk up to its declared length.
 #[derive(Debug, Default)]
 pub struct FrameAssembler {
     pending: Vec<u8>,

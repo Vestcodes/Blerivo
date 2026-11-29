@@ -45,7 +45,7 @@ pub(super) fn unpack_time(packed: u32) -> LocalDateTime {
     }
 }
 
-/// 16 bits: unused (1), year - 2000 (6), month (4), day (5); the vendor drops years before 2017 and zero days.
+/// Unused (1), year - 2000 (6), month (4), day (5); years before 2017 mark the vendor's invalid date.
 pub(super) fn unpack_date(packed: u16) -> Result<LocalDate, Error> {
     let packed = u32::from(packed);
     let date = LocalDate {
