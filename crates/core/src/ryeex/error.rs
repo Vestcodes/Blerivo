@@ -29,6 +29,7 @@ pub enum Error {
     Rejected { code: ResponseCode },
     MissingPart { sn: u32, total: u32 },
     PropertyCount { expected: usize, actual: usize },
+    InvalidDate { text: String },
     Protobuf(protobuf::Error),
     ValueOutOfRange { field: &'static str, value: u64 },
 }
@@ -106,6 +107,7 @@ impl fmt::Display for Error {
                     "expected {expected} property values but got {actual}"
                 )
             }
+            Error::InvalidDate { text } => write!(formatter, "date {text:?} is not yyyyMMdd"),
             Error::Protobuf(error) => write!(formatter, "malformed message: {error}"),
             Error::ValueOutOfRange { field, value } => {
                 write!(formatter, "{field} {value} is out of range")
