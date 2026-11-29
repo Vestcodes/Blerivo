@@ -86,7 +86,8 @@ fn command(command: u8, request: Request, argument: u8) -> Vec<u8> {
     encode_frame(command, request, &[argument]).expect("a one-byte payload always fits a frame")
 }
 
-/// Local wall-clock time plus the UTC offset; 0 as the west-of-UTC sign is inferred, NoiseFit always sends 1.
+/// Local wall-clock time plus the absolute UTC offset after a sign byte, 0 west and 1 east as the SDK codes it;
+/// NoiseFit always sends 1.
 pub fn set_time_command(local: LocalDateTime, offset: UtcOffset) -> Result<Vec<u8>, Error> {
     let offset_hours =
         u8::try_from(offset.whole_hours()).map_err(|_| Error::UtcOffsetOutOfRange {
