@@ -7,6 +7,9 @@ pub enum Error {
     ContinuationWithoutStart,
     InvalidRecordLength { length: usize, record_length: usize },
     NoReplyLayout,
+    ChecksumMismatch { expected: u8, actual: u8 },
+    DayBlockTooShort { length: usize },
+    TooManyReadings { count: usize, maximum: usize },
 }
 
 impl fmt::Display for Error {
@@ -39,6 +42,21 @@ impl fmt::Display for Error {
             }
             Error::NoReplyLayout => {
                 write!(formatter, "the replies to this request are not documented")
+            }
+            Error::ChecksumMismatch { expected, actual } => {
+                write!(
+                    formatter,
+                    "history XOR is {actual:02x} but the watch sent {expected:02x}"
+                )
+            }
+            Error::DayBlockTooShort { length } => {
+                write!(formatter, "day block of {length} bytes has no full date")
+            }
+            Error::TooManyReadings { count, maximum } => {
+                write!(
+                    formatter,
+                    "block holds {count} readings, more than {maximum}"
+                )
             }
         }
     }
