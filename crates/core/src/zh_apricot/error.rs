@@ -1,6 +1,7 @@
 use std::fmt;
 
 use crate::protobuf;
+use crate::session::Characteristic;
 use crate::zh_common;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +48,12 @@ pub enum Error {
         slots: usize,
     },
     InvalidSavedState,
+    MissingCharacteristic(Characteristic),
+    WatchUnbound,
+    AlreadyBound,
+    BindRefused,
+    TokenRejected,
+    ClockOutOfRange,
 }
 
 impl fmt::Display for Error {
@@ -100,6 +107,16 @@ impl fmt::Display for Error {
                 write!(formatter, "{field} has {length} bytes for {slots} slots")
             }
             Error::InvalidSavedState => write!(formatter, "saved state is not a zh apricot token"),
+            Error::MissingCharacteristic(characteristic) => write!(
+                formatter,
+                "watch lacks characteristic {:032X} of service {:032X}",
+                characteristic.uuid.0, characteristic.service.0
+            ),
+            Error::WatchUnbound => write!(formatter, "watch no longer holds a bind"),
+            Error::AlreadyBound => write!(formatter, "watch is already bound"),
+            Error::BindRefused => write!(formatter, "wearer did not accept the bind on the watch"),
+            Error::TokenRejected => write!(formatter, "watch does not hold the saved token"),
+            Error::ClockOutOfRange => write!(formatter, "time is outside the watch clock range"),
         }
     }
 }
