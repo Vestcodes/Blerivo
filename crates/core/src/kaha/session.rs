@@ -553,9 +553,9 @@ mod tests {
             (
                 "stress yesterday",
                 notified(&[
-                    0x81, 0xAA, 0x28, 0x00, 0x40, 0x01, 0x34, 0x12, 0xC6, 0x11, 0x02, 0x34, 0x12,
+                    0x81, 0xAA, 0x28, 0x00, 0x40, 0x01, 0x91, 0x02, 0xC6, 0x11, 0x02, 0x34, 0x12,
                     0xB8, 0x0B, 0x03, 0x34, 0x12, 0xFF, 0xFF, 0x01, 0x34, 0x12, 0xB8, 0x0B, 0x01,
-                    0x34, 0x12, 0xFF, 0xFF, 0x01, 0x34, 0x12, 0x11, 0x27, 0x00, 0x00, 0x00, 0xB8,
+                    0x20, 0x03, 0xFF, 0xFF, 0x01, 0x34, 0x12, 0x11, 0x27, 0x00, 0x00, 0x00, 0xB8,
                     0x0B,
                 ]),
             ),
@@ -689,6 +689,7 @@ mod tests {
         let heart_rate = |bpm| Measurement::HeartRate { bpm };
         let spo2 = |percent| Measurement::OxygenSaturation { percent };
         let stress = |score| Measurement::Stress { score };
+        let hrv = |milliseconds| Measurement::HeartRateVariability { milliseconds };
         let blood_pressure = Measurement::BloodPressure {
             systolic_mmhg: 120,
             diastolic_mmhg: 80,
@@ -724,6 +725,8 @@ mod tests {
                 sample(1_795_890_600, 1_795_890_900, spo2(98)),
                 sample(1_795_804_200, 1_795_805_100, stress(46)),
                 sample(1_795_806_900, 1_795_807_800, stress(30)),
+                sample(1_795_804_200, 1_795_805_100, hrv(50)),
+                sample(1_795_807_800, 1_795_808_700, hrv(78)),
                 sample(1_795_890_600, 1_795_891_500, stress(21)),
                 sample(
                     1_795_807_800,

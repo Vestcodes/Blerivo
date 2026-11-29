@@ -33,5 +33,6 @@ pub use system::{
 };
 pub use vitals::{
     StressRecord, decode_skin_temperature_history, decode_spo2_history, decode_stress_history,
-    skin_temperature_history_request, spo2_history_request, stress_history_request, stress_samples,
+    hrv_samples, skin_temperature_history_request, spo2_history_request, stress_history_request,
+    stress_samples,
 };

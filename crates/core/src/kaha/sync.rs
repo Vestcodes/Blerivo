@@ -13,7 +13,7 @@ use super::history::{LAST_HOUR, OLDEST_DAY_OFFSET};
 use super::sleep::{decode_sleep_window, sleep_window_request, sleep_window_samples};
 use super::steps::{decode_five_minute_steps, five_minute_steps_request};
 use super::vitals::{
-    decode_skin_temperature_history, decode_spo2_history, decode_stress_history,
+    decode_skin_temperature_history, decode_spo2_history, decode_stress_history, hrv_samples,
     skin_temperature_history_request, spo2_history_request, stress_history_request, stress_samples,
 };
 use crate::readings::{Sample, slot_samples};
@@ -193,12 +193,20 @@ impl History {
             History::Spo2 => {
                 slot_samples(day, &decode_spo2_history(payload, FIRST_HOUR), SLOT_MINUTES)
             }
-            History::Stress => stress_samples(day, &decode_stress_history(payload, FIRST_HOUR)?),
+            History::Stress => Ok(stress_and_hrv(payload, day)?),
             History::Distance => distance_samples(day, &decode_interval_series(payload)?),
             History::Calories => energy_samples(day, &decode_interval_series(payload)?),
         };
         Ok(samples?)
     }
+}
+
+/// One stress reply carries both the stress scores and the HRV.
+fn stress_and_hrv(payload: &[u8], day: LocalDay) -> Result<Vec<Sample>, SessionError> {
+    let records = decode_stress_history(payload, FIRST_HOUR)?;
+    let mut samples = stress_samples(day, &records)?;
+    samples.extend(hrv_samples(day, &records)?);
+    Ok(samples)
 }
 
 /// One reply carries both; the vendor app cuts its blood pressure history from the heart-rate reply.
