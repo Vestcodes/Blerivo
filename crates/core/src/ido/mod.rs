@@ -2,11 +2,17 @@
 
 mod bytes;
 mod error;
+mod health;
 mod long_frame;
 mod session;
 mod short_frame;
 
 pub use error::Error;
+pub use health::{
+    HealthDataType, HealthQuery, HealthRecord, HealthReply, HistoryDay, LONG_FRAME_WRITE_LENGTH,
+    decode_health_reply, decode_health_size, health_size_request, health_sync_start_request,
+    health_sync_stop_request,
+};
 pub use long_frame::{
     LongFrame, LongFrameAssembler, LongFrameError, decode_long_frame, is_long_frame_chunk,
 };
