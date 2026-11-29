@@ -143,8 +143,8 @@ const RECORD_DECODERS: [(FitnessKind, RecordDecoder); 9] = [
     }),
 ];
 
-/// Day totals and hourly series; the facts give no unit for distance, calories or sleep,
-/// nor a meaning for the frequencies and HBA.
+/// Day totals and hourly series; the hourly distance is metres and the hourly calories are kcal, while the facts
+/// give no unit for the day sums or sleep, nor a meaning for the frequencies and HBA.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DailyActivity {
     pub recorded_at: LocalDateTime,
