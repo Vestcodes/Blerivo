@@ -1,12 +1,16 @@
 use super::large_data::EVERY_STORED_DAY;
 use super::{Error, encode_large_data_frame};
-use crate::readings::SleepStage;
-use crate::time::MinuteOfDay;
+use crate::readings::{InstantOutOfRange, Measurement, Sample, SleepStage};
+use crate::time::{LocalDay, MinuteOfDay, UnixSeconds};
 
 const GET_SLEEP: u8 = 0x27;
+const NIGHT_COUNT_LENGTH: usize = 1;
 const RECORD_PREFIX_LENGTH: usize = 2;
 const SLEEP_TIMES_LENGTH: usize = 4;
 const STAGE_PAIR_LENGTH: usize = 2;
+const LAST_WAKE_DAY_START: MinuteOfDay = MinuteOfDay(1_080);
+const SECONDS_PER_MINUTE: u32 = 60;
+const SECONDS_PER_DAY: u32 = 86_400;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SleepSpan {
@@ -25,6 +29,44 @@ pub struct SleepRecord {
     pub spans: Vec<SleepSpan>,
 }
 
+impl SleepRecord {
+    /// Anchors on `wake_day`, today minus `day_offset`; no-data spans give no sample but keep their minutes.
+    pub fn samples(&self, wake_day: LocalDay) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let mut start = self.start_instant(wake_day)?;
+        let mut samples = Vec::with_capacity(self.spans.len());
+        for span in &self.spans {
+            let end = start
+                .0
+                .checked_add(u32::from(span.minutes) * SECONDS_PER_MINUTE)
+                .map(UnixSeconds)
+                .ok_or(InstantOutOfRange)?;
+            if let Some(stage) = span.stage {
+                samples.push(Sample {
+                    start,
+                    end,
+                    measurement: Measurement::Sleep(stage),
+                });
+            }
+            start = end;
+        }
+        Ok(samples)
+    }
+
+    fn start_instant(&self, wake_day: LocalDay) -> Result<UnixSeconds, InstantOutOfRange> {
+        let on_wake_day = wake_day
+            .instant(u32::from(self.starts_at.0))
+            .ok_or(InstantOutOfRange)?;
+        if self.starts_at <= LAST_WAKE_DAY_START {
+            return Ok(on_wake_day);
+        }
+        on_wake_day
+            .0
+            .checked_sub(SECONDS_PER_DAY)
+            .map(UnixSeconds)
+            .ok_or(InstantOutOfRange)
+    }
+}
+
 pub fn sleep_request() -> Vec<u8> {
     encode_large_data_frame(GET_SLEEP, &[EVERY_STORED_DAY])
         .expect("a one-byte payload always fits a frame")
@@ -34,7 +76,7 @@ pub fn sleep_request() -> Vec<u8> {
 pub fn decode_sleep(payload: &[u8]) -> Result<Vec<SleepRecord>, Error> {
     let (&night_count, mut rest) = payload.split_first().ok_or(Error::PayloadTooShort {
         length: 0,
-        minimum: 1,
+        minimum: NIGHT_COUNT_LENGTH,
     })?;
     let mut records = Vec::with_capacity(usize::from(night_count));
     for _ in 0..night_count {
@@ -104,6 +146,25 @@ fn stage(code: u8) -> Option<SleepStage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::{LocalDate, UtcOffset};
+
+    const NOVEMBER_29_2026_IN_INDIA: LocalDay = LocalDay {
+        date: LocalDate {
+            year: 2026,
+            month: 11,
+            day: 29,
+        },
+        offset: UtcOffset { minutes: 330 },
+    };
+
+    fn night(starts_at: u16, spans: Vec<SleepSpan>) -> SleepRecord {
+        SleepRecord {
+            day_offset: 0,
+            starts_at: MinuteOfDay(starts_at),
+            ends_at: MinuteOfDay(420),
+            spans,
+        }
+    }
 
     fn span(stage: Option<SleepStage>, minutes: u8) -> SleepSpan {
         SleepSpan { stage, minutes }
@@ -210,5 +271,56 @@ mod tests {
                 record_length: 2
             })
         );
+    }
+
+    #[test]
+    fn starts_after_18_00_on_the_evening_before_and_skips_no_data_spans() {
+        let record = night(
+            1_380,
+            vec![
+                span(Some(SleepStage::Light), 60),
+                span(None, 10),
+                span(Some(SleepStage::Deep), 30),
+            ],
+        );
+
+        assert_eq!(
+            record.samples(NOVEMBER_29_2026_IN_INDIA),
+            Ok(vec![
+                Sample {
+                    start: UnixSeconds(1_795_887_000),
+                    end: UnixSeconds(1_795_890_600),
+                    measurement: Measurement::Sleep(SleepStage::Light),
+                },
+                Sample {
+                    start: UnixSeconds(1_795_891_200),
+                    end: UnixSeconds(1_795_893_000),
+                    measurement: Measurement::Sleep(SleepStage::Deep),
+                },
+            ])
+        );
+    }
+
+    #[test]
+    fn keeps_a_start_at_exactly_18_00_on_the_wake_day() {
+        let record = night(1_080, vec![span(Some(SleepStage::Light), 1)]);
+        let samples = record.samples(NOVEMBER_29_2026_IN_INDIA).unwrap();
+
+        assert_eq!(samples[0].start, UnixSeconds(1_795_955_400));
+    }
+
+    #[test]
+    fn rejects_an_evening_start_before_1970() {
+        let epoch_day = LocalDay {
+            date: LocalDate {
+                year: 1970,
+                month: 1,
+                day: 1,
+            },
+            offset: UtcOffset { minutes: 0 },
+        };
+        let record = night(1_380, vec![span(Some(SleepStage::Light), 1)]);
+
+        assert_eq!(record.samples(epoch_day), Err(InstantOutOfRange));
     }
 }

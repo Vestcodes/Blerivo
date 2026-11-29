@@ -1,8 +1,10 @@
 use super::large_data::EVERY_STORED_DAY;
 use super::live::TEMPERATURE_BASE_DECI_CELSIUS;
 use super::{Error, encode_large_data_frame};
-use crate::readings::SkinTemperatureSample;
-use crate::time::MinuteOfDay;
+use crate::readings::{
+    InstantOutOfRange, Measurement, Sample, SkinTemperatureSample, SlotReading, slot_samples,
+};
+use crate::time::{LocalDay, MinuteOfDay};
 
 const GET_SPO2_HISTORY: u8 = 0x2A;
 const GET_TEMPERATURE_SERIES: u8 = 0x25;
@@ -22,10 +24,29 @@ pub struct HourlySpo2 {
     pub min_percent: u8,
 }
 
+impl SlotReading for HourlySpo2 {
+    fn starts_at(&self) -> MinuteOfDay {
+        self.starts_at
+    }
+
+    fn measurement(&self) -> Measurement {
+        Measurement::OxygenSaturation {
+            percent: self.max_percent,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spo2Day {
     pub day_offset: u8,
     pub hours: Vec<HourlySpo2>,
+}
+
+impl Spo2Day {
+    /// Anchors each hour on `day`, today minus `day_offset`, with its maximum as the value.
+    pub fn samples(&self, day: LocalDay) -> Result<Vec<Sample>, InstantOutOfRange> {
+        slot_samples(day, &self.hours, MINUTES_PER_HOUR)
+    }
 }
 
 /// The ring's temperature, which the vendor calls body temperature, every `slot_minutes` from midnight.
@@ -40,6 +61,11 @@ impl TemperatureDay {
     /// The ring sends one day per frame, and today's ends the transfer.
     pub fn is_last(&self) -> bool {
         self.day_offset == TODAY
+    }
+
+    /// Anchors each slot on `day`, today minus `day_offset`.
+    pub fn samples(&self, day: LocalDay) -> Result<Vec<Sample>, InstantOutOfRange> {
+        slot_samples(day, &self.readings, u16::from(self.slot_minutes))
     }
 }
 
@@ -116,6 +142,16 @@ pub fn decode_temperature_series(payload: &[u8]) -> Result<TemperatureDay, Error
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::{LocalDate, UnixSeconds, UtcOffset};
+
+    const NOVEMBER_29_2026_IN_INDIA: LocalDay = LocalDay {
+        date: LocalDate {
+            year: 2026,
+            month: 11,
+            day: 29,
+        },
+        offset: UtcOffset { minutes: 330 },
+    };
 
     #[test]
     fn builds_the_documented_spo2_request() {
@@ -222,5 +258,47 @@ mod tests {
         let today = decode_temperature_series(&[0, 30]).unwrap();
 
         assert!(today.is_last());
+    }
+
+    #[test]
+    fn anchors_an_hour_with_its_maximum_as_the_value() {
+        let day = Spo2Day {
+            day_offset: 0,
+            hours: vec![HourlySpo2 {
+                starts_at: MinuteOfDay(1_380),
+                max_percent: 97,
+                min_percent: 92,
+            }],
+        };
+
+        assert_eq!(
+            day.samples(NOVEMBER_29_2026_IN_INDIA),
+            Ok(vec![Sample {
+                start: UnixSeconds(1_795_973_400),
+                end: UnixSeconds(1_795_977_000),
+                measurement: Measurement::OxygenSaturation { percent: 97 },
+            }])
+        );
+    }
+
+    #[test]
+    fn anchors_temperature_slots_of_the_series_length() {
+        let day = TemperatureDay {
+            day_offset: 0,
+            slot_minutes: 30,
+            readings: vec![SkinTemperatureSample {
+                starts_at: MinuteOfDay(30),
+                deci_celsius: 354,
+            }],
+        };
+
+        assert_eq!(
+            day.samples(NOVEMBER_29_2026_IN_INDIA),
+            Ok(vec![Sample {
+                start: UnixSeconds(1_795_892_400),
+                end: UnixSeconds(1_795_894_200),
+                measurement: Measurement::SkinTemperature { deci_celsius: 354 },
+            }])
+        );
     }
 }

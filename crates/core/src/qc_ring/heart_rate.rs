@@ -1,7 +1,7 @@
 use super::history::later_slots;
 use super::{Error, Payload, encode_command_frame};
-use crate::readings::HeartRateSample;
-use crate::time::{MinuteOfDay, UnixSeconds, UtcOffset};
+use crate::readings::{HeartRateSample, InstantOutOfRange, Sample, slot_samples};
+use crate::time::{LocalDay, MinuteOfDay, UnixSeconds, UtcOffset};
 
 const GET_HEART_RATE_HISTORY: u8 = 0x15;
 const SLOT_MINUTES: u16 = 5;
@@ -31,7 +31,14 @@ impl LocalSeconds {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeartRateDay {
     pub start_time: LocalSeconds,
-    pub samples: Vec<HeartRateSample>,
+    pub readings: Vec<HeartRateSample>,
+}
+
+impl HeartRateDay {
+    /// Anchors each slot on `day`, the day the request asked for.
+    pub fn samples(&self, day: LocalDay) -> Result<Vec<Sample>, InstantOutOfRange> {
+        slot_samples(day, &self.readings, SLOT_MINUTES)
+    }
 }
 
 /// All-day heart rate of the day holding `at`; the app sends the current time minus whole days.
@@ -46,7 +53,7 @@ pub fn decode_heart_rate_history(frames: &[Payload]) -> Result<HeartRateDay, Err
         return Err(Error::MissingDataFrame);
     };
     let [_, time_0, time_1, time_2, time_3, first_slots @ ..] = *first;
-    let samples = first_slots
+    let readings = first_slots
         .into_iter()
         .chain(later_slots(later))
         .take(SLOTS_PER_DAY)
@@ -59,7 +66,7 @@ pub fn decode_heart_rate_history(frames: &[Payload]) -> Result<HeartRateDay, Err
         .collect();
     Ok(HeartRateDay {
         start_time: LocalSeconds(u32::from_le_bytes([time_0, time_1, time_2, time_3])),
-        samples,
+        readings,
     })
 }
 
@@ -67,6 +74,8 @@ pub fn decode_heart_rate_history(frames: &[Payload]) -> Result<HeartRateDay, Err
 mod tests {
     use super::*;
     use crate::qc_ring::frame::padded_payload;
+    use crate::readings::Measurement;
+    use crate::time::LocalDate;
 
     const INDIA: UtcOffset = UtcOffset { minutes: 330 };
     const NOVEMBER_29_2026_10_05_30_LOCAL: LocalSeconds = LocalSeconds(1_795_946_730);
@@ -110,7 +119,7 @@ mod tests {
             decode_heart_rate_history(&frames),
             Ok(HeartRateDay {
                 start_time: NOVEMBER_29_2026_10_05_30_LOCAL,
-                samples: vec![
+                readings: vec![
                     HeartRateSample {
                         starts_at: MinuteOfDay(0),
                         bpm: 72
@@ -138,7 +147,7 @@ mod tests {
         }));
 
         assert_eq!(
-            decode_heart_rate_history(&frames).map(|day| day.samples.len()),
+            decode_heart_rate_history(&frames).map(|day| day.readings.len()),
             Ok(288)
         );
     }
@@ -148,6 +157,34 @@ mod tests {
         assert_eq!(
             decode_heart_rate_history(&[padded_payload(&[0, 1])]),
             Err(Error::MissingDataFrame)
+        );
+    }
+
+    #[test]
+    fn anchors_five_minute_slots_on_the_requested_day() {
+        let day = HeartRateDay {
+            start_time: NOVEMBER_29_2026_10_05_30_LOCAL,
+            readings: vec![HeartRateSample {
+                starts_at: MinuteOfDay(40),
+                bpm: 80,
+            }],
+        };
+        let november_29 = LocalDay {
+            date: LocalDate {
+                year: 2026,
+                month: 11,
+                day: 29,
+            },
+            offset: INDIA,
+        };
+
+        assert_eq!(
+            day.samples(november_29),
+            Ok(vec![Sample {
+                start: UnixSeconds(1_795_893_000),
+                end: UnixSeconds(1_795_893_300),
+                measurement: Measurement::HeartRate { bpm: 80 },
+            }])
         );
     }
 }

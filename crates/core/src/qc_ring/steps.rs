@@ -1,6 +1,7 @@
 use super::bcd::from_bcd;
 use super::{Error, Payload, encode_command_frame};
-use crate::time::{LocalDate, MinuteOfDay};
+use crate::readings::{InstantOutOfRange, Measurement, Sample, SlotReading, slot_samples};
+use crate::time::{LocalDate, LocalDay, MinuteOfDay, UtcOffset};
 
 const GET_STEPS: u8 = 0x43;
 /// Always sent as 0f; that it means 15 minutes per slot is a guess.
@@ -23,6 +24,16 @@ pub struct StepRecord {
     pub calories: u16,
     /// Unit not stated for history; metres inferred from the live layout.
     pub distance: u16,
+}
+
+impl SlotReading for StepRecord {
+    fn starts_at(&self) -> MinuteOfDay {
+        self.starts_at
+    }
+
+    fn measurement(&self) -> Measurement {
+        Measurement::StepCount(u32::from(self.steps))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,10 +98,41 @@ fn decode_step_record(payload: &Payload) -> Result<StepFrame, Error> {
     })
 }
 
+/// Anchors each quarter hour on its record's own date.
+pub fn step_samples(
+    records: &[StepRecord],
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    records
+        .iter()
+        .map(|record| {
+            let day = LocalDay {
+                date: record.date,
+                offset,
+            };
+            slot_samples(day, std::slice::from_ref(record), SLOT_MINUTES)
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(|days| days.concat())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::qc_ring::frame::padded_payload;
+    use crate::time::UnixSeconds;
+
+    const NOVEMBER_29_EIGHT_AM: StepRecord = StepRecord {
+        date: LocalDate {
+            year: 2026,
+            month: 11,
+            day: 29,
+        },
+        starts_at: MinuteOfDay(480),
+        steps: 100,
+        calories: 1_000,
+        distance: 70,
+    };
 
     const EIGHT_AM_RECORD: [u8; 12] = [
         0x26, 0x11, 0x29, 32, 1, 3, 0xE8, 0x03, 0x64, 0x00, 0x46, 0x00,
@@ -134,17 +176,7 @@ mod tests {
         assert_eq!(
             decode_step_frame(&record_frame(1, 3)),
             Ok(StepFrame::Record {
-                record: StepRecord {
-                    date: LocalDate {
-                        year: 2026,
-                        month: 11,
-                        day: 29
-                    },
-                    starts_at: MinuteOfDay(480),
-                    steps: 100,
-                    calories: 1_000,
-                    distance: 70,
-                },
+                record: NOVEMBER_29_EIGHT_AM,
                 is_last: false
             })
         );
@@ -165,6 +197,34 @@ mod tests {
         assert_eq!(
             decode_step_frame(&payload),
             Err(Error::InvalidTimeIndex { index: 96 })
+        );
+    }
+
+    #[test]
+    fn anchors_each_quarter_hour_on_its_own_records_date() {
+        let november_28_eight_am = StepRecord {
+            date: LocalDate {
+                day: 28,
+                ..NOVEMBER_29_EIGHT_AM.date
+            },
+            ..NOVEMBER_29_EIGHT_AM
+        };
+        let records = [november_28_eight_am, NOVEMBER_29_EIGHT_AM];
+
+        assert_eq!(
+            step_samples(&records, UtcOffset { minutes: 330 }),
+            Ok(vec![
+                Sample {
+                    start: UnixSeconds(1_795_833_000),
+                    end: UnixSeconds(1_795_833_900),
+                    measurement: Measurement::StepCount(100),
+                },
+                Sample {
+                    start: UnixSeconds(1_795_919_400),
+                    end: UnixSeconds(1_795_920_300),
+                    measurement: Measurement::StepCount(100),
+                },
+            ])
         );
     }
 
