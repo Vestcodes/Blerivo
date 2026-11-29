@@ -5,6 +5,8 @@ mod error;
 mod fields;
 mod frame;
 mod history;
+mod link;
+mod session;
 
 pub use commands::{
     Activity, HealthSummary, HourFormat, Sex, TimeAck, UserProfile, band_info_request,
@@ -19,3 +21,4 @@ pub use history::{
     ActivityHalfDay, HeartRateHalfDay, History, HistoryKind, HourlyActivity, SleepNight,
     SleepSegment, Spo2Day, decode_history, history_request,
 };
+pub use session::{DeviceType, SessionConfig, WiiteerSession};
