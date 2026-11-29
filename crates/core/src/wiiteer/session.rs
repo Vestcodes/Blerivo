@@ -1,10 +1,12 @@
 use super::Error;
 use super::commands::{
-    HourFormat, TimeAck, band_info_request, decode_time_ack, set_local_time_command,
-    set_phone_os_command, set_utc_time_command,
+    HourFormat, TimeAck, band_info_request, battery_request, decode_time_ack,
+    set_local_time_command, set_phone_os_command, set_utc_time_command, sleep_token_request,
 };
 use super::frame::{Frame, decode_frame};
+use super::history::{HistoryKind, history_request};
 use super::link::Link;
+use super::sync::{HistorySync, PhoneClock, quiet_window};
 use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError, Uuid};
 use crate::time::{LocalDateTime, UnixSeconds, UtcOffset};
 
@@ -17,14 +19,14 @@ const NOTIFICATION_SPACING_MS: u32 = 500;
 const MTU_AFTER_SUBSCRIBING_MS: u32 = 1_000;
 const REQUESTED_MTU: u16 = 230;
 
-/// The device type the watch's QR code names; it decides how the watch keeps its clock.
+/// The device type the watch's QR code names; it decides the clock and whether the watch streams history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceType {
     /// Type 8; the vendor app connects only once the system has bonded it.
     C16,
     /// Type 9.
     N02,
-    /// Type 10, which keeps local standard time: UTC plus the zone's offset without daylight saving.
+    /// Type 10: keeps local standard time and syncs only a daily summary, which has no time to place samples.
     C16T { standard_offset: UtcOffset },
 }
 
@@ -40,6 +42,13 @@ impl DeviceType {
             DeviceType::C16T { standard_offset } => {
                 set_local_time_command(format, now, standard_offset, time_zone_id)
             }
+        }
+    }
+
+    fn history_request(self) -> Option<Vec<u8>> {
+        match self {
+            DeviceType::C16 | DeviceType::N02 => Some(history_request(HistoryKind::All)),
+            DeviceType::C16T { .. } => None,
         }
     }
 }
@@ -63,9 +72,16 @@ impl SessionConfig {
         self.device_type
             .set_time_command(self.hour_format, now, &self.time_zone_id)
     }
+
+    fn phone_clock(&self) -> PhoneClock {
+        PhoneClock {
+            now: self.now,
+            offset: self.offset,
+        }
+    }
 }
 
-/// One Wiiteer V1 sync: enable notifications, raise the MTU, send the handshake, then set the clock.
+/// One Wiiteer V1 sync: raise the MTU, send the handshake, set the clock, then take the history the watch streams.
 pub struct WiiteerSession {
     config: SessionConfig,
     step: Step,
@@ -76,6 +92,7 @@ enum Step {
     ExchangingMtu(Link),
     Handshaking(Link),
     SettingClock { link: Link, set_time: Vec<u8> },
+    Listening(Link, HistorySync),
     Finished,
 }
 
@@ -97,6 +114,13 @@ impl WiiteerSession {
             }
             (Step::ExchangingMtu(link), Event::MtuChanged { .. }) => handshake(link),
             (
+                Step::Listening(link, sync),
+                Event::Notified {
+                    characteristic,
+                    value,
+                },
+            ) if is(characteristic, HISTORY) => take_history(link, sync, &value),
+            (
                 step,
                 Event::Notified {
                     characteristic,
@@ -117,7 +141,10 @@ impl WiiteerSession {
                 self.set_clock(link)
             }
             Step::SettingClock { link, set_time } if reply.answers(&set_time) => {
-                clock_answered(link, set_time, &reply)
+                self.clock_answered(link, set_time, &reply)
+            }
+            Step::Listening(link, sync) if reply.answers(&battery_request()) => {
+                window_closed(link, sync)
             }
             step => unchanged(step),
         }
@@ -129,6 +156,27 @@ impl WiiteerSession {
         let mut requests = link.send_unanswered(band_info_request());
         requests.extend(link.send(set_time.clone()));
         Ok((Step::SettingClock { link, set_time }, requesting(requests)))
+    }
+
+    fn clock_answered(&self, link: Link, set_time: Vec<u8>, reply: &Frame) -> Advance {
+        match decode_time_ack(&reply.payload)? {
+            TimeAck::SendAgain => {
+                let requests = link.send(set_time.clone());
+                Ok((Step::SettingClock { link, set_time }, requesting(requests)))
+            }
+            TimeAck::Accepted => self.listen(link),
+        }
+    }
+
+    fn listen(&self, link: Link) -> Advance {
+        let Some(history_request) = self.config.device_type.history_request() else {
+            return Ok((Step::Finished, finished()));
+        };
+        let mut requests = link.send_unanswered(sleep_token_request());
+        requests.extend(link.send(history_request));
+        requests.extend(quiet_window(link));
+        let sync = HistorySync::new(self.config.phone_clock());
+        Ok((Step::Listening(link, sync), requesting(requests)))
     }
 }
 
@@ -171,13 +219,19 @@ fn handshake(link: Link) -> Advance {
     ))
 }
 
-fn clock_answered(link: Link, set_time: Vec<u8>, reply: &Frame) -> Advance {
-    match decode_time_ack(&reply.payload)? {
-        TimeAck::SendAgain => {
-            let requests = link.send(set_time.clone());
-            Ok((Step::SettingClock { link, set_time }, requesting(requests)))
-        }
-        TimeAck::Accepted => Ok((Step::Finished, finished())),
+fn take_history(link: Link, mut sync: HistorySync, notification: &[u8]) -> Advance {
+    let samples = sync.take(notification)?;
+    let progress = Progress {
+        samples,
+        ..Progress::default()
+    };
+    Ok((Step::Listening(link, sync), progress))
+}
+
+fn window_closed(link: Link, sync: HistorySync) -> Advance {
+    match sync.after_window() {
+        Some(sync) => Ok((Step::Listening(link, sync), requesting(quiet_window(link)))),
+        None => Ok((Step::Finished, finished())),
     }
 }
 
@@ -223,6 +277,9 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::readings::{Measurement, Sample};
+    use crate::time::UnixSeconds;
+    use crate::wiiteer::encode_frame;
 
     const SERVICE: Uuid = Uuid(0x0000_1214_BDA5_4672_84FF_AB1F_98E3_49B6);
     const C1214: Characteristic = Characteristic {
@@ -464,8 +521,11 @@ mod tests {
     }
 
     #[test]
-    fn finishes_once_the_watch_takes_the_clock() {
-        let mut session = session_setting_clock();
+    fn finishes_a_c16_t_once_it_takes_the_clock() {
+        let mut session = session_after_handshake(config(DeviceType::C16T {
+            standard_offset: INDIA,
+        }));
+        let _ = session.handle(reply(&PHONE_STATE_READY));
 
         assert_eq!(
             session
@@ -473,6 +533,200 @@ mod tests {
                 .ok()
                 .map(|progress| progress.finished),
             Some(true)
+        );
+    }
+
+    const BATTERY_REQUEST: [u8; 6] = [0x00, 0x02, 0x12, 0x00, 0xBF, 0x37];
+    const SLEEP_TOKEN_REQUEST: [u8; 6] = [0x00, 0x02, 0x30, 0x00, 0x9B, 0x51];
+    const HISTORY_REQUEST_ALL: [u8; 6] = [0x00, 0x02, 0x28, 0x0D, 0xED, 0x15];
+
+    fn notified(characteristic: Characteristic, command: u8, payload: &[u8]) -> Event {
+        Event::Notified {
+            characteristic,
+            value: encode_frame(command, payload).unwrap_or_default(),
+        }
+    }
+
+    fn history(payload: &[u8]) -> Event {
+        notified(C1216, 0x28, payload)
+    }
+
+    fn steps_morning_of_november_28() -> Event {
+        let mut payload = vec![0x0A, 1, 26, 11, 28];
+        payload.extend([
+            0x00, 0x00, 0x04, 0xB0, 0x00, 0x00, 0xAF, 0xC8, 0x00, 0x00, 0x03, 0x84,
+        ]);
+        payload.extend([0; 120]);
+        payload.extend([
+            0x00, 0x00, 0x01, 0x2C, 0x00, 0x00, 0x23, 0x28, 0x00, 0x00, 0x00, 0xFA,
+        ]);
+        history(&payload)
+    }
+
+    fn heart_rate_afternoon_of_november_28() -> Event {
+        let mut payload = vec![0x0C, 2, 26, 11, 28, 72];
+        payload.extend([0; 142]);
+        payload.push(80);
+        history(&payload)
+    }
+
+    fn sleep_night_of_november_29() -> Event {
+        let mut payload = vec![0x0B, 1, 26, 11, 29, 85, 0x00, 0xF0, 0x00, 0x78, 0x00, 0x1E];
+        payload.extend([0; 14]);
+        payload.extend([2, 3, 23, 10, 2, 1, 30, 1, 6, 45, 3]);
+        history(&payload)
+    }
+
+    fn spo2_of_november_29() -> Event {
+        let mut percents = [0; 24];
+        percents[0] = 98;
+        percents[10] = 96;
+        percents[11] = 97;
+        percents[23] = 95;
+        let mut payload = vec![0x11, 26, 11, 29];
+        payload.extend(percents);
+        history(&payload)
+    }
+
+    fn conversation_events() -> Vec<(&'static str, Event)> {
+        let written = Event::Written(C1215);
+        vec![
+            ("connected", connected()),
+            ("subscribed 1214", Event::Subscribed(C1214)),
+            ("subscribed 1216", Event::Subscribed(C1216)),
+            ("mtu", Event::MtuChanged { mtu: 230 }),
+            ("handshake written", written.clone()),
+            ("phone state", reply(&PHONE_STATE_READY)),
+            ("band info written", written.clone()),
+            ("clock written", written.clone()),
+            ("time again", reply(&TIME_AGAIN)),
+            ("clock written again", written.clone()),
+            ("time taken", reply(&TIME_TAKEN)),
+            ("sleep token written", written.clone()),
+            ("history request written", written.clone()),
+            ("sleep token reply", notified(C1214, 0x30, &[0xAB; 33])),
+            ("steps", steps_morning_of_november_28()),
+            ("heart rate", heart_rate_afternoon_of_november_28()),
+            ("sleep", sleep_night_of_november_29()),
+            ("raw sleep", notified(C1216, 0x81, &[0; 10])),
+            ("first probe written", written.clone()),
+            ("first window", reply(&BATTERY_FULL)),
+            ("spo2", spo2_of_november_29()),
+            ("second probe written", written.clone()),
+            ("second window", reply(&BATTERY_FULL)),
+            ("last probe written", written),
+            ("last window", reply(&BATTERY_FULL)),
+        ]
+    }
+
+    /// Plays the whole conversation; an error ends it and names the event that caused it.
+    fn converse() -> Result<Vec<(&'static str, Progress)>, String> {
+        let mut session = WiiteerSession::new(config(DeviceType::N02));
+        conversation_events()
+            .into_iter()
+            .map(|(label, event)| {
+                session
+                    .handle(event)
+                    .map(|progress| (label, progress))
+                    .map_err(|error| format!("{label}: {error}"))
+            })
+            .collect()
+    }
+
+    fn progress_after(label: &str) -> Option<Progress> {
+        converse()
+            .ok()?
+            .into_iter()
+            .find(|(event, _)| *event == label)
+            .map(|(_, progress)| progress)
+    }
+
+    fn sample(start: u32, end: u32, measurement: Measurement) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement,
+        }
+    }
+
+    fn step(start: u32, steps: u32) -> Sample {
+        sample(start, start + 3_600, Measurement::StepCount(steps))
+    }
+
+    #[test]
+    fn conversation_asks_for_all_history_once_the_watch_takes_the_clock() {
+        assert_eq!(
+            progress_after("time taken").map(|progress| progress.requests),
+            Some(vec![
+                pause(800),
+                write(&SLEEP_TOKEN_REQUEST),
+                pause(2_000),
+                pause(800),
+                write(&HISTORY_REQUEST_ALL),
+                pause(3_000),
+                pause(800),
+                write(&BATTERY_REQUEST),
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_opens_another_window_after_one_with_frames() {
+        assert_eq!(
+            progress_after("first window").map(|progress| progress.requests),
+            Some(vec![pause(3_000), pause(800), write(&BATTERY_REQUEST)])
+        );
+    }
+
+    #[test]
+    fn conversation_gives_nothing_for_frames_without_samples() {
+        let empty = ["sleep token reply", "sleep", "raw sleep"];
+
+        assert_eq!(
+            empty.map(progress_after),
+            empty.map(|_| Some(Progress::default()))
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_after_a_window_without_frames() {
+        assert_eq!(
+            progress_after("last window").map(|progress| (progress.requests, progress.finished)),
+            Some((Vec::new(), true))
+        );
+    }
+
+    #[test]
+    fn conversation_turns_the_history_into_samples() {
+        let samples = converse().map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.samples)
+                .collect::<Vec<_>>()
+        });
+        let heart_rate = |bpm| Measurement::HeartRate { bpm };
+        let oxygen = |percent| Measurement::OxygenSaturation { percent };
+
+        assert_eq!(
+            samples,
+            Ok(vec![
+                step(1_795_804_200, 1_200),
+                step(1_795_807_800, 0),
+                step(1_795_811_400, 0),
+                step(1_795_815_000, 0),
+                step(1_795_818_600, 0),
+                step(1_795_822_200, 0),
+                step(1_795_825_800, 0),
+                step(1_795_829_400, 0),
+                step(1_795_833_000, 0),
+                step(1_795_836_600, 0),
+                step(1_795_840_200, 0),
+                step(1_795_843_800, 300),
+                sample(1_795_847_400, 1_795_847_700, heart_rate(72)),
+                sample(1_795_890_300, 1_795_890_600, heart_rate(80)),
+                sample(1_795_890_600, 1_795_894_200, oxygen(98)),
+                sample(1_795_926_600, 1_795_930_200, oxygen(96)),
+            ])
         );
     }
 }
