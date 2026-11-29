@@ -456,7 +456,9 @@ export enum Measurement_Tags {
     Stress = "Stress",
     HeartRateVariability = "HeartRateVariability",
     Distance = "Distance",
-    ActiveEnergy = "ActiveEnergy"
+    ActiveEnergy = "ActiveEnergy",
+    RespiratoryRate = "RespiratoryRate",
+    RestingHeartRate = "RestingHeartRate"
 }
 export const Measurement = (() => {
 
@@ -785,6 +787,74 @@ inner: {kilocalories: number }): ActiveEnergy_ {
 
     }
 
+    type RespiratoryRate__interface = {
+        tag: Measurement_Tags.RespiratoryRate;
+        inner: 
+Readonly<{breathsPerMinute: number}>
+    };
+    /**
+     * Breaths per minute.
+     */
+    class RespiratoryRate_ extends UniffiEnum implements RespiratoryRate__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "Measurement";
+        readonly tag = Measurement_Tags.RespiratoryRate;
+        readonly inner: 
+Readonly<{breathsPerMinute: number}>;
+        constructor(
+inner: {breathsPerMinute: number }) {
+            super("Measurement", "RespiratoryRate");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {breathsPerMinute: number }): RespiratoryRate_ {
+            return new RespiratoryRate_(inner);
+        }
+
+        static instanceOf(obj: any): obj is RespiratoryRate_ {
+            return obj.tag === Measurement_Tags.RespiratoryRate;
+        }
+
+    }
+
+    type RestingHeartRate__interface = {
+        tag: Measurement_Tags.RestingHeartRate;
+        inner: 
+Readonly<{bpm: number}>
+    };
+    /**
+     * Heart rate at rest, as the vendor works it out over the day.
+     */
+    class RestingHeartRate_ extends UniffiEnum implements RestingHeartRate__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "Measurement";
+        readonly tag = Measurement_Tags.RestingHeartRate;
+        readonly inner: 
+Readonly<{bpm: number}>;
+        constructor(
+inner: {bpm: number }) {
+            super("Measurement", "RestingHeartRate");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {bpm: number }): RestingHeartRate_ {
+            return new RestingHeartRate_(inner);
+        }
+
+        static instanceOf(obj: any): obj is RestingHeartRate_ {
+            return obj.tag === Measurement_Tags.RestingHeartRate;
+        }
+
+    }
+
     function instanceOf(obj: any): obj is Measurement {
         return obj[uniffiTypeNameSymbol] === "Measurement";
     }
@@ -800,12 +870,14 @@ inner: {kilocalories: number }): ActiveEnergy_ {
   Stress: Stress_, 
   HeartRateVariability: HeartRateVariability_, 
   Distance: Distance_, 
-  ActiveEnergy: ActiveEnergy_
+  ActiveEnergy: ActiveEnergy_, 
+  RespiratoryRate: RespiratoryRate_, 
+  RestingHeartRate: RestingHeartRate_
     });
 
 })();
 export type Measurement = InstanceType<
-    typeof Measurement['StepCount' | 'HeartRate' | 'Sleep' | 'OxygenSaturation' | 'SkinTemperature' | 'BloodPressure' | 'Stress' | 'HeartRateVariability' | 'Distance' | 'ActiveEnergy']
+    typeof Measurement['StepCount' | 'HeartRate' | 'Sleep' | 'OxygenSaturation' | 'SkinTemperature' | 'BloodPressure' | 'Stress' | 'HeartRateVariability' | 'Distance' | 'ActiveEnergy' | 'RespiratoryRate' | 'RestingHeartRate']
 >;
 
 // FfiConverter for enum Measurement
@@ -824,6 +896,8 @@ const FfiConverterTypeMeasurement = (() => {
                 case 8: return new Measurement.HeartRateVariability({milliseconds: FfiConverterUInt16.readFromCursor(c) });
                 case 9: return new Measurement.Distance({meters: FfiConverterUInt32.readFromCursor(c) });
                 case 10: return new Measurement.ActiveEnergy({kilocalories: FfiConverterUInt32.readFromCursor(c) });
+                case 11: return new Measurement.RespiratoryRate({breathsPerMinute: FfiConverterUInt8.readFromCursor(c) });
+                case 12: return new Measurement.RestingHeartRate({bpm: FfiConverterUInt8.readFromCursor(c) });
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
@@ -888,6 +962,18 @@ const FfiConverterTypeMeasurement = (() => {
                     c.writeI32(10);
                     const inner = value.inner;
                     FfiConverterUInt32.writeIntoCursor(inner.kilocalories, c);
+                    return;
+                }
+                case Measurement_Tags.RespiratoryRate: {
+                    c.writeI32(11);
+                    const inner = value.inner;
+                    FfiConverterUInt8.writeIntoCursor(inner.breathsPerMinute, c);
+                    return;
+                }
+                case Measurement_Tags.RestingHeartRate: {
+                    c.writeI32(12);
+                    const inner = value.inner;
+                    FfiConverterUInt8.writeIntoCursor(inner.bpm, c);
                     return;
                 }
                 default:
@@ -956,6 +1042,18 @@ const FfiConverterTypeMeasurement = (() => {
                     const inner = value.inner;
                     let size = 4;
                     size += FfiConverterUInt32.allocationSize(inner.kilocalories);
+                    return size;
+                }
+                case Measurement_Tags.RespiratoryRate: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterUInt8.allocationSize(inner.breathsPerMinute);
+                    return size;
+                }
+                case Measurement_Tags.RestingHeartRate: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterUInt8.allocationSize(inner.bpm);
                     return size;
                 }
                 default: throw new UniffiInternalError.UnexpectedEnumCase();

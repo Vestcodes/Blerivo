@@ -86,6 +86,14 @@ pub enum Measurement {
     ActiveEnergy {
         kilocalories: u32,
     },
+    /// Breaths per minute.
+    RespiratoryRate {
+        breaths_per_minute: u8,
+    },
+    /// Heart rate at rest, as the vendor works it out over the day.
+    RestingHeartRate {
+        bpm: u8,
+    },
 }
 
 /// One reading over `[start, end)` in absolute time, whatever protocol it came from.

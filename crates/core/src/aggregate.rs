@@ -234,6 +234,41 @@ mod tests {
     }
 
     #[test]
+    fn keeps_a_spot_reading_whole_when_a_longer_slot_of_its_kind_is_partly_covered() {
+        let watch = sample(
+            0,
+            300,
+            Measurement::RespiratoryRate {
+                breaths_per_minute: 14,
+            },
+        );
+        let night = sample(
+            0,
+            3_600,
+            Measurement::RespiratoryRate {
+                breaths_per_minute: 16,
+            },
+        );
+
+        assert_eq!(
+            merge(&[vec![watch], vec![night]]),
+            Ok(vec![
+                merged(0, watch),
+                merged(
+                    1,
+                    sample(
+                        300,
+                        3_600,
+                        Measurement::RespiratoryRate {
+                            breaths_per_minute: 16
+                        }
+                    )
+                )
+            ])
+        );
+    }
+
+    #[test]
     fn splits_a_lower_priority_sleep_stage_around_a_higher_priority_one() {
         let light = Measurement::Sleep(SleepStage::Light);
         let deep = sample(200, 400, Measurement::Sleep(SleepStage::Deep));

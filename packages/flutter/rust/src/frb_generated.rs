@@ -1032,6 +1032,12 @@ const _: fn() = || {
         crate::api::readings::Measurement::ActiveEnergy { kilocalories } => {
             let _: u32 = kilocalories;
         }
+        crate::api::readings::Measurement::RespiratoryRate { breaths_per_minute } => {
+            let _: u8 = breaths_per_minute;
+        }
+        crate::api::readings::Measurement::RestingHeartRate { bpm } => {
+            let _: u8 = bpm;
+        }
     }
     match None::<crate::api::aggregate::MergeError>.unwrap() {
         crate::api::aggregate::MergeError::ReversedSample {
@@ -1508,6 +1514,16 @@ impl SseDecode for crate::api::readings::Measurement {
                 return crate::api::readings::Measurement::ActiveEnergy {
                     kilocalories: var_kilocalories,
                 };
+            }
+            10 => {
+                let mut var_breathsPerMinute = <u8>::sse_decode(deserializer);
+                return crate::api::readings::Measurement::RespiratoryRate {
+                    breaths_per_minute: var_breathsPerMinute,
+                };
+            }
+            11 => {
+                let mut var_bpm = <u8>::sse_decode(deserializer);
+                return crate::api::readings::Measurement::RestingHeartRate { bpm: var_bpm };
             }
             _ => {
                 unimplemented!("");
@@ -2160,6 +2176,14 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::readings::Measurem
             }
             crate::api::readings::Measurement::ActiveEnergy { kilocalories } => {
                 [9.into_dart(), kilocalories.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::readings::Measurement::RespiratoryRate { breaths_per_minute } => [
+                10.into_dart(),
+                breaths_per_minute.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
+            crate::api::readings::Measurement::RestingHeartRate { bpm } => {
+                [11.into_dart(), bpm.into_into_dart().into_dart()].into_dart()
             }
             _ => {
                 unimplemented!("");
@@ -2855,6 +2879,14 @@ impl SseEncode for crate::api::readings::Measurement {
             crate::api::readings::Measurement::ActiveEnergy { kilocalories } => {
                 <i32>::sse_encode(9, serializer);
                 <u32>::sse_encode(kilocalories, serializer);
+            }
+            crate::api::readings::Measurement::RespiratoryRate { breaths_per_minute } => {
+                <i32>::sse_encode(10, serializer);
+                <u8>::sse_encode(breaths_per_minute, serializer);
+            }
+            crate::api::readings::Measurement::RestingHeartRate { bpm } => {
+                <i32>::sse_encode(11, serializer);
+                <u8>::sse_encode(bpm, serializer);
             }
             _ => {
                 unimplemented!("");
