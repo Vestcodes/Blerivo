@@ -1,10 +1,11 @@
 //! One constructor per watch protocol; each takes the bytes the last session's `saved_state` returned.
 
+use blerivo_core::jstyle::j1860;
 use blerivo_core::session::SavedState;
 use blerivo_core::time::UtcOffset;
 use blerivo_core::{
-    appscomm, creek, eastapex, fitcloud, ido, kaha, moyoung, noise_wear, qc_ring, ryeex, sma,
-    touchgui, wiiteer, yc_ute, zh_navplus,
+    appscomm, creek, eastapex, fitcloud, ido, kaha, moyoung, noise_wear, qc_ring, rt_thread, ryeex,
+    sma, touchgui, wiiteer, yc_ute, zh_berry, zh_navplus,
 };
 
 use crate::randomness;
@@ -452,6 +453,62 @@ impl WatchSession {
         };
         Ok(Self::driving(qc_ring::QcRingSession::new(config)))
     }
+
+    #[uniffi::constructor]
+    pub fn jstyle_j1860(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+    ) -> Result<Self, SessionError> {
+        refuse_saved_state(saved_state)?;
+        let config = j1860::SessionConfig {
+            now: settings.local_now(),
+            offset: settings.offset(),
+        };
+        Ok(Self::driving(j1860::J1860Session::new(config)))
+    }
+
+    /// `account_id` is the app's user id, which the watch gets in clear on every connect.
+    #[uniffi::constructor]
+    pub fn rt_thread(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+        account_id: String,
+    ) -> Result<Self, SessionError> {
+        let history_start =
+            match read_saved_state(saved_state, rt_thread::SyncCheckpoint::from_saved_state)? {
+                Some(checkpoint) => rt_thread::HistoryStart::AfterCheckpoint(checkpoint),
+                None => rt_thread::HistoryStart::DaysAgo(u16::from(settings.history_days)),
+            };
+        let config = rt_thread::SessionConfig {
+            now: settings.local_now(),
+            offset: settings.offset(),
+            account_id,
+            history_start,
+        };
+        Ok(Self::driving(rt_thread::RtThreadSession::new(config)))
+    }
+
+    /// Android only: the SPP socket goes in as characteristic 1101 of service 1101, its bytes as writes and notifications.
+    #[uniffi::constructor]
+    pub fn zh_berry(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+        phone_name: String,
+        system_version: String,
+    ) -> Result<Self, SessionError> {
+        let token = match read_saved_state(saved_state, zh_berry::WatchToken::from_saved_state)? {
+            Some(token) => token,
+            None => zh_berry::WatchToken::new(randomness::token_text()?),
+        };
+        let config = zh_berry::SessionConfig {
+            now: settings.local_now(),
+            offset: settings.offset(),
+            token,
+            phone_name,
+            system_version,
+        };
+        Ok(Self::driving(zh_berry::ZhBerrySession::new(config)))
+    }
 }
 
 /// No saved state means a first bind or login.
@@ -789,6 +846,54 @@ mod tests {
                 "6e40fff0-b5a3-f393-e0a9-e50e24dcca9e",
                 NORDIC_UART_NOTIFY
             )))
+        );
+    }
+
+    #[test]
+    fn starts_a_jstyle_j1860_sync_by_subscribing_to_its_replies() {
+        assert_eq!(
+            first_request(
+                WatchSession::jstyle_j1860(SETTINGS, None),
+                on("FFF0", &["FFF6", "FFF7"])
+            ),
+            Ok(Some(subscribe(
+                "0000fff0-0000-1000-8000-00805f9b34fb",
+                "0000fff7-0000-1000-8000-00805f9b34fb"
+            )))
+        );
+    }
+
+    #[test]
+    fn starts_an_rt_thread_sync_by_subscribing_to_its_replies() {
+        assert_eq!(
+            first_request(
+                WatchSession::rt_thread(SETTINGS, None, "user-1".to_owned()),
+                on("1101", &["FF02", "FF03"])
+            ),
+            Ok(Some(subscribe(
+                "00001101-0000-1000-8000-00805f9b34fb",
+                "0000ff02-0000-1000-8000-00805f9b34fb"
+            )))
+        );
+    }
+
+    #[test]
+    fn starts_a_zh_berry_sync_by_asking_for_the_protocol_version() {
+        let session = WatchSession::zh_berry(SETTINGS, None, "Pixel9".to_owned(), "15".to_owned());
+        let get_protocol = vec![
+            0x66, 0x66, 0x48, 0x5A, 0x00, 0x03, 0x02, 0x04, 0x00, 0x01, 0x00, 0x00, 0x00,
+        ];
+
+        assert_eq!(
+            first_request(session, on("1101", &["1101"])),
+            Ok(Some(Request::Write {
+                characteristic: characteristic(
+                    "00001101-0000-1000-8000-00805f9b34fb",
+                    "00001101-0000-1000-8000-00805f9b34fb"
+                ),
+                value: get_protocol,
+                with_response: false,
+            }))
         );
     }
 

@@ -10,6 +10,8 @@ use crate::session::SessionError;
 const SMA_DEVICE_ID_LIMIT: u32 = i32::MAX as u32;
 const RYEEX_TOKEN_LENGTH: usize = 12;
 const P256_SECRET_LENGTH: usize = 32;
+/// Written as 32 hex characters, within the 100 ASCII characters ZH Berry allows.
+const TOKEN_TEXT_BYTES: usize = 16;
 
 pub(crate) fn sma_device_id() -> Result<DeviceId, SessionError> {
     Ok(DeviceId(random_u32()? % SMA_DEVICE_ID_LIMIT))
@@ -34,6 +36,12 @@ pub(crate) fn noise_wear_session_numbers() -> Result<SessionNumbers, SessionErro
     Ok(SessionNumbers::starting_at(u16::from_be_bytes(
         random_bytes()?,
     )))
+}
+
+/// The text token a ZH watch keeps after a bind, which the app makes up.
+pub(crate) fn token_text() -> Result<String, SessionError> {
+    let bytes: [u8; TOKEN_TEXT_BYTES] = random_bytes()?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 fn random_u32() -> Result<u32, SessionError> {
