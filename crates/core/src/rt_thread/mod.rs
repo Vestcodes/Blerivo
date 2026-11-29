@@ -1,12 +1,16 @@
 //! RT-Thread PersimWear, the stack behind NoiseFit's "dfuture" watches: MCF frames carrying D2D packets with uRPC calls.
 
+mod channel;
+mod delivery;
 mod error;
 mod ffi;
+mod handshake;
 mod intents;
 mod json;
 mod link;
 mod packet;
 mod services;
+mod session;
 mod tsdb;
 mod ubjson;
 
@@ -31,6 +35,7 @@ pub use services::{
     store_clock_request, store_monitoring_request, store_units_request, store_user_profile_request,
     time_sync_request,
 };
+pub use session::{RtThreadSession, SessionConfig};
 pub use tsdb::{
     MotionMinutes, SleepChange, SleepSession, StressReading, TimeSeries, TsdbPage, TsdbQuery,
     TsdbRecord, WorkoutSummary, decode_motion, decode_sleep, decode_stress, decode_tsdb_count,
