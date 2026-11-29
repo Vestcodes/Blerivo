@@ -5,6 +5,7 @@ use super::commands::{
 use super::frame::{ChecksumMode, FrameAssembler, decode_frame};
 use super::link::{Link, Pacing};
 use super::report::{Report, decode_report};
+use super::sync::report_samples;
 use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError, Uuid};
 use crate::time::{LocalDateTime, UtcOffset};
 
@@ -155,7 +156,7 @@ impl ZhNavPlusSession {
     fn take_report(&self, step: Step, report: Report) -> Advance {
         match (step, report) {
             (Step::Binding(link), Report::Bind(answer)) => self.bound(link, answer),
-            (Step::Syncing(link), report) => take_upload(link, report),
+            (Step::Syncing(link), report) => take_upload(link, report, self.config.offset),
             (step, _) => unchanged(step),
         }
     }
@@ -188,14 +189,20 @@ impl Session for ZhNavPlusSession {
     }
 }
 
-fn take_upload(mut link: Link, report: Report) -> Advance {
+fn take_upload(mut link: Link, report: Report, offset: UtcOffset) -> Advance {
     match report {
         Report::SyncComplete => Ok((Step::Finished, finished())),
         Report::DeviceAnswer(_) => {
             let requests = link.answered();
             Ok((Step::Syncing(link), requesting(requests)))
         }
-        _ => unchanged(Step::Syncing(link)),
+        report => {
+            let progress = Progress {
+                samples: report_samples(&report, offset)?,
+                ..Progress::default()
+            };
+            Ok((Step::Syncing(link), progress))
+        }
     }
 }
 
@@ -248,6 +255,8 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::readings::{Measurement, Sample, SleepStage};
+    use crate::time::UnixSeconds;
 
     const LEGACY_SERVICE: Uuid = Uuid::short(0x0001);
     const PROTOBUF_SERVICE: Uuid = Uuid(0x1618_6F00_0000_1000_8000_0080_7F9B_34FB);
@@ -414,21 +423,6 @@ mod tests {
     }
 
     #[test]
-    fn sets_the_time_and_time_zone_once_the_wearer_accepts() {
-        let mut session = legacy_watch(FIRST_PAIRING);
-
-        assert_eq!(
-            requests(session.handle(notified(C0003, &BIND_ACCEPTED))),
-            Some(vec![
-                write(C0002, &SET_TIME),
-                interval(),
-                write(C0002, &SET_TIME_ZONE),
-                interval(),
-            ])
-        );
-    }
-
-    #[test]
     fn sets_the_clock_once_the_watch_says_it_is_still_bound() {
         let mut session = legacy_watch(FIRST_PAIRING);
         let still_bound = with_value(&BIND_ACCEPTED, &[0x01, 0x01]);
@@ -520,20 +514,6 @@ mod tests {
     }
 
     #[test]
-    fn finishes_when_the_watch_ends_its_upload() {
-        let mut session = legacy_watch(FIRST_PAIRING);
-        let _ = session.handle(notified(C0003, &BIND_ACCEPTED));
-
-        assert_eq!(
-            session
-                .handle(notified(C0003, &SYNC_COMPLETE))
-                .ok()
-                .map(|progress| progress.finished),
-            Some(true)
-        );
-    }
-
-    #[test]
     fn rejects_a_report_whose_checksum_fails() {
         let mut session = legacy_watch(FIRST_PAIRING);
         let _ = session.handle(notified(C0003, &BIND_ACCEPTED));
@@ -546,5 +526,227 @@ mod tests {
             error(session.handle(notified(C0003, &steps))),
             Some(Error::ChecksumMismatch { .. })
         ));
+    }
+
+    const STEPS: [u8; 23] = [
+        0xAB, 0x00, 0x00, 0x0F, 0x53, 0x00, 0x00, 0x00, 0x03, 0x00, 0x02, 0x00, 0x0A, 0x35, 0x7C,
+        0x00, 0x03, 0x00, 0x64, 0x00, 0x00, 0x00, 0xFA,
+    ];
+    const SLEEP: [u8; 22] = [
+        0xAB, 0x00, 0x00, 0x0E, 0x28, 0x00, 0x00, 0x00, 0x03, 0x00, 0x03, 0x00, 0x09, 0x35, 0x7C,
+        0x03, 0xBB, 0xC2, 0x11, 0xE3, 0x35, 0xA4,
+    ];
+    const HEART_RATE_HEADER: [u8; 17] = [
+        0xAB, 0x00, 0x01, 0x29, 0x58, 0x00, 0x00, 0x00, 0x03, 0x00, 0x0D, 0x01, 0x24, 0x35, 0x7C,
+        0x00, 0x00,
+    ];
+    const SPO2: [u8; 21] = [
+        0xAB, 0x00, 0x00, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x27, 0x00, 0x08, 0x00, 0x00,
+        0x01, 0x6A, 0xFA, 0x80, 0x00, 0x61,
+    ];
+    const TEMPERATURE: [u8; 21] = [
+        0xAB, 0x00, 0x00, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x28, 0x00, 0x08, 0x00, 0x00,
+        0x01, 0x6A, 0xFA, 0x80, 0x00, 0x42,
+    ];
+    const STRESS: [u8; 21] = [
+        0xAB, 0x00, 0x00, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x38, 0x00, 0x08, 0x00, 0x00,
+        0x01, 0x6A, 0xFA, 0x80, 0x00, 0x28,
+    ];
+    const BLOOD_PRESSURE: [u8; 23] = [
+        0xAB, 0x00, 0x00, 0x0F, 0xE6, 0x00, 0x00, 0x00, 0x03, 0x00, 0x10, 0x00, 0x0A, 0x00, 0x00,
+        0x01, 0x6A, 0xFA, 0x80, 0x00, 0x46, 0x78, 0x50,
+    ];
+    const STEPS_ON_THE_INVALID_DATE: [u8; 17] = [
+        0xAB, 0x00, 0x00, 0x09, 0x89, 0x00, 0x00, 0x00, 0x03, 0x00, 0x02, 0x00, 0x04, 0x20, 0x21,
+        0x00, 0x00,
+    ];
+    const ACTIVITY_DURATION: [u8; 18] = [
+        0xAB, 0x00, 0x00, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x37, 0x00, 0x05, 0x35, 0x7C,
+        0x00, 0x01, 0x05,
+    ];
+    const NOTIFICATION_LENGTH: usize = 20;
+    const RECORD_INSTANT: u32 = 1_795_919_400;
+
+    fn heart_rate_day() -> Vec<u8> {
+        let mut slots = [0; 288];
+        slots[120] = 72;
+        slots[121] = 75;
+        HEART_RATE_HEADER.iter().chain(&slots).copied().collect()
+    }
+
+    /// The watch notifies a frame in 20-byte pieces, each labelled for the transcript.
+    fn pushed(label: &str, frame: &[u8]) -> Vec<(String, Event)> {
+        frame
+            .chunks(NOTIFICATION_LENGTH)
+            .map(|chunk| (label.to_owned(), notified(C0003, chunk)))
+            .collect()
+    }
+
+    fn conversation_events() -> Vec<(String, Event)> {
+        let event = |label: &str, event| vec![(label.to_owned(), event)];
+        [
+            event(
+                "connected",
+                Event::Connected {
+                    characteristics: vec![C0002, C0003, C6F01, C6F02, C6F03],
+                },
+            ),
+            event("subscribed", Event::Subscribed(C0003)),
+            event("subscribed", Event::Subscribed(C6F01)),
+            event("subscribed", Event::Subscribed(C6F02)),
+            event("subscribed", Event::Subscribed(C6F03)),
+            event("written", Event::Written(C0002)),
+            event(
+                "protobuf chatter",
+                notified(C6F01, &[0x00, 0x00, 0x00, 0x00, 0x01, 0x00]),
+            ),
+            pushed("bind accepted", &BIND_ACCEPTED),
+            event("written", Event::Written(C0002)),
+            event("written", Event::Written(C0002)),
+            pushed("device answer", &DEVICE_ANSWER),
+            pushed("steps", &STEPS),
+            pushed("sleep", &SLEEP),
+            pushed("heart rate", &heart_rate_day()),
+            pushed("spo2", &SPO2),
+            pushed("temperature", &TEMPERATURE),
+            pushed("stress", &STRESS),
+            pushed("blood pressure", &BLOOD_PRESSURE),
+            pushed("invalid date", &STEPS_ON_THE_INVALID_DATE),
+            pushed("activity duration", &ACTIVITY_DURATION),
+            pushed("sync complete", &SYNC_COMPLETE),
+        ]
+        .concat()
+    }
+
+    /// Plays the whole conversation; an error ends it and names the event that caused it.
+    fn converse() -> Result<Vec<(String, Progress)>, String> {
+        let mut session = ZhNavPlusSession::new(FIRST_PAIRING);
+        conversation_events()
+            .into_iter()
+            .map(|(label, event)| {
+                session
+                    .handle(event)
+                    .map(|progress| (label.clone(), progress))
+                    .map_err(|error| format!("{label}: {error}"))
+            })
+            .collect()
+    }
+
+    fn progress_after(label: &str) -> Option<Progress> {
+        converse()
+            .ok()?
+            .into_iter()
+            .find(|(event, _)| event == label)
+            .map(|(_, progress)| progress)
+    }
+
+    fn sample(start: u32, end: u32, measurement: Measurement) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement,
+        }
+    }
+
+    #[test]
+    fn conversation_subscribes_to_what_the_watch_has_then_asks_the_wearer_to_bind() {
+        assert_eq!(
+            progress_after("connected").map(|progress| progress.requests),
+            Some(vec![
+                Request::Subscribe(C0003),
+                Request::Subscribe(C6F01),
+                Request::Subscribe(C6F02),
+                Request::Subscribe(C6F03),
+                write(C0002, &BIND_REQUEST),
+                interval(),
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_sets_the_time_and_time_zone_once_the_wearer_accepts() {
+        assert_eq!(
+            progress_after("bind accepted").map(|progress| progress.requests),
+            Some(vec![
+                write(C0002, &SET_TIME),
+                interval(),
+                write(C0002, &SET_TIME_ZONE),
+                interval(),
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_ignores_what_the_sync_does_not_use() {
+        let ignored = [
+            "protobuf chatter",
+            "device answer",
+            "stress",
+            "invalid date",
+            "activity duration",
+        ];
+
+        assert_eq!(
+            ignored.map(progress_after),
+            ignored.map(|_| Some(Progress::default()))
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_when_the_watch_ends_its_upload() {
+        assert_eq!(
+            progress_after("sync complete").map(|progress| (progress.requests, progress.finished)),
+            Some((Vec::new(), true))
+        );
+    }
+
+    #[test]
+    fn conversation_turns_every_pushed_report_into_samples() {
+        let samples = converse().map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.samples)
+                .collect::<Vec<_>>()
+        });
+        let heart_rate = |bpm| Measurement::HeartRate { bpm };
+
+        assert_eq!(
+            samples,
+            Ok(vec![
+                sample(1_795_804_200, 1_795_807_800, Measurement::StepCount(100)),
+                sample(1_795_807_800, 1_795_811_400, Measurement::StepCount(0)),
+                sample(1_795_811_400, 1_795_815_000, Measurement::StepCount(250)),
+                sample(
+                    1_795_888_800,
+                    1_795_898_700,
+                    Measurement::Sleep(SleepStage::Light)
+                ),
+                sample(
+                    1_795_898_700,
+                    1_795_914_900,
+                    Measurement::Sleep(SleepStage::Deep)
+                ),
+                sample(1_795_840_200, 1_795_840_500, heart_rate(72)),
+                sample(1_795_840_500, 1_795_840_800, heart_rate(75)),
+                sample(
+                    RECORD_INSTANT,
+                    RECORD_INSTANT,
+                    Measurement::OxygenSaturation { percent: 97 }
+                ),
+                sample(
+                    RECORD_INSTANT,
+                    RECORD_INSTANT,
+                    Measurement::SkinTemperature { deci_celsius: 366 }
+                ),
+                sample(
+                    RECORD_INSTANT,
+                    RECORD_INSTANT,
+                    Measurement::BloodPressure {
+                        systolic_mmhg: 120,
+                        diastolic_mmhg: 80
+                    }
+                ),
+            ])
+        );
     }
 }

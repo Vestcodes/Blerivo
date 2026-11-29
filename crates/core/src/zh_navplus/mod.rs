@@ -9,6 +9,7 @@ mod link;
 mod report;
 mod session;
 mod stored;
+mod sync;
 
 pub use commands::{
     BasicParameters, BindAnswer, DeviceAnswer, SettingResult, basic_parameters_command,
