@@ -93,6 +93,16 @@ pub fn extra_firmware_request() -> Vec<u8> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Feature(pub u16);
 
+impl Feature {
+    pub const HEART_RATE_HISTORY: Feature = Feature(0);
+    pub const SPO2_HISTORY: Feature = Feature(1);
+    pub const MEASURED_HISTORY: Feature = Feature(22);
+    pub const STEP_DISTANCE_AND_CALORIES: Feature = Feature(259);
+    pub const TIMED_SLEEP: Feature = Feature(268);
+    pub const STEP_ACTIVE_MINUTES: Feature = Feature(539);
+    pub const HEART_RATE_LIST: Feature = Feature(540);
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceInfo {
     pub model_id: [u8; 6],
@@ -114,6 +124,17 @@ impl DeviceInfo {
             fourth >> NIBBLE_BITS,
             fourth & LOW_NIBBLE
         )
+    }
+}
+
+#[cfg(test)]
+impl DeviceInfo {
+    pub(super) fn with_features(features: &[Feature]) -> Self {
+        DeviceInfo {
+            model_id: [0; 6],
+            firmware: [0; 4],
+            features: features.iter().copied().collect(),
+        }
     }
 }
 

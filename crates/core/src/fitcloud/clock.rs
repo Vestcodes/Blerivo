@@ -1,5 +1,5 @@
 use super::{Error, encode_packet};
-use crate::time::LocalDateTime;
+use crate::time::{LocalDate, LocalDateTime};
 
 const SETTINGS_COMMAND: u8 = 0x02;
 const SET_TIME_KEY: u8 = 0x01;
@@ -10,6 +10,9 @@ const DAY: BitField = BitField::new("day", 5, 17);
 const HOUR: BitField = BitField::new("hour", 5, 12);
 const MINUTE: BitField = BitField::new("minute", 6, 6);
 const SECOND: BitField = BitField::new("second", 6, 0);
+const BLOCK_YEAR: BitField = BitField::new("year", 6, 9);
+const BLOCK_MONTH: BitField = BitField::new("month", 4, 5);
+const BLOCK_DAY: BitField = BitField::new("day", 5, 0);
 
 /// A named run of `width` bits that starts `shift` bits up a word.
 pub(super) struct BitField {
@@ -32,6 +35,17 @@ impl BitField {
         }
         Ok(value << self.shift)
     }
+
+    pub(super) fn unpack(&self, word: u32) -> u32 {
+        (word >> self.shift) & ((1 << self.width) - 1)
+    }
+}
+
+/// A local time as minutes after midnight of `date`; minutes past a day run into the next one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordTime {
+    pub date: LocalDate,
+    pub minutes: u32,
 }
 
 /// Sets the watch to local wall time; the watch keeps no time zone, so resend it when the zone changes.
@@ -57,6 +71,27 @@ pub(super) fn pack_time(time: LocalDateTime) -> Result<u32, Error> {
         | HOUR.pack(u32::from(time.hour))?
         | MINUTE.pack(u32::from(time.minute))?
         | SECOND.pack(u32::from(time.second))?)
+}
+
+pub(super) fn unpack_time(word: u32) -> LocalDateTime {
+    LocalDateTime {
+        year: YEAR_EPOCH + YEAR.unpack(word) as u16,
+        month: MONTH.unpack(word) as u8,
+        day: DAY.unpack(word) as u8,
+        hour: HOUR.unpack(word) as u8,
+        minute: MINUTE.unpack(word) as u8,
+        second: SECOND.unpack(word) as u8,
+    }
+}
+
+/// History dates: bits 14-9 year - 2000, 8-5 month, 4-0 day.
+pub(super) fn unpack_date(word: u16) -> LocalDate {
+    let word = u32::from(word);
+    LocalDate {
+        year: YEAR_EPOCH + BLOCK_YEAR.unpack(word) as u16,
+        month: BLOCK_MONTH.unpack(word) as u8,
+        day: BLOCK_DAY.unpack(word) as u8,
+    }
 }
 
 #[cfg(test)]
@@ -92,6 +127,23 @@ mod tests {
     #[test]
     fn packs_the_last_second_of_2063() {
         assert_eq!(pack_time(LAST_PACKABLE_SECOND), Ok(0xFF3F_7EFB));
+    }
+
+    #[test]
+    fn unpacks_what_it_packs() {
+        assert_eq!(unpack_time(0xFF3F_7EFB), LAST_PACKABLE_SECOND);
+    }
+
+    #[test]
+    fn unpacks_the_last_history_date_of_2063() {
+        assert_eq!(
+            unpack_date(0x7F9F),
+            LocalDate {
+                year: 2063,
+                month: 12,
+                day: 31
+            }
+        );
     }
 
     #[test]

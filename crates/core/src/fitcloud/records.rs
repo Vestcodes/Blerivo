@@ -1,0 +1,506 @@
+use super::clock::{RecordTime, unpack_date, unpack_time};
+use super::{DeviceInfo, Error, Feature};
+use crate::readings::SleepStage;
+use crate::time::LocalDateTime;
+
+const BLOCK_HEADER_LENGTH: usize = 8;
+const BYTE_RECORD_LENGTH: usize = 1;
+const TIMED_SLEEP_RECORD_LENGTH: usize = 5;
+pub(super) const MEASURED_RECORD_LENGTH: usize = 5;
+const STEPS_ONLY_LENGTH: usize = 2;
+const WITH_DISTANCE_AND_CALORIES_LENGTH: usize = 6;
+const WITH_ACTIVE_MINUTES_LENGTH: usize = 8;
+const DISTANCE_OFFSET: usize = 2;
+const CALORIES_OFFSET: usize = 4;
+const ACTIVE_MINUTES_OFFSET: usize = 6;
+const NO_READING: u8 = 0;
+const TIMED_AWAKE: u8 = 0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeartRateRecord {
+    pub at: RecordTime,
+    pub bpm: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spo2Record {
+    pub at: RecordTime,
+    pub percent: u8,
+}
+
+/// Heart-rate history (type 3); a zero byte is an interval without a reading.
+pub fn decode_heart_rate_history(stream: &[u8]) -> Result<Vec<HeartRateRecord>, Error> {
+    Ok(byte_readings(stream)?
+        .map(|(at, bpm)| HeartRateRecord { at, bpm })
+        .collect())
+}
+
+/// SpO2 history (type 4); a zero byte is an interval without a reading.
+pub fn decode_spo2_history(stream: &[u8]) -> Result<Vec<Spo2Record>, Error> {
+    Ok(byte_readings(stream)?
+        .map(|(at, percent)| Spo2Record { at, percent })
+        .collect())
+}
+
+fn byte_readings(stream: &[u8]) -> Result<impl Iterator<Item = (RecordTime, u8)>, Error> {
+    Ok(interval_records(stream, BYTE_RECORD_LENGTH)?
+        .into_iter()
+        .map(|(at, record)| (at, record[0]))
+        .filter(|(_, value)| *value != NO_READING))
+}
+
+/// Step records grow with feature 259 (distance and calories) and then 539 (active minutes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepLayout {
+    StepsOnly,
+    WithDistanceAndCalories,
+    WithActiveMinutes,
+}
+
+impl StepLayout {
+    pub fn for_device(device: &DeviceInfo) -> Self {
+        if !device.supports(Feature::STEP_DISTANCE_AND_CALORIES) {
+            return StepLayout::StepsOnly;
+        }
+        if device.supports(Feature::STEP_ACTIVE_MINUTES) {
+            return StepLayout::WithActiveMinutes;
+        }
+        StepLayout::WithDistanceAndCalories
+    }
+
+    fn record_length(self) -> usize {
+        match self {
+            StepLayout::StepsOnly => STEPS_ONLY_LENGTH,
+            StepLayout::WithDistanceAndCalories => WITH_DISTANCE_AND_CALORIES_LENGTH,
+            StepLayout::WithActiveMinutes => WITH_ACTIVE_MINUTES_LENGTH,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StepRecord {
+    pub at: RecordTime,
+    pub steps: u16,
+    pub distance_centimetres: Option<u16>,
+    /// Thousandths of a kilocalorie.
+    pub calories: Option<u16>,
+    pub active_minutes: Option<u16>,
+}
+
+/// Step history (type 1), kept as sent: the vendor app also drops zero counts and counts above an
+/// interval-derived bound the facts do not give.
+pub fn decode_step_history(stream: &[u8], layout: StepLayout) -> Result<Vec<StepRecord>, Error> {
+    Ok(interval_records(stream, layout.record_length())?
+        .into_iter()
+        .map(|(at, record)| StepRecord {
+            at,
+            steps: u16_at(record, 0).expect("every step record starts with its count"),
+            distance_centimetres: u16_at(record, DISTANCE_OFFSET),
+            calories: u16_at(record, CALORIES_OFFSET),
+            active_minutes: u16_at(record, ACTIVE_MINUTES_OFFSET),
+        })
+        .collect())
+}
+
+/// A stage sampled over the 5 minutes that end at `ends_at`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SleepSlot {
+    pub ends_at: RecordTime,
+    pub stage: SleepStage,
+}
+
+/// Sleep history (type 2) without feature 268. The vendor app also trims leading and trailing awake slots,
+/// bridges gaps up to 15 minutes and groups nights; that is left to the caller.
+pub fn decode_sleep_history(stream: &[u8]) -> Result<Vec<SleepSlot>, Error> {
+    Ok(interval_records(stream, BYTE_RECORD_LENGTH)?
+        .into_iter()
+        .map(|(ends_at, record)| SleepSlot {
+            ends_at,
+            stage: sleep_stage(record[0]),
+        })
+        .collect())
+}
+
+/// A stage that lasts from `starts_at` until the next change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SleepChange {
+    pub starts_at: RecordTime,
+    pub stage: SleepStage,
+}
+
+/// Sleep history (type 2) with feature 268: each block start opens awake, then 5-byte
+/// `[date u16][minute of day u16][stage]` changes follow.
+pub fn decode_timed_sleep_history(stream: &[u8]) -> Result<Vec<SleepChange>, Error> {
+    Ok(blocks(stream, TIMED_SLEEP_RECORD_LENGTH)?
+        .into_iter()
+        .flat_map(|(header, records)| {
+            let opening = SleepChange {
+                starts_at: header.start,
+                stage: SleepStage::Awake,
+            };
+            let (changes, _) = records.as_chunks::<TIMED_SLEEP_RECORD_LENGTH>();
+            std::iter::once(opening).chain(changes.iter().map(timed_sleep_change))
+        })
+        .collect())
+}
+
+fn timed_sleep_change(record: &[u8; TIMED_SLEEP_RECORD_LENGTH]) -> SleepChange {
+    let [date_high, date_low, minute_high, minute_low, stage] = *record;
+    SleepChange {
+        starts_at: record_time([date_high, date_low], [minute_high, minute_low]),
+        stage: timed_sleep_stage(stage),
+    }
+}
+
+/// 1 deep, 2 light, 3 awake and, with feature 523, 4 REM.
+fn sleep_stage(code: u8) -> SleepStage {
+    match code {
+        1 => SleepStage::Deep,
+        2 => SleepStage::Light,
+        3 => SleepStage::Awake,
+        4 => SleepStage::Rem,
+        other => SleepStage::Unknown(other),
+    }
+}
+
+/// The timed format also sends 0 for awake.
+fn timed_sleep_stage(code: u8) -> SleepStage {
+    match code {
+        TIMED_AWAKE => SleepStage::Awake,
+        other => sleep_stage(other),
+    }
+}
+
+/// A reading timed to the second: bpm for heart rate (types 131 and 254), percent for SpO2 (type 132).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MeasuredValue {
+    pub at: LocalDateTime,
+    pub value: u8,
+}
+
+/// Measured-value history (types 131 and 132, feature 22): blocks of 5-byte `[packed time][value]` records;
+/// a zero value is no reading.
+pub fn decode_measured_history(stream: &[u8]) -> Result<Vec<MeasuredValue>, Error> {
+    Ok(blocks(stream, MEASURED_RECORD_LENGTH)?
+        .into_iter()
+        .flat_map(|(_, records)| records.as_chunks::<MEASURED_RECORD_LENGTH>().0)
+        .map(measured_value)
+        .filter(|measured| measured.value != NO_READING)
+        .collect())
+}
+
+pub(super) fn measured_value(record: &[u8; MEASURED_RECORD_LENGTH]) -> MeasuredValue {
+    let [time @ .., value] = *record;
+    MeasuredValue {
+        at: unpack_time(u32::from_be_bytes(time)),
+        value,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct BlockHeader {
+    count: u16,
+    start: RecordTime,
+    interval_minutes: u16,
+}
+
+impl BlockHeader {
+    /// Record `index` falls `index` intervals after the block start.
+    fn record_times(self) -> impl Iterator<Item = RecordTime> {
+        (0..u32::from(self.count)).map(move |index| RecordTime {
+            date: self.start.date,
+            minutes: self.start.minutes + index * u32::from(self.interval_minutes),
+        })
+    }
+}
+
+/// Every record of a stream with the time its block gives it.
+fn interval_records(
+    stream: &[u8],
+    record_length: usize,
+) -> Result<Vec<(RecordTime, &[u8])>, Error> {
+    Ok(blocks(stream, record_length)?
+        .into_iter()
+        .flat_map(|(header, records)| {
+            header
+                .record_times()
+                .zip(records.chunks_exact(record_length))
+        })
+        .collect())
+}
+
+/// `[count u16][date u16][start minute of day u16][interval minutes u16]`, then `count` records, repeated.
+fn blocks(stream: &[u8], record_length: usize) -> Result<Vec<(BlockHeader, &[u8])>, Error> {
+    let mut blocks = Vec::new();
+    let mut rest = stream;
+    while !rest.is_empty() {
+        let (header, after_header) = block_header(rest)?;
+        let length = usize::from(header.count) * record_length;
+        if after_header.len() < length {
+            return Err(Error::ValueTooShort {
+                length: after_header.len(),
+                minimum: length,
+            });
+        }
+        let (records, after_block) = after_header.split_at(length);
+        blocks.push((header, records));
+        rest = after_block;
+    }
+    Ok(blocks)
+}
+
+fn block_header(bytes: &[u8]) -> Result<(BlockHeader, &[u8]), Error> {
+    let Some((header, rest)) = bytes.split_first_chunk::<BLOCK_HEADER_LENGTH>() else {
+        return Err(Error::ValueTooShort {
+            length: bytes.len(),
+            minimum: BLOCK_HEADER_LENGTH,
+        });
+    };
+    let [
+        count_high,
+        count_low,
+        date_high,
+        date_low,
+        minute_high,
+        minute_low,
+        interval_high,
+        interval_low,
+    ] = *header;
+    let header = BlockHeader {
+        count: u16::from_be_bytes([count_high, count_low]),
+        start: record_time([date_high, date_low], [minute_high, minute_low]),
+        interval_minutes: u16::from_be_bytes([interval_high, interval_low]),
+    };
+    Ok((header, rest))
+}
+
+/// `[date u16][minute of day u16]`, as block headers and timed sleep records carry it.
+fn record_time(date: [u8; 2], minute_of_day: [u8; 2]) -> RecordTime {
+    RecordTime {
+        date: unpack_date(u16::from_be_bytes(date)),
+        minutes: u32::from(u16::from_be_bytes(minute_of_day)),
+    }
+}
+
+fn u16_at(record: &[u8], offset: usize) -> Option<u16> {
+    record
+        .get(offset..)
+        .and_then(<[u8]>::first_chunk)
+        .map(|bytes| u16::from_be_bytes(*bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::time::LocalDate;
+
+    const NOVEMBER_28_2026: LocalDate = LocalDate {
+        year: 2026,
+        month: 11,
+        day: 28,
+    };
+    const NOVEMBER_29_2026: LocalDate = LocalDate {
+        year: 2026,
+        month: 11,
+        day: 29,
+    };
+
+    fn hex(text: &str) -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&text[index..index + 2], 16).unwrap())
+            .collect()
+    }
+
+    fn at(date: LocalDate, minutes: u32) -> RecordTime {
+        RecordTime { date, minutes }
+    }
+
+    #[test]
+    fn times_records_by_block_start_and_interval_and_skips_empty_blocks_and_zeros() {
+        let stream = hex("0003357c0564001e4800410000357c000000050001357d0000000550");
+
+        assert_eq!(
+            decode_heart_rate_history(&stream),
+            Ok(vec![
+                HeartRateRecord {
+                    at: at(NOVEMBER_28_2026, 1_380),
+                    bpm: 72
+                },
+                HeartRateRecord {
+                    at: at(NOVEMBER_28_2026, 1_440),
+                    bpm: 65
+                },
+                HeartRateRecord {
+                    at: at(NOVEMBER_29_2026, 0),
+                    bpm: 80
+                },
+            ])
+        );
+    }
+
+    #[test]
+    fn reads_spo2_history_as_percentages() {
+        assert_eq!(
+            decode_spo2_history(&hex("0001357d0000000562")),
+            Ok(vec![Spo2Record {
+                at: at(NOVEMBER_29_2026, 0),
+                percent: 98
+            }])
+        );
+    }
+
+    #[test]
+    fn rejects_a_stream_cut_inside_a_block_header() {
+        assert_eq!(
+            decode_heart_rate_history(&[0x00, 0x01, 0x35]),
+            Err(Error::ValueTooShort {
+                length: 3,
+                minimum: 8
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_a_block_with_fewer_records_than_its_count() {
+        assert_eq!(
+            decode_heart_rate_history(&hex("0003357c0564001e4800")),
+            Err(Error::ValueTooShort {
+                length: 2,
+                minimum: 3
+            })
+        );
+    }
+
+    #[test]
+    fn reads_every_field_of_an_eight_byte_step_record() {
+        assert_eq!(
+            decode_step_history(
+                &hex("0001357d01e0000f04d2d431b26e000c"),
+                StepLayout::WithActiveMinutes
+            ),
+            Ok(vec![StepRecord {
+                at: at(NOVEMBER_29_2026, 480),
+                steps: 1_234,
+                distance_centimetres: Some(54_321),
+                calories: Some(45_678),
+                active_minutes: Some(12),
+            }])
+        );
+    }
+
+    #[test]
+    fn reads_two_byte_step_records_without_the_optional_fields() {
+        let records = decode_step_history(&hex("0002357d01e0000f04d20000"), StepLayout::StepsOnly);
+
+        assert_eq!(
+            records.map(|records| records[1]),
+            Ok(StepRecord {
+                at: at(NOVEMBER_29_2026, 495),
+                steps: 0,
+                distance_centimetres: None,
+                calories: None,
+                active_minutes: None,
+            })
+        );
+    }
+
+    #[test]
+    fn sizes_step_records_by_features_259_and_539() {
+        let distance = Feature::STEP_DISTANCE_AND_CALORIES;
+        let active = Feature::STEP_ACTIVE_MINUTES;
+        let devices = [
+            DeviceInfo::with_features(&[]),
+            DeviceInfo::with_features(&[active]),
+            DeviceInfo::with_features(&[distance]),
+            DeviceInfo::with_features(&[distance, active]),
+        ];
+
+        assert_eq!(
+            devices.each_ref().map(StepLayout::for_device),
+            [
+                StepLayout::StepsOnly,
+                StepLayout::StepsOnly,
+                StepLayout::WithDistanceAndCalories,
+                StepLayout::WithActiveMinutes
+            ]
+        );
+    }
+
+    #[test]
+    fn maps_sleep_codes_and_times_each_slot_by_its_end() {
+        assert_eq!(
+            decode_sleep_history(&hex("0004357c0582000503020104")),
+            Ok(vec![
+                SleepSlot {
+                    ends_at: at(NOVEMBER_28_2026, 1_410),
+                    stage: SleepStage::Awake
+                },
+                SleepSlot {
+                    ends_at: at(NOVEMBER_28_2026, 1_415),
+                    stage: SleepStage::Light
+                },
+                SleepSlot {
+                    ends_at: at(NOVEMBER_28_2026, 1_420),
+                    stage: SleepStage::Deep
+                },
+                SleepSlot {
+                    ends_at: at(NOVEMBER_28_2026, 1_425),
+                    stage: SleepStage::Rem
+                },
+            ])
+        );
+    }
+
+    #[test]
+    fn keeps_an_undocumented_sleep_code() {
+        assert_eq!(sleep_stage(0), SleepStage::Unknown(0));
+    }
+
+    #[test]
+    fn opens_each_timed_sleep_block_awake_and_reads_0_as_awake() {
+        assert_eq!(
+            decode_timed_sleep_history(&hex("0002357c05780000357c058c02357d001e00")),
+            Ok(vec![
+                SleepChange {
+                    starts_at: at(NOVEMBER_28_2026, 1_400),
+                    stage: SleepStage::Awake
+                },
+                SleepChange {
+                    starts_at: at(NOVEMBER_28_2026, 1_420),
+                    stage: SleepStage::Light
+                },
+                SleepChange {
+                    starts_at: at(NOVEMBER_29_2026, 30),
+                    stage: SleepStage::Awake
+                },
+            ])
+        );
+    }
+
+    #[test]
+    fn reads_measured_values_with_their_own_time() {
+        assert_eq!(
+            decode_measured_history(&hex("0001357d01fe00006afa878f48")),
+            Ok(vec![MeasuredValue {
+                at: LocalDateTime {
+                    year: 2026,
+                    month: 11,
+                    day: 29,
+                    hour: 8,
+                    minute: 30,
+                    second: 15
+                },
+                value: 72
+            }])
+        );
+    }
+
+    #[test]
+    fn drops_a_measured_value_of_zero() {
+        assert_eq!(
+            decode_measured_history(&hex("0001357d01fe00006afa878f00")),
+            Ok(vec![])
+        );
+    }
+}
