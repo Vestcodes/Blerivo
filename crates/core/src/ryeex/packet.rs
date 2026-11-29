@@ -1,4 +1,4 @@
-use super::{DataPacket, Error};
+use super::{DataPacket, Error, Token};
 use crate::ryeex_family::{
     ACK_PACKET, COMMAND_PACKET, TransferPacket, control_header, decode_transfer_packet,
 };
@@ -12,6 +12,8 @@ const COMMAND_LENGTH_WITH_SESSION: usize = 8;
 const ACK_HEADER_LENGTH: usize = 4;
 const MAX_ACK_LENGTH: usize = 20;
 const PACKET_NUMBER_LENGTH: usize = 2;
+const DISCONNECT_PACKET: u8 = 0x02;
+const DISCONNECT_MARKER: u8 = 0x01;
 const DATA_TRANSFER: u8 = 0x00;
 const HIGHEST_ACK_CODE: u8 = 0x05;
 
@@ -126,6 +128,20 @@ impl Ack {
     }
 }
 
+/// Written once to 0xAA01 before the app closes the link on purpose: `00 00 02`, session u16 LE, then
+/// `01` and the session bytes RC4-sealed with the token; the facts do not name the `01`.
+pub fn disconnect_notice(session: TransferSession, token: &Token) -> Vec<u8> {
+    let session_bytes = session.0.to_le_bytes();
+    let mut sealed = [&[DISCONNECT_MARKER][..], &session_bytes].concat();
+    token.apply(&mut sealed);
+    [
+        control_header(DISCONNECT_PACKET),
+        session_bytes.to_vec(),
+        sealed,
+    ]
+    .concat()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Packet {
     Command(CommandPacket),
@@ -211,6 +227,16 @@ mod tests {
         };
 
         assert_eq!(command.encode(), hex("0000000003003412"));
+    }
+
+    #[test]
+    fn seals_the_disconnect_notice_with_the_token() {
+        let token = Token::from_bytes(&hex("000102030405060708090a0b")).unwrap();
+
+        assert_eq!(
+            disconnect_notice(TransferSession(0x1234), &token),
+            hex("000002341262c995")
+        );
     }
 
     #[test]
