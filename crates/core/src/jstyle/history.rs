@@ -5,7 +5,7 @@ use crate::time::LocalDateTime;
 const RECORD_HEADER_LENGTH: usize = 9;
 const END_OF_HISTORY: u8 = 0xFF;
 
-/// The whole records of one history notification; `is_last` when it ended with `[command ff]`.
+/// The whole records of one history notification; `is_last` when it ended with `[command ff]` or held no record.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HistoryBatch<T> {
     pub records: Vec<T>,
@@ -24,10 +24,8 @@ pub fn decode_history<const VALUES: usize, T>(
         records.push(decode_record(record_time(*header, command)?, *values)?);
         rest = tail;
     }
-    Ok(HistoryBatch {
-        records,
-        is_last: ends_history(rest, command, RECORD_HEADER_LENGTH + VALUES)?,
-    })
+    let is_last = records.is_empty() || ends_history(rest, command, RECORD_HEADER_LENGTH + VALUES)?;
+    Ok(HistoryBatch { records, is_last })
 }
 
 fn split_record<const VALUES: usize>(
@@ -108,6 +106,14 @@ mod tests {
         assert_eq!(
             decode_history(&FIRST, SPOT, reading).map(|batch| batch.is_last),
             Ok(false)
+        );
+    }
+
+    #[test]
+    fn closes_the_history_on_a_notification_without_a_whole_record() {
+        assert_eq!(
+            decode_history(&FIRST[..9], SPOT, reading).map(|batch| batch.is_last),
+            Ok(true)
         );
     }
 
