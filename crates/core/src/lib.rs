@@ -2,6 +2,7 @@
 
 pub mod appscomm;
 pub mod crc;
+pub mod creek;
 pub mod eastapex;
 pub mod fitcloud;
 pub mod identify;
