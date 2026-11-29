@@ -12,6 +12,8 @@ const ENV_GET: &str = "svc_env_get";
 const PHONE_STACK_VERSION: u32 = 0x10400;
 const MINUTES_PER_HOUR: i16 = 60;
 const SYSTEM_VERSION: &str = "systemVersion";
+const TODAY_HEART_RATE: &str = "heartrate.hrTodayLimitObject";
+const RESTING_HEART_RATE: &str = "restingHeartRate";
 const UNREADABLE_KEY: &str = "key was get value failed";
 const IDENTITY_KEYS: [&str; 5] = [
     "device_product",
@@ -132,6 +134,10 @@ pub fn firmware_version_request(packet_id: u8) -> Vec<u8> {
     json_request(packet_id, STORAGE_GET, &json!({"keys": [SYSTEM_VERSION]}))
 }
 
+pub fn today_heart_rate_request(packet_id: u8) -> Vec<u8> {
+    json_request(packet_id, STORAGE_GET, &json!({"keys": [TODAY_HEART_RATE]}))
+}
+
 pub fn device_identity_request(packet_id: u8) -> Vec<u8> {
     json_request(packet_id, ENV_GET, &json!({"keys": IDENTITY_KEYS}))
 }
@@ -144,6 +150,29 @@ pub fn decode_firmware_version(output: &[u8]) -> Result<Option<String>, Error> {
         .and_then(Value::as_str)
         .filter(|version| *version != UNREADABLE_KEY)
         .map(|version| version.replace(' ', "")))
+}
+
+/// Today's resting heart rate in bpm, or `None` when the watch has none (the key is unreadable or the rate is 0).
+pub fn decode_resting_heart_rate(output: &[u8]) -> Result<Option<u8>, Error> {
+    let reply = parse_json(output)?;
+    let Some(today) = reply.get(TODAY_HEART_RATE) else {
+        return Ok(None);
+    };
+    let today = match today {
+        Value::String(text) if text == UNREADABLE_KEY => return Ok(None),
+        Value::String(text) => parse_json(text.as_bytes())?,
+        object => object.clone(),
+    };
+    let Some(bpm) = today.get(RESTING_HEART_RATE).and_then(Value::as_u64) else {
+        return Ok(None);
+    };
+    match u8::try_from(bpm) {
+        Ok(0) => Ok(None),
+        Ok(bpm) => Ok(Some(bpm)),
+        Err(_) => Err(Error::MemberOutOfRange {
+            name: RESTING_HEART_RATE,
+        }),
+    }
 }
 
 pub fn decode_device_identity(output: &[u8]) -> Result<DeviceIdentity, Error> {
@@ -337,5 +366,58 @@ mod tests {
     #[test]
     fn rejects_an_identity_reply_that_is_not_json() {
         assert_eq!(decode_device_identity(b"nope"), Err(Error::InvalidJson));
+    }
+
+    #[test]
+    fn reproduces_the_documented_today_heart_rate_request() {
+        assert_eq!(
+            input(&today_heart_rate_request(0x00), STORAGE_GET),
+            r#"{"keys": ["heartrate.hrTodayLimitObject"]}"#
+        );
+    }
+
+    #[test]
+    fn reads_the_resting_rate_from_a_json_object() {
+        let reply = br#"{"heartrate.hrTodayLimitObject": {"averageHeartRate": 70, "maxHeartRate": 120, "minHeartRate": 50, "restingHeartRate": 58}}"#;
+
+        assert_eq!(decode_resting_heart_rate(reply), Ok(Some(58)));
+    }
+
+    #[test]
+    fn reads_the_resting_rate_from_json_text() {
+        let reply = br#"{"heartrate.hrTodayLimitObject": "{\"restingHeartRate\": 61}"}"#;
+
+        assert_eq!(decode_resting_heart_rate(reply), Ok(Some(61)));
+    }
+
+    #[test]
+    fn skips_a_resting_rate_of_zero() {
+        let reply = br#"{"heartrate.hrTodayLimitObject": {"restingHeartRate": 0}}"#;
+
+        assert_eq!(decode_resting_heart_rate(reply), Ok(None));
+    }
+
+    #[test]
+    fn skips_an_unreadable_resting_rate_key() {
+        let reply = br#"{"heartrate.hrTodayLimitObject": "key was get value failed"}"#;
+
+        assert_eq!(decode_resting_heart_rate(reply), Ok(None));
+    }
+
+    #[test]
+    fn skips_a_reply_without_the_key() {
+        assert_eq!(decode_resting_heart_rate(b"{}"), Ok(None));
+    }
+
+    #[test]
+    fn rejects_a_resting_rate_above_a_byte() {
+        let reply = br#"{"heartrate.hrTodayLimitObject": {"restingHeartRate": 300}}"#;
+
+        assert_eq!(
+            decode_resting_heart_rate(reply),
+            Err(Error::MemberOutOfRange {
+                name: "restingHeartRate"
+            })
+        );
     }
 }
