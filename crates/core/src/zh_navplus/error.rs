@@ -19,6 +19,10 @@ pub enum Error {
     BindRefused,
     NotBound,
     InvalidSavedState,
+    FitnessIdsLength { length: usize },
+    CommandTooLong { packets: usize },
+    SportRecordTooShort { length: usize, minimum: usize },
+    WorkoutEndsBeforeItStarts,
 }
 
 impl fmt::Display for Error {
@@ -83,6 +87,27 @@ impl fmt::Display for Error {
             Error::BindRefused => write!(formatter, "wearer refused the bind on the watch"),
             Error::NotBound => write!(formatter, "watch is no longer bound to this phone"),
             Error::InvalidSavedState => write!(formatter, "saved state is not a zh navplus bind"),
+            Error::FitnessIdsLength { length } => {
+                write!(
+                    formatter,
+                    "{length} bytes of workout ids are not whole 7-byte ids"
+                )
+            }
+            Error::CommandTooLong { packets } => {
+                write!(
+                    formatter,
+                    "command needs {packets} packets, at most 255 fit"
+                )
+            }
+            Error::SportRecordTooShort { length, minimum } => {
+                write!(
+                    formatter,
+                    "sport record of {length} bytes is shorter than {minimum}"
+                )
+            }
+            Error::WorkoutEndsBeforeItStarts => {
+                write!(formatter, "workout report ends before it starts")
+            }
         }
     }
 }
