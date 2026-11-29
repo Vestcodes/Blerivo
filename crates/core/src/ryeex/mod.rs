@@ -1,6 +1,7 @@
 //! Ryeex Wear (NoiseFit sdk_type "ryeex"): proto2 RbpMsg transfers on service B167, Mi-IO login on FE95.
 
 mod auth;
+mod calls;
 mod cipher;
 mod clock;
 mod device;
@@ -8,10 +9,12 @@ mod error;
 mod events;
 mod health;
 mod history;
+mod link;
 mod message;
 mod packet;
 mod properties;
 mod samples;
+mod session;
 mod sport;
 mod state;
 mod transfer;
@@ -56,6 +59,7 @@ pub use properties::{
     set_weight,
 };
 pub use samples::health_samples;
+pub use session::{NewBind, Pairing, PhoneZone, RyeexSession, SessionConfig};
 pub use sport::{SportRecord, decode_sport_result};
 pub use state::{from_saved_state, to_saved_state};
 pub use transfer::{ChunkSize, IncomingTransfer, OutgoingTransfer};
