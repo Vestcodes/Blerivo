@@ -4,20 +4,47 @@ use crate::protobuf;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
-    InvalidPacketSize { size: usize },
-    TooManyPackets { count: usize },
-    PacketTooShort { length: usize },
+    InvalidPacketSize {
+        size: usize,
+    },
+    TooManyPackets {
+        count: usize,
+    },
+    PacketTooShort {
+        length: usize,
+    },
     UnknownControlFrame,
     UnexpectedControlFrame,
     PacketWithoutHeader,
-    PacketIndexOutOfRange { index: u16, packet_count: u16 },
+    PacketIndexOutOfRange {
+        index: u16,
+        packet_count: u16,
+    },
     Protobuf(protobuf::Error),
-    UnexpectedCommand { expected: u64, actual: u64 },
-    DeviceError { code: u64 },
-    MissingField { field: &'static str },
-    ValueOutOfRange { field: &'static str, value: u64 },
+    UnexpectedCommand {
+        expected: u64,
+        actual: u64,
+    },
+    DeviceError {
+        code: u64,
+    },
+    MissingField {
+        field: &'static str,
+    },
+    ValueOutOfRange {
+        field: &'static str,
+        value: u64,
+    },
     UnsupportedRecord,
-    OddSeriesLength { field: &'static str, length: usize },
+    OddSeriesLength {
+        field: &'static str,
+        length: usize,
+    },
+    SeriesLengthMismatch {
+        field: &'static str,
+        length: usize,
+        slots: usize,
+    },
 }
 
 impl fmt::Display for Error {
@@ -62,6 +89,13 @@ impl fmt::Display for Error {
                     formatter,
                     "{field} has {length} bytes, not whole u16 values"
                 )
+            }
+            Error::SeriesLengthMismatch {
+                field,
+                length,
+                slots,
+            } => {
+                write!(formatter, "{field} has {length} bytes for {slots} slots")
             }
         }
     }
