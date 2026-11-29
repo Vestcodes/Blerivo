@@ -1,4 +1,4 @@
-use super::{Error, encode_frame};
+use super::{Error, Frame, encode_frame};
 use crate::time::{LocalDateTime, UtcOffset};
 
 const SYSTEM_CLASS: u8 = 0x00;
@@ -10,6 +10,8 @@ const POSITIVE_OFFSET: u8 = b'+';
 const NEGATIVE_OFFSET: u8 = b'-';
 const YEARS_PER_CENTURY: u16 = 100;
 const DEVICE_TIME_LENGTH: usize = 7;
+const ACCEPTED: u8 = 1;
+const ACK_LENGTH: usize = 1;
 
 /// The first frame of every session: the reply tells whether the watch clock drifted or reset.
 pub fn get_device_time_command() -> Vec<u8> {
@@ -61,6 +63,33 @@ pub fn decode_device_time(payload: &[u8]) -> Result<LocalDateTime, Error> {
         minute: *minute,
         second: *second,
     })
+}
+
+pub(super) fn is_device_time(frame: &Frame) -> bool {
+    frame.answers(&[SYSTEM_CLASS, GET_DEVICE_TIME])
+}
+
+pub(super) fn is_clock_ack(frame: &Frame) -> bool {
+    frame.answers(&[SYSTEM_CLASS, SET_DEVICE_TIME])
+}
+
+pub(super) fn is_phone_type_ack(frame: &Frame) -> bool {
+    frame.answers(&[SYSTEM_CLASS, SET_PHONE_TYPE])
+}
+
+/// An ack's first byte is 1 when the watch accepts the command; 0 means it is busy.
+pub(super) fn check_ack(ack: &Frame) -> Result<(), Error> {
+    match ack.payload.first() {
+        Some(&ACCEPTED) => Ok(()),
+        Some(&status) => Err(Error::CommandRefused {
+            command: ack.command,
+            status,
+        }),
+        None => Err(Error::PayloadTooShort {
+            length: 0,
+            minimum: ACK_LENGTH,
+        }),
+    }
 }
 
 #[cfg(test)]
@@ -128,6 +157,23 @@ mod tests {
         assert_eq!(
             decode_device_time(&[20, 26, 11, 29, 10, 5, 30]),
             Ok(NOVEMBER_29_2026_10_05_30)
+        );
+    }
+
+    #[test]
+    fn rejects_an_ack_without_a_status_byte() {
+        let empty_clock_ack = Frame {
+            class: 0x80,
+            command: SET_DEVICE_TIME,
+            payload: vec![],
+        };
+
+        assert_eq!(
+            check_ack(&empty_clock_ack),
+            Err(Error::PayloadTooShort {
+                length: 0,
+                minimum: 1
+            })
         );
     }
 

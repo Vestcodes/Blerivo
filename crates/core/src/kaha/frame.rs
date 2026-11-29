@@ -3,12 +3,20 @@ use super::Error;
 const HEADER_LENGTH: usize = 4;
 const MULTIPACKET_MARKER: u8 = 0x7F;
 const FIRST_PACKET_HEADER_LENGTH: usize = 12;
+const REPLY_BIT: u8 = 0x80;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
     pub class: u8,
     pub command: u8,
     pub payload: Vec<u8>,
+}
+
+impl Frame {
+    /// A reply carries the request's class with bit 7 set and the request's command.
+    pub fn answers(&self, request: &[u8]) -> bool {
+        matches!(request, [class, command, ..] if self.class == class | REPLY_BIT && self.command == *command)
+    }
 }
 
 /// `[class][command][total length u16 LE][payload]`; the length counts the 4 header bytes.
@@ -198,6 +206,28 @@ mod tests {
                 actual: 5
             })
         );
+    }
+
+    #[test]
+    fn answers_a_request_with_its_class_plus_bit_7_and_its_command() {
+        let reply = Frame {
+            class: 0x81,
+            command: 0x06,
+            payload: vec![],
+        };
+
+        assert!(reply.answers(&[0x01, 0x06, 0x07, 0x00]));
+    }
+
+    #[test]
+    fn does_not_take_a_watch_initiated_frame_for_a_reply() {
+        let live_steps = Frame {
+            class: 0x06,
+            command: 0x81,
+            payload: vec![],
+        };
+
+        assert!(!live_steps.answers(&[0x06, 0x81]));
     }
 
     #[test]
