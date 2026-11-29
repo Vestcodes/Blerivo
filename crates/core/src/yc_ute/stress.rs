@@ -82,7 +82,7 @@ pub fn stress_block_samples(
         .map(|block| {
             let measurements = block.readings.iter().map(|reading| {
                 reading
-                    .and_then(|reading| valid_score(reading.stress))
+                    .and_then(|reading| keep_stress_score_in_range(reading.stress))
                     .map(|score| Measurement::Stress { score })
             });
             block_samples(block.end, block.step, measurements, offset)
@@ -91,7 +91,7 @@ pub fn stress_block_samples(
         .map(|samples| samples.concat())
 }
 
-fn valid_score(stress: u8) -> Option<u8> {
+fn keep_stress_score_in_range(stress: u8) -> Option<u8> {
     (NO_SCORE < stress && stress <= HIGHEST_SCORE).then_some(stress)
 }
 

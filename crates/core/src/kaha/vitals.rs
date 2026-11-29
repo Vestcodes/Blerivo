@@ -122,7 +122,7 @@ impl StressRecord {
     }
 
     /// Rounded to a whole point; a stress above 100 gives none.
-    fn score(&self) -> Option<u8> {
+    fn round_to_score(&self) -> Option<u8> {
         let hundredths = self
             .stress_hundredths
             .filter(|&value| value <= HIGHEST_STRESS_HUNDREDTHS)?;
@@ -154,7 +154,7 @@ pub fn stress_samples(
     let scores: Vec<StressScore> = records
         .iter()
         .filter_map(|record| {
-            record.score().map(|score| StressScore {
+            record.round_to_score().map(|score| StressScore {
                 starts_at: record.starts_at,
                 score,
             })
