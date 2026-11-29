@@ -1,6 +1,6 @@
 ---
 title: KaHa
-description: Syncs steps, sleep, heart rate, blood pressure, skin temperature, SpO2 and stress.
+description: Syncs steps, distance, active energy, sleep, heart rate, blood pressure, skin temperature, SpO2 and stress.
 type: reference
 ---
 
@@ -9,6 +9,8 @@ Found in many boAt watches, over the Nordic UART service. Brand names describe c
 ## What it syncs
 
 - Steps
+- Distance
+- Active energy
 - Sleep
 - Heart rate
 - Blood pressure
@@ -18,7 +20,7 @@ Found in many boAt watches, over the Nordic UART service. Brand names describe c
 
 ## How a sync runs
 
-Exchange the MTU, read and set the clock, announce the phone, then pull the history.
+Exchange the MTU, read and set the clock, announce the phone, then pull the history. Distance and then calories follow stress, one request per day.
 
 ## Constructor
 
@@ -29,7 +31,7 @@ WatchSession::kaha(settings, saved_state, phone_type_command, histories)
 Besides `settings` and `saved_state`:
 
 - `phone_type_command`: Whether the watch type takes the phone-type command after the clock.
-- `histories`: The histories the watch type keeps by day. Add stress only for watch types that keep it.
+- `histories`: The histories the watch type keeps by day. Add stress, distance and calories only for watch types that keep them.
 
 ## Limits
 
@@ -37,7 +39,11 @@ Besides `settings` and `saved_state`:
   FF or 0 is skipped. The fourth byte of each record is undocumented and is not read.
 - Stress comes in 15-minute slots and is rounded to a whole point. Baseline, readiness and empty slots, and a stress
   above 100, are skipped.
-- Distance and active energy are not synced: the vendor's code does not state their units, and the 5-minute step
-  history carries neither.
+- Distance and calories come per interval for a whole day. The reply gives the interval in minutes, and the first slot
+  is taken to start at local midnight, as the facts give only "slots per hour = 60 / interval". Distance is metres, cut
+  to a whole metre as the vendor app does. Calories are kcal, which the vendor app treats as activity energy, kept to
+  hundredths and converted to joules. A zero interval is skipped, as the facts do not say whether it means no
+  activity or no data.
+- Hourly calories (command 01 30) are not synced: the facts place it in no sync flow.
 - Heart-rate variability is not synced, because the vendor states neither its method nor its unit.
 - Which watch types take the phone-type command is not documented, so the app chooses it per watch type.

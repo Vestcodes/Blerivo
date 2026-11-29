@@ -1,6 +1,6 @@
 ---
 title: Moyoung V2
-description: Syncs sleep, steps, distance, heart rate, SpO2, blood pressure, stress, respiratory rate and skin temperature.
+description: Syncs sleep, steps, distance, active energy, heart rate, SpO2, blood pressure, stress, respiratory rate and skin temperature.
 type: reference
 ---
 
@@ -11,6 +11,7 @@ Found in many Fire-Boltt, Noise, Boult and Zebronics watches. Brand names descri
 - Sleep
 - Steps
 - Distance
+- Active energy
 - Heart rate
 - SpO2
 - Blood pressure
@@ -36,10 +37,10 @@ Besides `settings` and `saved_state`:
 
 ## Limits
 
-- Distance comes from the day totals of yesterday and earlier. Today's total is still growing, and a day with 0 m is
-  skipped because an unset total reads the same.
-- Active energy is not synced: the vendor labels the day's calories as kcal without saying whether they are active or
-  total, and gives no unit for the 30-minute distance and calories slots.
+- Distance and active energy come from the day totals of yesterday and earlier. Today's total is still growing, and a
+  day with 0 m or 0 kcal is skipped because an unset total reads the same. Each covers the whole local day.
+- Active energy is the day's kcal, unscaled, which the vendor app treats as activity energy with no resting share.
+  The 30-minute calorie slots are not synced: their unit is still open.
 - A stress score of 0 means no value and is skipped, as is a score above 100.
 - A breath rate is a signed byte, so a value above 127 is skipped.
 - Skin temperature comes from the watch's scheduled 30-minute readings of today. A watch that has the schedule off or unavailable is not asked for them, and a value outside 30 to 45 °C is skipped.
