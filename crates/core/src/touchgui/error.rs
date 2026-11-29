@@ -7,6 +7,10 @@ pub enum Error {
     PayloadTooShort { length: usize, needed: usize },
     MissingPacket { serial: u8 },
     MissingItems { expected: usize, actual: usize },
+    InvalidRecordLength { length: usize, record_length: usize },
+    WorkoutFailed { status: u8 },
+    PacketOutOfOrder { expected: u32, actual: u32 },
+    DataLengthMismatch { declared: usize, actual: usize },
 }
 
 impl fmt::Display for Error {
@@ -34,6 +38,31 @@ impl fmt::Display for Error {
                 write!(
                     formatter,
                     "{expected} items are declared but only {actual} arrived"
+                )
+            }
+            Error::InvalidRecordLength {
+                length,
+                record_length,
+            } => write!(
+                formatter,
+                "{length} bytes are not whole {record_length}-byte entries"
+            ),
+            Error::WorkoutFailed { status } => {
+                write!(
+                    formatter,
+                    "watch answered the workout request with status {status}"
+                )
+            }
+            Error::PacketOutOfOrder { expected, actual } => {
+                write!(
+                    formatter,
+                    "expected data packet {expected} but got {actual}"
+                )
+            }
+            Error::DataLengthMismatch { declared, actual } => {
+                write!(
+                    formatter,
+                    "workout data declares {declared} bytes but has {actual}"
                 )
             }
         }

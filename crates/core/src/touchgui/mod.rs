@@ -1,5 +1,6 @@
 //! TouchGui TG, the NoiseFit "evolve" watch protocol (Noise Evolve 2, ColorFit Pulse 2; service 27F0 or 0AF0).
 
+mod activities;
 mod bytes;
 mod clock;
 mod device;
@@ -12,7 +13,12 @@ mod session;
 mod sleep;
 mod steps;
 mod vitals;
+mod workouts;
 
+pub use activities::{
+    Activity, activity_acknowledgement, activity_count_request, activity_request, decode_activity,
+    decode_activity_count, ends_activity,
+};
 pub use clock::WatchTime;
 pub use device::{
     BatteryInfo, DeviceInfo, FeatureCode, FunctionTable, RealtimeData, VersionInfo,
@@ -42,4 +48,11 @@ pub use steps::{StepSlot, StepsDay, decode_steps_day};
 pub use vitals::{
     DataRange, Spo2Block, Spo2Reading, StressBlock, StressReading, VitalsType, decode_spo2_block,
     decode_stress_block, vitals_acknowledgement, vitals_request,
+};
+pub use workouts::{
+    GpsBase, SpeedRange, WorkoutDetail, WorkoutDetailEntry, WorkoutPart, WorkoutSummary, ZoneTimes,
+    decode_workout_count, decode_workout_detail, decode_workout_size, decode_workout_summary,
+    join_workout_data, workout_count_request, workout_data_request, workout_record_done_request,
+    workout_record_failed_request, workout_size_request, workout_sync_done_request,
+    workout_sync_incomplete_request,
 };
