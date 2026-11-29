@@ -7,6 +7,7 @@ mod frame;
 mod history;
 mod link;
 mod session;
+mod sync;
 
 pub use commands::{
     Activity, HealthSummary, HourFormat, Sex, TimeAck, UserProfile, band_info_request,
