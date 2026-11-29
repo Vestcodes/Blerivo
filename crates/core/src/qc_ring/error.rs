@@ -1,0 +1,46 @@
+use std::fmt;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    PayloadTooLong { length: usize },
+    InvalidFrameLength { length: usize },
+    ChecksumMismatch { declared: u8, computed: u8 },
+    MissingHeader,
+    FrameTooShort { length: usize },
+    LengthMismatch { declared: usize, actual: usize },
+    ContinuationWithoutStart,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::PayloadTooLong { length } => {
+                write!(formatter, "payload of {length} bytes does not fit a frame")
+            }
+            Error::InvalidFrameLength { length } => {
+                write!(formatter, "command frames are 16 bytes, not {length}")
+            }
+            Error::ChecksumMismatch { declared, computed } => {
+                write!(
+                    formatter,
+                    "frame checksum is {declared:#04x} but the bytes sum to {computed:#04x}"
+                )
+            }
+            Error::MissingHeader => write!(formatter, "large-data frame does not start with bc"),
+            Error::FrameTooShort { length } => {
+                write!(formatter, "{length} bytes are too short for a frame header")
+            }
+            Error::LengthMismatch { declared, actual } => {
+                write!(
+                    formatter,
+                    "frame declares {declared} bytes but has {actual}"
+                )
+            }
+            Error::ContinuationWithoutStart => {
+                write!(formatter, "a continuation arrived before any frame start")
+            }
+        }
+    }
+}
+
+impl std::error::Error for Error {}

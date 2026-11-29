@@ -9,6 +9,7 @@ pub mod ido;
 pub mod kaha;
 pub mod moyoung;
 pub mod protobuf;
+pub mod qc_ring;
 pub mod readings;
 pub mod sma;
 pub mod time;
