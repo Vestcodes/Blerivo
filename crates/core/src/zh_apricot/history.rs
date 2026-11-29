@@ -20,7 +20,11 @@ pub enum FitnessKind {
     Sleep,
     ContinuousHeartRate,
     OfflineHeartRate,
+    ContinuousSpo2,
     OfflineSpo2,
+    ContinuousStress,
+    OfflineStress,
+    ContinuousTemperature,
     Other(u64),
 }
 
@@ -31,7 +35,11 @@ impl From<u64> for FitnessKind {
             1 => FitnessKind::Sleep,
             2 => FitnessKind::ContinuousHeartRate,
             3 => FitnessKind::OfflineHeartRate,
+            4 => FitnessKind::ContinuousSpo2,
             5 => FitnessKind::OfflineSpo2,
+            6 => FitnessKind::ContinuousStress,
+            7 => FitnessKind::OfflineStress,
+            8 => FitnessKind::ContinuousTemperature,
             other => FitnessKind::Other(other),
         }
     }
@@ -182,15 +190,22 @@ mod tests {
     }
 
     #[test]
-    fn names_the_spot_heart_rate_and_spo2_kinds() {
+    fn names_the_spot_and_all_day_kinds() {
         assert_eq!(
-            [3, 5].map(FitnessKind::from),
-            [FitnessKind::OfflineHeartRate, FitnessKind::OfflineSpo2]
+            [3, 4, 5, 6, 7, 8].map(FitnessKind::from),
+            [
+                FitnessKind::OfflineHeartRate,
+                FitnessKind::ContinuousSpo2,
+                FitnessKind::OfflineSpo2,
+                FitnessKind::ContinuousStress,
+                FitnessKind::OfflineStress,
+                FitnessKind::ContinuousTemperature
+            ]
         );
     }
 
     #[test]
     fn keeps_an_unlisted_record_kind() {
-        assert_eq!(FitnessKind::from(6), FitnessKind::Other(6));
+        assert_eq!(FitnessKind::from(9), FitnessKind::Other(9));
     }
 }
