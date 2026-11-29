@@ -1,6 +1,6 @@
 ---
 title: Creek
-description: Syncs heart rate, resting heart rate, stress, steps, distance and active energy.
+description: Syncs heart rate, resting heart rate, stress, SpO2, sleep, steps, distance and active energy.
 type: reference
 ---
 
@@ -11,13 +11,15 @@ Found in NoiseFit's “creek” watches. Brand names describe compatibility only
 - Heart rate
 - Resting heart rate
 - Stress
+- SpO2
+- Sleep
 - Steps
 - Distance
 - Active energy
 
 ## How a sync runs
 
-Bind, read the device info and transfer size, set the clock, then pull heart rate, stress and activity in turn.
+Bind, read the device info and transfer size, set the clock, then pull heart rate, stress, SpO2, sleep and activity in turn.
 
 ## Constructor
 
@@ -34,7 +36,7 @@ Besides `settings` and `saved_state`:
 - Distance and active energy come from each 15-minute activity item, in metres and joules. The day totals are not emitted, as the items already sum to them.
 - The resting heart rate is the one in each heart rate day head and covers that whole day. A value of 0 is read as none.
 - Each sync reads the whole stored history again, so merge the samples to drop repeats.
-- Sleep stages are not synced: the vendor app does not map the stage codes, and the duration’s unit is not shown.
+- SpO2 items count minutes from the day's 00:00. A day head with item version 2 has 3-byte items, any other version 2-byte items; the pulse rate is not emitted.
+- Sleep stages lie end to end from the fall-asleep time, which the watch gives as a wall clock without a zone, so it is read in the phone's zone. Stages are 1 awake, 2 light, 3 deep and 4 REM, with durations in minutes; the other sleep head fields are not read.
 - Blood pressure is not synced: the facts only infer the time base of the stored records, and the vendor app never reads them.
-- SpO2 is not read yet: the facts leave its item size open.
 - Pairing finishes on SUCCESS or BOUND and fails on FAILED or NEED_CHARGING.

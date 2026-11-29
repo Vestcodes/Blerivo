@@ -1,6 +1,6 @@
 ---
 title: IDO V3
-description: Syncs SpO2, stress, sleep, steps, blood pressure, heart rate and resting heart rate.
+description: Syncs SpO2, stress, sleep, steps, distance, active energy, blood pressure, heart rate and resting heart rate.
 type: reference
 ---
 
@@ -12,6 +12,8 @@ Found in Noise ColorFit Pro watches, NoiseFit Assist and boAt ProGear. Brand nam
 - Stress
 - Sleep
 - Steps
+- Distance
+- Active energy
 - Blood pressure
 - Heart rate
 - Resting heart rate
@@ -36,6 +38,6 @@ It takes only `settings` and `saved_state`.
 - Blood pressure times count minutes by inference only.
 - A stress of 0 means no value and is skipped, as is a stress above 100.
 - The resting heart rate covers the whole local day of its record; 0 is skipped.
-- Distance and active energy are not synced: the vendor does not state their units.
+- Distance and active energy come from each 15-minute item of the daily activity record, in metres and joules, over the same intervals as the steps. The vendor app reads them as metres and kilocalories. The rest calories are not emitted. A daily record in the newer 0x10 layout yields no readings.
 - Respiratory rate is not synced: the vendor does not state the unit of its times.
 - HRV and temperature are not synced yet.
