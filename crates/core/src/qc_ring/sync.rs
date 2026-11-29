@@ -3,9 +3,10 @@ use std::collections::VecDeque;
 use super::link::{Outgoing, Reply};
 use super::{
     Features, HistoryReceiver, HistoryTransfer, LocalSeconds, Payload, StepFrame,
-    decode_heart_rate_history, decode_sleep, decode_spo2_history, decode_step_frame,
-    decode_temperature_series, heart_rate_history_request, sleep_request, spo2_history_request,
-    step_samples, steps_request, temperature_series_request,
+    decode_heart_rate_history, decode_periodic_history, decode_sleep, decode_spo2_history,
+    decode_step_frame, decode_temperature_series, heart_rate_history_request, sleep_request,
+    spo2_history_request, step_samples, steps_request, stress_history_request,
+    temperature_series_request,
 };
 use crate::readings::{InstantOutOfRange, Sample};
 use crate::session::{SessionError, TimerId};
@@ -14,6 +15,7 @@ use crate::time::{LocalDateTime, LocalDay, UtcOffset};
 const TODAY: u8 = 0;
 const OLDEST_STEPS_DAY: u8 = 6;
 const OLDEST_HEART_RATE_DAY: u8 = 2;
+const OLDEST_STRESS_DAY: u8 = 6;
 const OLDEST_TEMPERATURE_DAY: u8 = 7;
 const TEMPERATURE_TIMEOUT_MS: u32 = 5_000;
 const SECONDS_PER_DAY: u32 = 86_400;
@@ -75,6 +77,7 @@ enum History {
     HeartRate { days_ago: u8 },
     Temperature { oldest_day: u8 },
     Spo2,
+    Stress { days_ago: u8 },
 }
 
 struct HistoryQuery {
@@ -98,12 +101,13 @@ impl Transfer {
     }
 }
 
-/// Steps, sleep, heart rate, temperature where the ring has it, then SpO2; stress and HRV have no sample type.
+/// Steps, sleep, heart rate, temperature where the ring has it, SpO2, then stress where the ring has it.
 pub(super) struct HistorySync {
     clock: PhoneClock,
     history_days: HistoryDays,
     queries: VecDeque<HistoryQuery>,
     heart_rate_frames: HistoryReceiver,
+    stress_frames: HistoryReceiver,
     collected: Vec<Sample>,
     answered: u32,
 }
@@ -119,6 +123,12 @@ impl HistorySync {
         let temperature = features.temperature.then_some(History::Temperature {
             oldest_day: history_days.up_to(OLDEST_TEMPERATURE_DAY),
         });
+        let stress = features
+            .stress
+            .then(|| history_days.newest_first(OLDEST_STRESS_DAY))
+            .into_iter()
+            .flatten()
+            .map(|days_ago| History::Stress { days_ago });
         let queries = history_days
             .newest_first(OLDEST_STEPS_DAY)
             .map(|days_ago| History::Steps { days_ago })
@@ -130,6 +140,7 @@ impl HistorySync {
             )
             .chain(temperature)
             .chain([History::Spo2])
+            .chain(stress)
             .map(|history| history.query(clock))
             .collect::<Result<_, _>>()?;
         Ok(HistorySync {
@@ -137,6 +148,7 @@ impl HistorySync {
             history_days,
             queries,
             heart_rate_frames: HistoryReceiver::default(),
+            stress_frames: HistoryReceiver::default(),
             collected: Vec::new(),
             answered: 0,
         })
@@ -193,6 +205,9 @@ impl HistorySync {
                 self.collect_temperature(&frame.payload)
             }
             (History::Spo2, Reply::LargeData(frame)) => self.collect_spo2(&frame.payload),
+            (History::Stress { days_ago }, Reply::Command(frame)) => {
+                self.collect_stress(days_ago, &frame.payload)
+            }
             _ => Ok(Transfer::Continues),
         }
     }
@@ -236,6 +251,19 @@ impl HistorySync {
         }
     }
 
+    fn collect_stress(&mut self, days_ago: u8, payload: &Payload) -> Collected {
+        match self.stress_frames.push(payload)? {
+            HistoryTransfer::InProgress => Ok(Transfer::Continues),
+            HistoryTransfer::NoData => Ok(Transfer::Ends),
+            HistoryTransfer::Complete(frames) => {
+                let day = decode_periodic_history(&frames)?;
+                self.collected
+                    .extend(day.stress_samples(self.clock.day(days_ago))?);
+                Ok(Transfer::Ends)
+            }
+        }
+    }
+
     /// One frame per day, oldest first; today's ends it, or the timeout when today's never comes.
     fn collect_temperature(&mut self, payload: &[u8]) -> Collected {
         let series = decode_temperature_series(payload)?;
@@ -270,6 +298,7 @@ impl History {
                 Outgoing::LargeData(temperature_series_request(oldest_day))
             }
             History::Spo2 => Outgoing::LargeData(spo2_history_request()),
+            History::Stress { days_ago } => Outgoing::Command(stress_history_request(days_ago)),
         };
         Ok(HistoryQuery {
             history: self,
@@ -352,6 +381,31 @@ mod tests {
             !histories(&sync)
                 .iter()
                 .any(|history| matches!(history, History::Temperature { .. }))
+        );
+    }
+
+    #[test]
+    fn asks_for_stress_back_to_six_days_when_the_ring_has_it() {
+        let features = decode_features(&padded_payload(&[
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10,
+        ]));
+        let sync = HistorySync::new(CLOCK, A_FORTNIGHT, &features).unwrap();
+        let stress = histories(&sync)
+            .into_iter()
+            .filter(|history| matches!(history, History::Stress { .. }))
+            .count();
+
+        assert_eq!(stress, 7);
+    }
+
+    #[test]
+    fn skips_stress_on_a_ring_without_it() {
+        let sync = HistorySync::new(CLOCK, A_FORTNIGHT, &decode_features(&[0; 14])).unwrap();
+
+        assert!(
+            !histories(&sync)
+                .iter()
+                .any(|history| matches!(history, History::Stress { .. }))
         );
     }
 }

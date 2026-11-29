@@ -205,8 +205,8 @@ mod tests {
     const SET_TIME: [u8; 16] = [
         0x01, 0x26, 0x11, 0x29, 0x10, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0, 0x72,
     ];
-    const SET_TIME_REPLY_WITH_TEMPERATURE: [u8; 16] =
-        [0x01, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x02];
+    const SET_TIME_REPLY_WITH_TEMPERATURE_AND_STRESS: [u8; 16] =
+        [0x01, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10, 0x12];
     const LIVE_ACTIVITY: [u8; 16] = [0x73, 0x12, 0, 0, 0x64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xE9];
     const PACKAGE_LENGTH: [u8; 16] = [0x2F, 0xF4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x23];
     const STEPS_TODAY: [u8; 16] = [
@@ -220,6 +220,8 @@ mod tests {
         0x15, 0x20, 0xA6, 0x0A, 0x6B, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x50,
     ];
     const TEMPERATURE_SINCE_YESTERDAY: [u8; 7] = [0xBC, 0x25, 0x01, 0x00, 0x7E, 0x80, 0x01];
+    const STRESS_TODAY: [u8; 16] = [0x37, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x37];
+    const STRESS_YESTERDAY: [u8; 16] = [0x37, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x38];
     const SPO2_REQUEST: [u8; 7] = [0xBC, 0x2A, 0x01, 0x00, 0xFF, 0x00, 0xFF];
     const SPO2_REPLY_HEADER: [u8; 6] = [0xBC, 0x2A, 0x62, 0x00, 0x4F, 0x2B];
     const SPO2_RECORD_LENGTH: usize = 49;
@@ -287,7 +289,7 @@ mod tests {
     #[test]
     fn rejects_a_step_record_whose_date_is_not_bcd() {
         let mut session = connected_session();
-        let _ = session.handle(replied(&SET_TIME_REPLY_WITH_TEMPERATURE));
+        let _ = session.handle(replied(&SET_TIME_REPLY_WITH_TEMPERATURE_AND_STRESS));
         let bad_month = [
             0x43, 0x26, 0x1A, 0x29, 0x20, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0xCD,
         ];
@@ -334,7 +336,10 @@ mod tests {
             ),
             ("written".to_owned(), Event::Written(COMMANDS)),
             reply("package length", &PACKAGE_LENGTH),
-            reply("clock answered", &SET_TIME_REPLY_WITH_TEMPERATURE),
+            reply(
+                "clock answered",
+                &SET_TIME_REPLY_WITH_TEMPERATURE_AND_STRESS,
+            ),
             reply(
                 "steps header",
                 &[0x43, 0xF0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x33],
@@ -402,6 +407,43 @@ mod tests {
                 .map(|chunk| large_reply("spo2 chunk", chunk)),
         );
         events.push(large_reply("spo2 end", last_spo2_chunk));
+        events.extend([
+            reply(
+                "stress today header",
+                &[
+                    0x37, 0x00, 0x02, 0x1E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x57,
+                ],
+            ),
+            reply(
+                "stress today slots",
+                &[
+                    0x37, 0x01, 0x00, 0x00, 0x00, 0x23, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x65, 0xC0,
+                ],
+            ),
+            reply(
+                "stress yesterday header",
+                &[
+                    0x37, 0x00, 0x03, 0x1E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x58,
+                ],
+            ),
+            reply(
+                "stress yesterday first slots",
+                &[
+                    0x37, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x39,
+                ],
+            ),
+            reply(
+                "stress yesterday last slots",
+                &[
+                    0x37, 0x02, 0x3C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x75,
+                ],
+            ),
+        ]);
         events
     }
 
@@ -547,9 +589,26 @@ mod tests {
     }
 
     #[test]
-    fn conversation_finishes_after_the_spo2_reply() {
+    fn conversation_asks_for_todays_stress_after_the_spo2_reply() {
         assert_eq!(
-            progress_after("spo2 end").map(|progress| (progress.requests, progress.finished)),
+            requests_after("spo2 end"),
+            Some(vec![command(&STRESS_TODAY)])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_yesterdays_stress_once_todays_arrives() {
+        assert_eq!(
+            requests_after("stress today slots"),
+            Some(vec![command(&STRESS_YESTERDAY)])
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_after_yesterdays_stress() {
+        assert_eq!(
+            progress_after("stress yesterday last slots")
+                .map(|progress| (progress.requests, progress.finished)),
             Some((Vec::new(), true))
         );
     }
@@ -568,6 +627,9 @@ mod tests {
             "heart rate first slots",
             "temperature yesterday",
             "spo2 chunk",
+            "stress today header",
+            "stress yesterday header",
+            "stress yesterday first slots",
         ];
 
         assert_eq!(
@@ -596,11 +658,21 @@ mod tests {
                     1_795_920_300,
                     Measurement::ActiveEnergy { joules: 4184 }
                 ),
+                sample(
+                    1_795_919_400,
+                    1_795_920_300,
+                    Measurement::Distance { meters: 70 }
+                ),
                 sample(1_795_920_300, 1_795_921_200, Measurement::StepCount(50)),
                 sample(
                     1_795_920_300,
                     1_795_921_200,
                     Measurement::ActiveEnergy { joules: 2092 }
+                ),
+                sample(
+                    1_795_920_300,
+                    1_795_921_200,
+                    Measurement::Distance { meters: 35 }
                 ),
                 sample(
                     1_795_887_000,
@@ -621,6 +693,16 @@ mod tests {
                     1_795_894_200,
                     1_795_897_800,
                     Measurement::OxygenSaturation { percent: 98 }
+                ),
+                sample(
+                    1_795_894_200,
+                    1_795_896_000,
+                    Measurement::Stress { score: 35 }
+                ),
+                sample(
+                    1_795_825_800,
+                    1_795_827_600,
+                    Measurement::Stress { score: 60 }
                 ),
             ])
         );
