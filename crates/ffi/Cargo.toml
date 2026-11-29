@@ -13,4 +13,5 @@ crate-type = ["lib", "cdylib", "staticlib"]
 
 [dependencies]
 blerivo-core = { path = "../core" }
+getrandom = "0.4.3"
 uniffi = { version = "0.31.2", features = ["cli"] }

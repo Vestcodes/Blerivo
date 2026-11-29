@@ -1,9 +1,8 @@
 use std::fmt;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
-use blerivo_core::moyoung::{BindId, HistoryDays, MoyoungSession, SessionConfig};
 use blerivo_core::session as core;
-use blerivo_core::time::{LocalDateTime as CoreLocalDateTime, UtcOffset};
+use blerivo_core::time::{LocalDate, LocalDateTime as CoreLocalDateTime, UtcOffset};
 
 use crate::readings::Sample;
 
@@ -87,15 +86,32 @@ pub struct LocalDateTime {
     pub second: u8,
 }
 
+/// What every driver needs before it connects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
-pub struct MoyoungConfig {
+pub struct SyncSettings {
     pub now: LocalDateTime,
+    /// The offset in force now, daylight saving included.
     pub utc_offset_minutes: i16,
-    /// When the watch was first bound, in milliseconds since 1970; on a first bind, now, kept once the sync finishes.
-    pub bind_time_milliseconds: Option<u64>,
-    /// The function bits of the watch's FEEA advertisement.
-    pub function_bits: Option<u16>,
+    /// Days before today to read; drivers whose watch decides what it sends ignore it.
     pub history_days: u8,
+}
+
+impl SyncSettings {
+    pub(crate) fn local_now(&self) -> CoreLocalDateTime {
+        self.now.into()
+    }
+
+    pub(crate) fn offset(&self) -> UtcOffset {
+        UtcOffset {
+            minutes: self.utc_offset_minutes,
+        }
+    }
+
+    pub(crate) fn oldest_day(&self) -> LocalDate {
+        self.local_now()
+            .date()
+            .days_before(u16::from(self.history_days))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
@@ -108,6 +124,14 @@ pub enum SessionError {
     },
     /// An earlier call panicked; start a new session.
     Interrupted,
+    /// The bytes are not a state this driver saved; forget them and connect without.
+    InvalidSavedState,
+    /// The watch needs its 6-byte Bluetooth address, which iOS cannot read.
+    InvalidBluetoothAddress,
+    /// The system could not supply the random bytes a first bind needs.
+    RandomnessUnavailable {
+        message: String,
+    },
 }
 
 impl fmt::Display for SessionError {
@@ -116,6 +140,13 @@ impl fmt::Display for SessionError {
             SessionError::InvalidUuid { value } => write!(formatter, "{value} is not a UUID"),
             SessionError::Watch { message } => write!(formatter, "{message}"),
             SessionError::Interrupted => write!(formatter, "an earlier call panicked"),
+            SessionError::InvalidSavedState => write!(formatter, "the saved state is not valid"),
+            SessionError::InvalidBluetoothAddress => {
+                write!(formatter, "the watch needs its 6-byte Bluetooth address")
+            }
+            SessionError::RandomnessUnavailable { message } => {
+                write!(formatter, "no random bytes: {message}")
+            }
         }
     }
 }
@@ -128,15 +159,16 @@ pub struct WatchSession {
     driver: Mutex<Box<dyn core::Session + Send>>,
 }
 
-#[uniffi::export]
 impl WatchSession {
-    #[uniffi::constructor]
-    pub fn moyoung(config: MoyoungConfig) -> Self {
+    pub(crate) fn driving(driver: impl core::Session + Send + 'static) -> Self {
         WatchSession {
-            driver: Mutex::new(Box::new(MoyoungSession::new(config.into()))),
+            driver: Mutex::new(Box::new(driver)),
         }
     }
+}
 
+#[uniffi::export]
+impl WatchSession {
     pub fn handle(&self, event: Event) -> Result<Progress, SessionError> {
         let event = core::Event::try_from(event)?;
         let mut driver = self.driver.lock().map_err(|_| SessionError::Interrupted)?;
@@ -147,19 +179,11 @@ impl WatchSession {
                 message: error.to_string(),
             })
     }
-}
 
-impl From<MoyoungConfig> for SessionConfig {
-    fn from(config: MoyoungConfig) -> Self {
-        SessionConfig {
-            now: config.now.into(),
-            offset: UtcOffset {
-                minutes: config.utc_offset_minutes,
-            },
-            bind_id: config.bind_time_milliseconds.map(BindId::from_bind_time),
-            function_bits: config.function_bits,
-            history_days: HistoryDays::new(config.history_days),
-        }
+    /// Bytes to store for this watch whenever they change, even if the sync later fails; pass them to the next session.
+    pub fn saved_state(&self) -> Option<Vec<u8>> {
+        let driver = self.driver.lock().unwrap_or_else(PoisonError::into_inner);
+        driver.saved_state().map(|state| state.0)
     }
 }
 
@@ -314,7 +338,7 @@ mod tests {
     }
 
     fn moyoung_session() -> WatchSession {
-        WatchSession::moyoung(MoyoungConfig {
+        let settings = SyncSettings {
             now: LocalDateTime {
                 year: 2026,
                 month: 11,
@@ -324,10 +348,9 @@ mod tests {
                 second: 0,
             },
             utc_offset_minutes: 330,
-            bind_time_milliseconds: None,
-            function_bits: None,
             history_days: 1,
-        })
+        };
+        WatchSession::moyoung(settings, None, None).expect("a moyoung session needs no saved state")
     }
 
     #[test]
@@ -361,27 +384,6 @@ mod tests {
         assert_eq!(
             uuid_text(blerivo_core::session::Uuid::short(0xFEE2)),
             "0000fee2-0000-1000-8000-00805f9b34fb"
-        );
-    }
-
-    #[test]
-    fn starts_a_moyoung_sync_by_subscribing_to_its_replies() {
-        let connected = Event::Connected {
-            characteristics: ["FEE1", "FEE2", "FEE3"]
-                .map(|uuid| characteristic("FEEA", uuid))
-                .to_vec(),
-        };
-
-        assert_eq!(
-            moyoung_session()
-                .handle(connected)
-                .map(|progress| progress.requests.first().cloned()),
-            Ok(Some(Request::Subscribe {
-                characteristic: characteristic(
-                    "0000feea-0000-1000-8000-00805f9b34fb",
-                    "0000fee3-0000-1000-8000-00805f9b34fb"
-                )
-            }))
         );
     }
 
