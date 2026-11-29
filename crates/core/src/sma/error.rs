@@ -18,6 +18,7 @@ pub enum Error {
     InvalidRecordLength { length: usize, record_length: usize },
     TruncatedDeviceInfo { length: usize },
     MissingCharacteristic { uuid: Uuid },
+    InvalidSavedState,
 }
 
 impl fmt::Display for Error {
@@ -53,6 +54,7 @@ impl fmt::Display for Error {
                 write!(formatter, "watch rejected the request with status {status}")
             }
             Error::EmptyPayload => write!(formatter, "reply payload is empty"),
+            Error::InvalidSavedState => write!(formatter, "saved state is not an sma login"),
             Error::UtcOffsetOutOfRange { minutes } => {
                 write!(
                     formatter,
