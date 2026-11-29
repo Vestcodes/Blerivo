@@ -457,6 +457,8 @@ mod tests {
     fn conversation_config() -> SessionConfig {
         SessionConfig {
             histories: vec![
+                History::Calories,
+                History::Distance,
                 History::Stress,
                 History::Spo2,
                 History::SkinTemperature,
@@ -561,6 +563,25 @@ mod tests {
                 "stress today",
                 notified(&[0x81, 0xAA, 0x0A, 0x00, 0x40, 0x01, 0xFF, 0xFF, 0x34, 0x08]),
             ),
+            (
+                "distance yesterday",
+                notified(&[
+                    0x81, 0x2D, 0x0E, 0x00, 0x3C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x50, 0x9A,
+                    0x44,
+                ]),
+            ),
+            (
+                "distance today",
+                notified(&[0x81, 0x2D, 0x0A, 0x00, 0xD0, 0x02, 0x00, 0x00, 0x48, 0x44]),
+            ),
+            (
+                "calories yesterday",
+                notified(&[0x81, 0x2E, 0x0A, 0x00, 0x3C, 0x00, 0x00, 0x00, 0x48, 0x41]),
+            ),
+            (
+                "calories today",
+                notified(&[0x81, 0x2E, 0x0A, 0x00, 0x3C, 0x00, 0x00, 0x00, 0x80, 0x3E]),
+            ),
         ]
     }
 
@@ -625,6 +646,10 @@ mod tests {
                 vec![0x01, 0x26, 0x07, 0x00, 0x00, 0x00, 0x0A],
                 vec![0x01, 0xAA, 0x08, 0x00, 0x40, 0x01, 0x00, 0x17],
                 vec![0x01, 0xAA, 0x08, 0x00, 0x40, 0x00, 0x00, 0x0A],
+                vec![0x01, 0x2D, 0x05, 0x00, 0x01],
+                vec![0x01, 0x2D, 0x05, 0x00, 0x00],
+                vec![0x01, 0x2E, 0x05, 0x00, 0x01],
+                vec![0x01, 0x2E, 0x05, 0x00, 0x00],
             ])
         );
     }
@@ -646,9 +671,9 @@ mod tests {
     }
 
     #[test]
-    fn conversation_finishes_after_todays_stress() {
+    fn conversation_finishes_after_todays_calories() {
         assert_eq!(
-            progress_after("stress today").map(|progress| (progress.requests, progress.finished)),
+            progress_after("calories today").map(|progress| (progress.requests, progress.finished)),
             Some((Vec::new(), true))
         );
     }
@@ -700,6 +725,26 @@ mod tests {
                 sample(1_795_804_200, 1_795_805_100, stress(46)),
                 sample(1_795_806_900, 1_795_807_800, stress(30)),
                 sample(1_795_890_600, 1_795_891_500, stress(21)),
+                sample(
+                    1_795_807_800,
+                    1_795_811_400,
+                    Measurement::Distance { meters: 1_234 }
+                ),
+                sample(
+                    1_795_890_600,
+                    1_795_933_800,
+                    Measurement::Distance { meters: 800 }
+                ),
+                sample(
+                    1_795_804_200,
+                    1_795_807_800,
+                    Measurement::ActiveEnergy { joules: 52_300 }
+                ),
+                sample(
+                    1_795_890_600,
+                    1_795_894_200,
+                    Measurement::ActiveEnergy { joules: 1_046 }
+                ),
             ])
         );
     }

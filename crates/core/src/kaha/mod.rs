@@ -1,5 +1,6 @@
 //! KaHa native protocol, which runs most boAt watches over the Nordic UART service.
 
+mod activity;
 mod error;
 mod frame;
 mod heart_rate;
@@ -11,6 +12,10 @@ mod sync;
 mod system;
 mod vitals;
 
+pub use activity::{
+    IntervalSeries, calorie_day_request, decode_interval_series, distance_day_request,
+    distance_samples, energy_samples,
+};
 pub use error::Error;
 pub use frame::{Frame, FrameReceiver, decode_frame, encode_frame};
 pub use heart_rate::{

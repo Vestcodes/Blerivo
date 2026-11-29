@@ -1,6 +1,10 @@
 use std::collections::VecDeque;
 
 use super::Error;
+use super::activity::{
+    calorie_day_request, decode_interval_series, distance_day_request, distance_samples,
+    energy_samples,
+};
 use super::frame::Frame;
 use super::heart_rate::{
     decode_blood_pressure_history, decode_heart_rate_history, heart_rate_history_request,
@@ -32,16 +36,20 @@ pub enum History {
     SkinTemperature,
     Spo2,
     Stress,
+    Distance,
+    Calories,
 }
 
-/// The vendor app's order, without rr, manual SpO2, distance, calories and sport sessions.
-const SYNC_ORDER: [History; 6] = [
+/// The vendor app's order, without rr, manual SpO2 and sport sessions.
+const SYNC_ORDER: [History; 8] = [
     History::Steps,
     History::Sleep,
     History::HeartRate,
     History::SkinTemperature,
     History::Spo2,
     History::Stress,
+    History::Distance,
+    History::Calories,
 ];
 
 /// Days before today the sync fetches, at most the six the watch keeps.
@@ -163,6 +171,8 @@ impl History {
             }
             History::Spo2 => day_query(self, spo2_history_request, days_ago, clock),
             History::Stress => day_query(self, stress_history_request, days_ago, clock),
+            History::Distance => whole_day_query(self, distance_day_request, days_ago, clock),
+            History::Calories => whole_day_query(self, calorie_day_request, days_ago, clock),
         }
     }
 
@@ -184,6 +194,8 @@ impl History {
                 slot_samples(day, &decode_spo2_history(payload, FIRST_HOUR), SLOT_MINUTES)
             }
             History::Stress => stress_samples(day, &decode_stress_history(payload, FIRST_HOUR)?),
+            History::Distance => distance_samples(day, &decode_interval_series(payload)?),
+            History::Calories => energy_samples(day, &decode_interval_series(payload)?),
         };
         Ok(samples?)
     }
@@ -218,6 +230,20 @@ fn day_query(
     Ok(Some(HistoryQuery {
         history,
         frame,
+        day: clock.day(days_ago),
+    }))
+}
+
+/// A request that takes only the day, `days_ago` days back.
+fn whole_day_query(
+    history: History,
+    request: fn(u8) -> Result<Vec<u8>, Error>,
+    days_ago: u8,
+    clock: PhoneClock,
+) -> Result<Option<HistoryQuery>, Error> {
+    Ok(Some(HistoryQuery {
+        history,
+        frame: request(days_ago)?,
         day: clock.day(days_ago),
     }))
 }
