@@ -11,6 +11,7 @@ mod link;
 mod packet;
 mod services;
 mod session;
+mod state;
 mod tsdb;
 mod ubjson;
 
@@ -36,6 +37,7 @@ pub use services::{
     time_sync_request,
 };
 pub use session::{RtThreadSession, SessionConfig};
+pub use state::SyncCheckpoint;
 pub use tsdb::{
     MotionMinutes, SleepChange, SleepSession, StressReading, TimeSeries, TsdbPage, TsdbQuery,
     TsdbRecord, WorkoutSummary, decode_motion, decode_sleep, decode_stress, decode_tsdb_count,
