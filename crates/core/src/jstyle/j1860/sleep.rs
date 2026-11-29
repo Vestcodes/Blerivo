@@ -1,10 +1,11 @@
 use super::history::History;
 use crate::jstyle::{Error, HistoryBatch, decode_history};
-use crate::readings::SleepStage;
-use crate::time::LocalDateTime;
+use crate::readings::{InstantOutOfRange, Measurement, Sample, SleepStage};
+use crate::time::{LocalDateTime, UnixSeconds, UtcOffset};
 
 const SLEEP_VALUES_LENGTH: usize = 25;
 const AWAKE_OR_NO_DATA: u8 = 0xFF;
+const SECONDS_PER_VALUE: u32 = 5 * 60;
 
 /// The highest quality value of each stage in the vendor's REM sleep table.
 const STAGE_CEILINGS: [(u8, SleepStage); 4] = [
@@ -14,7 +15,7 @@ const STAGE_CEILINGS: [(u8, SleepStage); 4] = [
     (200, SleepStage::Awake),
 ];
 
-/// Sleep-quality values from `starts_at`; the vendor app gives each 5 minutes, but the firmware's period is unknown.
+/// Movement values, one per 5 minutes from `starts_at` in the watch's local time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SleepRecord {
     pub starts_at: LocalDateTime,
@@ -25,6 +26,22 @@ impl SleepRecord {
     /// Values 201 to 254 fall outside the vendor's table and stay unknown; FF counts as awake.
     pub fn stages(&self) -> Vec<SleepStage> {
         self.quality.iter().map(|&quality| stage(quality)).collect()
+    }
+
+    /// Each stage covers its 5 minutes.
+    pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let first = self.starts_at.instant(offset).ok_or(InstantOutOfRange)?;
+        Ok((0..)
+            .zip(self.stages())
+            .map(|(index, stage)| {
+                let start = first.0 + index * SECONDS_PER_VALUE;
+                Sample {
+                    start: UnixSeconds(start),
+                    end: UnixSeconds(start + SECONDS_PER_VALUE),
+                    measurement: Measurement::Sleep(stage),
+                }
+            })
+            .collect())
     }
 }
 
@@ -129,5 +146,42 @@ mod tests {
     #[test]
     fn counts_ff_as_awake() {
         assert_eq!(stages(&[0xFF]), vec![SleepStage::Awake]);
+    }
+
+    #[test]
+    fn gives_each_stage_its_5_minutes() {
+        let record = SleepRecord {
+            starts_at: ELEVEN_PM,
+            quality: vec![10, 32],
+        };
+        let sleep = |start, end, stage| Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement: Measurement::Sleep(stage),
+        };
+
+        assert_eq!(
+            record.samples(UtcOffset { minutes: 330 }),
+            Ok(vec![
+                sleep(1_795_973_400, 1_795_973_700, SleepStage::Deep),
+                sleep(1_795_973_700, 1_795_974_000, SleepStage::Light),
+            ])
+        );
+    }
+
+    #[test]
+    fn rejects_a_record_before_1970() {
+        let record = SleepRecord {
+            starts_at: LocalDateTime {
+                year: 1969,
+                ..ELEVEN_PM
+            },
+            quality: vec![10],
+        };
+
+        assert_eq!(
+            record.samples(UtcOffset { minutes: 0 }),
+            Err(InstantOutOfRange)
+        );
     }
 }
