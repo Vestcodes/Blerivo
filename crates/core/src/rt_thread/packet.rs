@@ -95,6 +95,15 @@ pub fn decode_service_call(body: &[u8]) -> Result<ServiceCall, Error> {
     })
 }
 
+/// A service reply the phone does not read; an empty one means the watch lacks the service.
+pub(super) fn require_service_output(output: &[u8]) -> Result<(), Error> {
+    if output.is_empty() {
+        Err(Error::ServiceNotFound)
+    } else {
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,5 +197,10 @@ mod tests {
             decode_service_call(b"msg\x00"),
             Err(Error::MissingServiceName)
         );
+    }
+
+    #[test]
+    fn reads_an_empty_service_reply_as_a_missing_service() {
+        assert_eq!(require_service_output(&[]), Err(Error::ServiceNotFound));
     }
 }

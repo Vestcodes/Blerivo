@@ -1,5 +1,7 @@
 use std::fmt;
 
+use super::DeviceProperty;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     PayloadTooLong { length: usize },
@@ -21,6 +23,12 @@ pub enum Error {
     InvalidJson,
     MissingMember { name: &'static str },
     MemberOutOfRange { name: &'static str },
+    MissingCharacteristic { uuid: u16 },
+    ServiceNotFound,
+    MissingProperty(DeviceProperty),
+    InvalidProperty(DeviceProperty),
+    FirmwareTooOld { version: String },
+    MessageRefused,
 }
 
 impl fmt::Display for Error {
@@ -77,6 +85,21 @@ impl fmt::Display for Error {
             Error::InvalidJson => write!(formatter, "text is not valid JSON"),
             Error::MissingMember { name } => write!(formatter, "member {name} is missing"),
             Error::MemberOutOfRange { name } => write!(formatter, "member {name} is out of range"),
+            Error::MissingCharacteristic { uuid } => {
+                write!(formatter, "watch has no {uuid:04X} characteristic")
+            }
+            Error::ServiceNotFound => write!(formatter, "watch does not offer the service"),
+            Error::MissingProperty(property) => {
+                write!(formatter, "watch does not know property {property:?}")
+            }
+            Error::InvalidProperty(property) => {
+                write!(formatter, "watch property {property:?} is not usable")
+            }
+            Error::FirmwareTooOld { version } => write!(
+                formatter,
+                "firmware {version} takes app messages through ffi msg_recv, which is not laid out"
+            ),
+            Error::MessageRefused => write!(formatter, "watch app refused a message slice"),
         }
     }
 }
