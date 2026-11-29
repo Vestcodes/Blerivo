@@ -15,6 +15,6 @@ pub use heart_rate::{
     HeartRateSample, TimedHeartRatePart, day_heart_rates, decode_timed_heart_rate,
     timed_heart_rate_request,
 };
-pub use sleep::{SleepRecord, SleepStage, decode_sleep_records, sleep_today_request};
+pub use sleep::{SleepRecord, decode_sleep_records, sleep_today_request};
 pub use spo2::{Spo2Reading, decode_spo2_result, spo2_measurement_start, spo2_measurement_stop};
 pub use steps::{TodayActivity, decode_today_activity};
