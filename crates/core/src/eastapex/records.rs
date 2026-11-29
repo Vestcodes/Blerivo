@@ -4,6 +4,7 @@ use super::message::number;
 use super::workouts::{WorkoutRecord, workout_record};
 use super::{Error, Frame};
 use crate::protobuf::{Field, decode_fields, find_all_bytes, find_varint};
+use crate::readings::{Measurement, Sample};
 use crate::time::UnixSeconds;
 
 const ACTIVITY_DATA: u16 = 3001;
@@ -54,6 +55,13 @@ pub struct ActivityRecord {
     pub average_bpm: u32,
 }
 
+impl ActivityRecord {
+    /// The steps filed under the record's time; the span a record covers is not documented, so the sample has none.
+    pub fn step_sample(&self) -> Sample {
+        instant_sample(self.at, Measurement::StepCount(self.steps))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SleepNode {
     Activity,
@@ -98,10 +106,29 @@ pub struct HeartRateRecord {
     pub bpm: u32,
 }
 
+impl HeartRateRecord {
+    /// `None` for a reading above 255, which a sample cannot hold.
+    pub fn sample(&self) -> Option<Sample> {
+        let bpm = u8::try_from(self.bpm).ok()?;
+        Some(instant_sample(self.at, Measurement::HeartRate { bpm }))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Spo2Record {
     pub at: UnixSeconds,
     pub percent: u32,
+}
+
+impl Spo2Record {
+    /// `None` for a reading above 255, which a sample cannot hold.
+    pub fn sample(&self) -> Option<Sample> {
+        let percent = u8::try_from(self.percent).ok()?;
+        Some(instant_sample(
+            self.at,
+            Measurement::OxygenSaturation { percent },
+        ))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -202,6 +229,14 @@ fn timed_reading(fields: &[Field<'_>]) -> Result<Option<(UnixSeconds, u32)>, Err
     Ok(at
         .filter(|_| VALID_READING.contains(&value))
         .map(|at| (at, value)))
+}
+
+fn instant_sample(at: UnixSeconds, measurement: Measurement) -> Sample {
+    Sample {
+        start: at,
+        end: at,
+        measurement,
+    }
 }
 
 /// Unix seconds, or `None` for the time that marks a bad record.
@@ -375,6 +410,81 @@ mod tests {
             history(3004, &[0x08, 0x02]),
             Ok(History::NotDecoded { command: 3004 })
         );
+    }
+
+    #[test]
+    fn files_an_activity_records_steps_at_its_time() {
+        let record = ActivityRecord {
+            at: EIGHT_AM_IN_INDIA,
+            steps: 120,
+            calories_cal: 4_500,
+            distance_cm: 9_000,
+            duration: 60,
+            average_bpm: 92,
+        };
+
+        assert_eq!(
+            record.step_sample(),
+            Sample {
+                start: EIGHT_AM_IN_INDIA,
+                end: EIGHT_AM_IN_INDIA,
+                measurement: Measurement::StepCount(120),
+            }
+        );
+    }
+
+    #[test]
+    fn turns_a_heart_rate_record_into_an_instant_sample() {
+        let record = HeartRateRecord {
+            at: EIGHT_AM_IN_INDIA,
+            bpm: 255,
+        };
+
+        assert_eq!(
+            record.sample(),
+            Some(Sample {
+                start: EIGHT_AM_IN_INDIA,
+                end: EIGHT_AM_IN_INDIA,
+                measurement: Measurement::HeartRate { bpm: 255 },
+            })
+        );
+    }
+
+    #[test]
+    fn leaves_out_a_heart_rate_above_255() {
+        let record = HeartRateRecord {
+            at: EIGHT_AM_IN_INDIA,
+            bpm: 256,
+        };
+
+        assert_eq!(record.sample(), None);
+    }
+
+    #[test]
+    fn turns_an_spo2_record_into_an_instant_sample() {
+        let record = Spo2Record {
+            at: EIGHT_AM_IN_INDIA,
+            percent: 97,
+        };
+
+        assert_eq!(
+            record.sample(),
+            Some(Sample {
+                start: EIGHT_AM_IN_INDIA,
+                end: EIGHT_AM_IN_INDIA,
+                measurement: Measurement::OxygenSaturation { percent: 97 },
+            })
+        );
+    }
+
+    #[test]
+    fn leaves_out_an_spo2_reading_above_255() {
+        let record = Spo2Record {
+            at: EIGHT_AM_IN_INDIA,
+            percent: 256,
+        };
+
+        assert_eq!(record.sample(), None);
     }
 
     #[test]
