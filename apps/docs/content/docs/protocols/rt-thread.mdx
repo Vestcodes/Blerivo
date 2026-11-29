@@ -1,6 +1,6 @@
 ---
 title: RT-Thread
-description: Syncs steps, distance, active energy, heart rate, SpO2, stress and sleep.
+description: Syncs steps, distance, active energy, heart rate, resting heart rate, SpO2, stress and sleep.
 type: reference
 ---
 
@@ -12,13 +12,14 @@ Found in NoiseFit's “dfuture” watches, built on RT-Thread PersimWear. Brand 
 - Distance
 - Active energy
 - Heart rate
+- Resting heart rate
 - SpO2
 - Stress
 - Sleep
 
 ## How a sync runs
 
-Link up, give the account id, set the clock, flush the activity app, then read the time series: motion, heart rate and SpO2, stress, then sleep.
+Link up, give the account id, set the clock, flush the activity app, then read the time series: motion, heart rate and SpO2, stress, then sleep. Last it reads today's resting heart rate from the watch's system storage.
 
 ## Constructor
 
@@ -35,5 +36,5 @@ Besides `settings` and `saved_state`:
 - The session uses the SDK's BLE mode; NoiseFit itself talks to these watches over classic Bluetooth SPP.
 - Distance and active energy come per minute from the motion records; the energy is converted to joules each minute, so minutes under a kilocalorie keep their energy.
 - A stress of 0 means no value and is skipped, as is a stress above 100.
-- Resting heart rate is not synced: the vendor says nothing about it.
+- The resting heart rate is today's only: the watch keeps no history of it. It comes from the `restingHeartRate` member of the `heartrate.hrTodayLimitObject` storage key, in bpm by the field's name with no scale in the read path, and covers the whole local day of the sync. A value of 0 or a key the watch cannot read is skipped.
 - The saved state carries the sync checkpoint, so the next sync continues where this one stopped.

@@ -1,6 +1,6 @@
 ---
 title: Creek
-description: Syncs heart rate, resting heart rate, stress, SpO2, sleep, steps, distance and active energy.
+description: Syncs heart rate, resting heart rate, stress, SpO2, sleep, steps, distance, active energy and blood pressure.
 type: reference
 ---
 
@@ -16,10 +16,11 @@ Found in NoiseFit's “creek” watches. Brand names describe compatibility only
 - Steps
 - Distance
 - Active energy
+- Blood pressure
 
 ## How a sync runs
 
-Bind, read the device info and transfer size, set the clock, then pull heart rate, stress, SpO2, sleep and activity in turn.
+Bind, read the device info and transfer size, set the clock, then pull heart rate, stress, SpO2, sleep and activity in turn, then the stored blood pressure records page by page.
 
 ## Constructor
 
@@ -38,5 +39,6 @@ Besides `settings` and `saved_state`:
 - Each sync reads the whole stored history again, so merge the samples to drop repeats.
 - SpO2 items count minutes from the day's 00:00. A day head with item version 2 has 3-byte items, any other version 2-byte items; the pulse rate is not emitted.
 - Sleep stages lie end to end from the fall-asleep time, which the watch gives as a wall clock without a zone, so it is read in the phone's zone. Stages are 1 awake, 2 light, 3 deep and 4 REM, with durations in minutes; the other sleep head fields are not read.
-- Blood pressure is not synced: the facts only infer the time base of the stored records, and the vendor app never reads them.
+- Blood pressure records carry a wall clock with no zone, and the facts only infer its time base. It is read as the watch's local time, like every other Creek wall-clock record, taken by consistency and on the owner's decision. The vendor app never reads these records. A pair with a 0, or whose systolic value does not exceed the diastolic one, is skipped.
+- The facts name the blood pressure request's page count field but not its meaning, so the session asks for one page at a time and goes on while the reply names more pages than it has read and the page held records.
 - Pairing finishes on SUCCESS or BOUND and fails on FAILED or NEED_CHARGING.
