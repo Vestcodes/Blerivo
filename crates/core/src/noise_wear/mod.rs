@@ -7,6 +7,7 @@ mod error;
 mod message;
 mod packet;
 mod payload;
+mod properties;
 mod transfer;
 
 pub use bind::{
@@ -27,4 +28,10 @@ pub use packet::{
     decode_packet,
 };
 pub use payload::{Plain, Protection, SealedMessage, seal};
+pub use properties::{
+    Battery, Gender, Goals, HeartRateLimits, LastCharge, PublishedProperty, UserProfile,
+    decode_battery_result, decode_property_publish, disable_auto_stress, disable_heart_rate_alert,
+    enable_auto_stress, enable_heart_rate_alert, monitor_real_time_data, read_battery, set_goals,
+    set_user_profile,
+};
 pub use transfer::{ChunkSize, IncomingTransfer, NextWrites, OutgoingTransfer};

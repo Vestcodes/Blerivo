@@ -1,5 +1,8 @@
-use super::{Cmd, Request};
-use crate::protobuf::{encode_bytes_field, encode_sint32_field, encode_varint_field};
+use super::message::{number, text};
+use super::{Cmd, Error, Request};
+use crate::protobuf::{
+    decode_fields, encode_bytes_field, encode_sint32_field, encode_varint_field, find_sint32,
+};
 use crate::time::UnixSeconds;
 
 const PHONE_SYSTEM_FIELD: u32 = 1;
@@ -77,6 +80,15 @@ fn current_time(clock: &ClockTime) -> Vec<u8> {
     time
 }
 
+pub(super) fn decode_time_zone(bytes: &[u8]) -> Result<TimeZone, Error> {
+    let fields = decode_fields(bytes)?;
+    Ok(TimeZone {
+        id: text(&fields, ZONE_ID_FIELD),
+        offset_seconds: find_sint32(&fields, ZONE_OFFSET_FIELD).unwrap_or(0),
+        dst_savings_seconds: number(&fields, ZONE_DST_SAVINGS_FIELD, "dst_savings")?,
+    })
+}
+
 fn time_zone(zone: &TimeZone) -> Vec<u8> {
     let mut encoded = Vec::new();
     encode_bytes_field(ZONE_ID_FIELD, zone.id.as_bytes(), &mut encoded);
@@ -124,6 +136,17 @@ mod tests {
                 )),
             }
         );
+    }
+
+    #[test]
+    fn reads_back_a_time_zone_it_writes() {
+        let zone = TimeZone {
+            id: "America/New_York".to_string(),
+            offset_seconds: -18_000,
+            dst_savings_seconds: 3_600,
+        };
+
+        assert_eq!(decode_time_zone(&time_zone(&zone)), Ok(zone));
     }
 
     #[test]
