@@ -1,11 +1,13 @@
 use std::iter;
 
 use super::link::Link;
+use super::samples::blood_pressure_sample;
 use super::sync::{HealthSync, Taken};
 use super::{
-    BINDING, BindOutcome, CONNECT_STATUS, DEVICE, Error, HEALTH, HEALTH_SYNC, Message,
-    MessageAssembler, PendingSize, Sequence, SyncChunk, SyncType, TIME, WatchTime, bind_request,
-    decode_bind_reply, decode_health_support, decode_pending_size, decode_sync_chunk,
+    BINDING, BLOOD_PRESSURE, BindOutcome, BloodPressurePage, CONNECT_STATUS, DEVICE, Error, HEALTH,
+    HEALTH_SYNC, Message, MessageAssembler, PendingSize, Sequence, SyncChunk, SyncType, TIME,
+    WatchTime, bind_request, blood_pressure_page_request, decode_bind_reply,
+    decode_blood_pressure_page, decode_health_support, decode_pending_size, decode_sync_chunk,
     decode_transfer_size, device_info_request, health_support_request, pending_size_request,
     set_time_request, sync_end_request, sync_start_request, transfer_size_request,
 };
@@ -15,6 +17,9 @@ use crate::time::{LocalDateTime, UtcOffset};
 
 const SUCCESS: u8 = 0;
 const NOTHING_PENDING: u32 = 0;
+const FIRST_PAGE: u32 = 0;
+/// The facts name the request's page count field but not its meaning, so the session asks for one page at a time.
+const PAGES_PER_REQUEST: u32 = 1;
 
 /// The app's user id; the watch keeps the id it was bound with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,8 +36,8 @@ pub struct SessionConfig {
     pub user_id: UserId,
 }
 
-/// One Creek sync: bind, read the device info and transfer size, set the clock, then read heart rate, stress and
-/// activity history from its start.
+/// One Creek sync: bind, read the device info and transfer size, set the clock, then read heart rate, stress, SpO2, sleep and
+/// activity history from its start, and last the paged blood pressure history.
 pub struct CreekSession {
     config: SessionConfig,
     replies: MessageAssembler,
@@ -53,8 +58,8 @@ enum Stage {
     ReadingHealthSupport,
     ReadingPendingSize(HealthSync),
     Syncing(HealthSync),
-    /// The last END_SYNC has no documented reply, so the session ends once it is written.
-    Ending,
+    /// The stored blood pressure history is paged separately, after the other histories; the page asked is held.
+    ReadingBloodPressure(u32),
 }
 
 type Advance = Result<(Step, Progress), SessionError>;
@@ -88,16 +93,12 @@ impl CreekSession {
         Ok((Step::Linked(link, Stage::Binding), requesting(requests)))
     }
 
-    fn take_link_event(&mut self, mut link: Link, stage: Stage, event: Event) -> Advance {
+    fn take_link_event(&mut self, link: Link, stage: Stage, event: Event) -> Advance {
         match event {
             Event::Notified {
                 characteristic,
                 value,
             } if link.carries_replies(characteristic) => self.join_packet(link, stage, &value),
-            Event::Written(characteristic) if link.writes_to(characteristic) => {
-                link.written();
-                finish_once_ended(link, stage)
-            }
             _ => unchanged(Step::Linked(link, stage)),
         }
     }
@@ -133,6 +134,12 @@ impl CreekSession {
             Stage::Syncing(history) if message.command == HEALTH_SYNC => {
                 take_chunk(link, history, &decode_sync_chunk(&message.payload)?)
             }
+            Stage::ReadingBloodPressure(page_index) if message.command == BLOOD_PRESSURE => self
+                .take_blood_pressure(
+                    link,
+                    page_index,
+                    &decode_blood_pressure_page(&message.payload)?,
+                ),
             stage => unchanged(Step::Linked(link, stage)),
         }
     }
@@ -149,9 +156,41 @@ impl CreekSession {
     }
 
     /// Sends the offset of every history the session reads that the watch supports.
+    fn take_blood_pressure(
+        &self,
+        link: Link,
+        page_index: u32,
+        page: &BloodPressurePage,
+    ) -> Advance {
+        let samples = page
+            .records
+            .iter()
+            .filter_map(|record| blood_pressure_sample(record, self.config.offset).transpose())
+            .collect::<Result<Vec<_>, _>>()?;
+        match next_blood_pressure_page(page_index, page) {
+            Some(next) => {
+                let (step, progress) = read_blood_pressure(link, next)?;
+                Ok((
+                    step,
+                    Progress {
+                        samples,
+                        ..progress
+                    },
+                ))
+            }
+            None => Ok((
+                Step::Finished,
+                Progress {
+                    samples,
+                    ..finished()
+                },
+            )),
+        }
+    }
+
     fn read_pending_size(&self, link: Link, supported: &[SyncType]) -> Advance {
         let Some(history) = HealthSync::for_watch(supported, self.config.offset) else {
-            return Ok((Step::Finished, finished()));
+            return read_blood_pressure(link, FIRST_PAGE);
         };
         let offsets = history.offsets();
         sending(link, Stage::ReadingPendingSize(history), |sequence| {
@@ -196,7 +235,7 @@ fn clock_set(link: Link, code: u8) -> Advance {
 
 fn start_history(link: Link, history: HealthSync, pending: PendingSize) -> Advance {
     if pending.total_bytes == NOTHING_PENDING {
-        return Ok((Step::Finished, finished()));
+        return read_blood_pressure(link, FIRST_PAGE);
     }
     let start = history.current();
     sending(link, Stage::Syncing(history), |sequence| {
@@ -223,18 +262,31 @@ fn take_chunk(mut link: Link, mut history: HealthSync, chunk: &SyncChunk) -> Adv
                     requests.extend(link.send(|sequence| sync_start_request(sequence, next)));
                     Stage::Syncing(history)
                 }
-                None => Stage::Ending,
+                None => {
+                    requests
+                        .extend(link.send(|sequence| blood_pressure_request(sequence, FIRST_PAGE)));
+                    Stage::ReadingBloodPressure(FIRST_PAGE)
+                }
             };
             Ok((Step::Linked(link, stage), sampling(requests, samples)))
         }
     }
 }
 
-fn finish_once_ended(link: Link, stage: Stage) -> Advance {
-    match stage {
-        Stage::Ending if link.is_idle() => Ok((Step::Finished, finished())),
-        stage => unchanged(Step::Linked(link, stage)),
-    }
+fn read_blood_pressure(link: Link, page_index: u32) -> Advance {
+    sending(link, Stage::ReadingBloodPressure(page_index), |sequence| {
+        blood_pressure_request(sequence, page_index)
+    })
+}
+
+fn blood_pressure_request(sequence: Sequence, page_index: u32) -> Vec<u8> {
+    blood_pressure_page_request(sequence, page_index, PAGES_PER_REQUEST)
+}
+
+/// The next page while the reply names more pages than the one read and this one held records.
+fn next_blood_pressure_page(page_index: u32, page: &BloodPressurePage) -> Option<u32> {
+    let next = page_index.checked_add(1)?;
+    (!page.records.is_empty() && page.page_count.is_some_and(|count| next < count)).then_some(next)
 }
 
 fn sending(mut link: Link, stage: Stage, message: impl FnOnce(Sequence) -> Vec<u8>) -> Advance {
@@ -270,6 +322,7 @@ fn finished() -> Progress {
 
 #[cfg(test)]
 mod tests {
+    use super::super::BloodPressureRecord;
     use super::*;
     use crate::readings::{Measurement, SleepStage};
     use crate::session::Uuid;
@@ -367,6 +420,35 @@ mod tests {
     const PENDING_128_BYTES: [u8; 18] = [
         0xC1, 0x05, 0x01, 0x01, 0x00, 0x0E, 0x10, 0x00, 0x00, 0x00, 0x00, 0x08, 0x02, 0x10, 0x80,
         0x01, 0xAB, 0xCD,
+    ];
+    const BLOOD_PRESSURE_PAGE_0: [u8; 82] = [
+        0xC1, 0x20, 0x01, 0x01, 0x00, 0x3D, 0x50, 0x00, 0x00, 0x00, 0x00, 0x08, 0x01, 0x20, 0x00,
+        0x28, 0x02, 0x32, 0x13, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x20, 0x08, 0x28, 0x1E,
+        0x30, 0x00, 0x38, 0x46, 0x40, 0x79, 0x48, 0x4F, 0x32, 0x13, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
+        0x18, 0x1D, 0x20, 0x08, 0x28, 0x28, 0x30, 0x00, 0x38, 0x46, 0x40, 0x78, 0x48, 0x00, 0x32,
+        0x13, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x20, 0x08, 0x28, 0x32, 0x30, 0x00, 0x38,
+        0x46, 0x40, 0x50, 0x48, 0x50, 0xAB, 0xCD,
+    ];
+    const BLOOD_PRESSURE_PAGE_1: [u8; 41] = [
+        0xC1, 0x21, 0x01, 0x01, 0x00, 0x3D, 0x27, 0x00, 0x00, 0x00, 0x00, 0x08, 0x01, 0x20, 0x01,
+        0x28, 0x02, 0x32, 0x14, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x20, 0x09, 0x28, 0x0F,
+        0x30, 0x1E, 0x38, 0x40, 0x40, 0x87, 0x01, 0x48, 0x58, 0xAB, 0xCD,
+    ];
+    const ASK_BLOOD_PRESSURE_PAGE_0: [u8; 17] = [
+        0xC1, 0x10, 0x01, 0x01, 0x00, 0x3D, 0x11, 0x00, 0x00, 0x00, 0x00, 0x08, 0x01, 0x10, 0x00,
+        0x18, 0x01,
+    ];
+    const ASK_BLOOD_PRESSURE_PAGE_1: [u8; 17] = [
+        0xC1, 0x11, 0x01, 0x01, 0x00, 0x3D, 0x11, 0x00, 0x00, 0x00, 0x00, 0x08, 0x01, 0x10, 0x01,
+        0x18, 0x01,
+    ];
+    const ASK_BLOOD_PRESSURE_AFTER_NO_HISTORY: [u8; 17] = [
+        0xC1, 0x06, 0x01, 0x01, 0x00, 0x3D, 0x11, 0x00, 0x00, 0x00, 0x00, 0x08, 0x01, 0x10, 0x00,
+        0x18, 0x01,
+    ];
+    const ASK_BLOOD_PRESSURE_AFTER_UNSUPPORTED: [u8; 17] = [
+        0xC1, 0x05, 0x01, 0x01, 0x00, 0x3D, 0x11, 0x00, 0x00, 0x00, 0x00, 0x08, 0x01, 0x10, 0x00,
+        0x18, 0x01,
     ];
     const FIRST_HEART_RATE_CHUNK_START: [u8; 40] = [
         0xC1, 0x06, 0x01, 0x01, 0x01, 0x0E, 0x45, 0x00, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x08, 0x00,
@@ -559,7 +641,7 @@ mod tests {
     }
 
     #[test]
-    fn finishes_when_the_watch_supports_none_of_the_histories_read() {
+    fn reads_only_blood_pressure_when_the_watch_supports_none_of_the_histories_read() {
         let mut session = health_session();
         let hrv_and_noise_only = [
             0xC1, 0x04, 0x01, 0x01, 0x00, 0x0E, 0x11, 0x00, 0x00, 0x00, 0x00, 0x08, 0x01, 0x48,
@@ -567,13 +649,16 @@ mod tests {
         ];
 
         assert_eq!(
-            session.handle(notified(&hrv_and_noise_only)).ok(),
-            Some(finished())
+            session
+                .handle(notified(&hrv_and_noise_only))
+                .map(|progress| progress.requests)
+                .ok(),
+            Some(vec![write(&ASK_BLOOD_PRESSURE_AFTER_UNSUPPORTED)])
         );
     }
 
     #[test]
-    fn finishes_when_no_history_is_pending() {
+    fn reads_only_blood_pressure_when_no_history_is_pending() {
         let mut session = health_session();
         let _ = session.handle(notified(&HEART_RATE_STRESS_SPO2_SLEEP_ACTIVITY));
         let nothing_pending = [
@@ -582,8 +667,11 @@ mod tests {
         ];
 
         assert_eq!(
-            session.handle(notified(&nothing_pending)).ok(),
-            Some(finished())
+            session
+                .handle(notified(&nothing_pending))
+                .map(|progress| progress.requests)
+                .ok(),
+            Some(vec![write(&ASK_BLOOD_PRESSURE_AFTER_NO_HISTORY)])
         );
     }
 
@@ -663,6 +751,9 @@ mod tests {
             ("activity start written", Event::Written(COMMANDS)),
             ("activity chunk", notified(&ACTIVITY_CHUNK)),
             ("activity end written", Event::Written(COMMANDS)),
+            ("blood pressure ask written", Event::Written(COMMANDS)),
+            ("blood pressure page 0", notified(&BLOOD_PRESSURE_PAGE_0)),
+            ("blood pressure page 1", notified(&BLOOD_PRESSURE_PAGE_1)),
         ]
     }
 
@@ -803,14 +894,76 @@ mod tests {
                 Some(vec![write(&END_STRESS), write(&START_SPO2)]),
                 Some(vec![write(&END_SPO2), write(&START_SLEEP)]),
                 Some(vec![write(&END_SLEEP), write(&START_ACTIVITY)]),
-                Some(vec![write(&END_ACTIVITY)]),
+                Some(vec![
+                    write(&END_ACTIVITY),
+                    write(&ASK_BLOOD_PRESSURE_PAGE_0)
+                ]),
             ]
         );
     }
 
     #[test]
-    fn conversation_finishes_once_the_last_end_sync_is_written() {
-        assert_eq!(progress_after("activity end written"), Some(finished()));
+    fn conversation_asks_the_next_blood_pressure_page_while_the_reply_names_more() {
+        assert_eq!(
+            progress_after("blood pressure page 0").map(|progress| progress.requests),
+            Some(vec![write(&ASK_BLOOD_PRESSURE_PAGE_1)])
+        );
+    }
+
+    fn page_of(records: Vec<BloodPressureRecord>, page_count: Option<u32>) -> BloodPressurePage {
+        BloodPressurePage {
+            page_index: Some(0),
+            page_count,
+            records,
+        }
+    }
+
+    fn any_record() -> BloodPressureRecord {
+        BloodPressureRecord {
+            at: LocalDateTime {
+                year: 2026,
+                month: 11,
+                day: 29,
+                hour: 8,
+                minute: 30,
+                second: 0,
+            },
+            pulse_bpm: 70,
+            systolic_mmhg: 121,
+            diastolic_mmhg: 79,
+        }
+    }
+
+    #[test]
+    fn stops_paging_when_the_reply_names_no_page_count() {
+        assert_eq!(
+            next_blood_pressure_page(0, &page_of(vec![any_record()], None)),
+            None
+        );
+    }
+
+    #[test]
+    fn stops_paging_at_a_page_without_records() {
+        assert_eq!(
+            next_blood_pressure_page(0, &page_of(Vec::new(), Some(2))),
+            None
+        );
+    }
+
+    #[test]
+    fn stops_paging_at_the_last_named_page() {
+        assert_eq!(
+            next_blood_pressure_page(1, &page_of(vec![any_record()], Some(2))),
+            None
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_after_the_last_blood_pressure_page() {
+        assert_eq!(
+            progress_after("blood pressure page 1").map(|progress| progress.finished),
+            Some(true)
+        );
     }
 
     #[test]
@@ -843,6 +996,10 @@ mod tests {
             end: UnixSeconds(end),
             measurement: Measurement::Sleep(stage),
         };
+        let blood_pressure = |systolic_mmhg, diastolic_mmhg| Measurement::BloodPressure {
+            systolic_mmhg,
+            diastolic_mmhg,
+        };
         let resting_day = Sample {
             start: UnixSeconds(1_795_890_600),
             end: UnixSeconds(1_795_977_000),
@@ -869,6 +1026,10 @@ mod tests {
                 slot(1_795_890_600, 100, 90, 62_760).to_vec(),
                 slot(1_795_891_500, 0, 0, 0).to_vec(),
                 slot(1_795_892_400, 250, 500, 41_840).to_vec(),
+                vec![
+                    at(1_795_921_200, blood_pressure(121, 79)),
+                    at(1_795_923_930, blood_pressure(135, 88)),
+                ],
             ]
             .concat())
         );

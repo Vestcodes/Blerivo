@@ -1,14 +1,38 @@
+use super::BloodPressureRecord;
 use super::records::{ActivityItem, OffsetValue, SleepItem};
 use crate::readings::{
-    InstantOutOfRange, Measurement, Sample, SleepStage, day_long_sample, joules_from_kilocalories,
+    InstantOutOfRange, Measurement, Sample, SleepStage, day_long_sample, instant_sample,
+    joules_from_kilocalories,
 };
-use crate::time::{LocalDay, UnixSeconds};
+use crate::time::{LocalDay, UnixSeconds, UtcOffset};
 
 const OFFSETS_WITHOUT_SAMPLE: [u8; 2] = [0, 255];
 const CARRIED_OFFSET: u32 = 255;
 const ACTIVITY_ITEM_MINUTES: u32 = 15;
 const SECONDS_PER_MINUTE: u32 = 60;
 const NO_RESTING_RATE: u8 = 0;
+
+/// A stored blood pressure at its wall-clock time, which the facts say to read as the watch's local time; a pair with
+/// a zero, or whose systolic value does not exceed the diastolic one, is no reading.
+pub(super) fn blood_pressure_sample(
+    record: &BloodPressureRecord,
+    offset: UtcOffset,
+) -> Result<Option<Sample>, InstantOutOfRange> {
+    let (Ok(systolic_mmhg), Ok(diastolic_mmhg)) = (
+        u16::try_from(record.systolic_mmhg),
+        u16::try_from(record.diastolic_mmhg),
+    ) else {
+        return Ok(None);
+    };
+    if diastolic_mmhg == 0 || systolic_mmhg <= diastolic_mmhg {
+        return Ok(None);
+    }
+    let measurement = Measurement::BloodPressure {
+        systolic_mmhg,
+        diastolic_mmhg,
+    };
+    instant_sample(record.at, offset, measurement).map(Some)
+}
 
 /// How far one day's items have run from 00:00 local on the head's date, in the unit of the history's items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -198,7 +222,7 @@ pub(super) fn resting_heart_rate_sample(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::time::{LocalDate, UtcOffset};
+    use crate::time::{LocalDate, LocalDateTime};
 
     const NOVEMBER_29_2026_IN_INDIA: LocalDay = LocalDay {
         date: LocalDate {
@@ -478,6 +502,71 @@ mod tests {
                 1_795_892_400,
                 Measurement::OxygenSaturation { percent: 97 }
             )])
+        );
+    }
+
+    fn blood_pressure_at_8_30(systolic_mmhg: u32, diastolic_mmhg: u32) -> BloodPressureRecord {
+        BloodPressureRecord {
+            at: LocalDateTime {
+                year: 2026,
+                month: 11,
+                day: 29,
+                hour: 8,
+                minute: 30,
+                second: 0,
+            },
+            pulse_bpm: 70,
+            systolic_mmhg,
+            diastolic_mmhg,
+        }
+    }
+
+    const INDIA: UtcOffset = UtcOffset { minutes: 330 };
+
+    #[test]
+    fn places_a_blood_pressure_at_its_local_time() {
+        assert_eq!(
+            blood_pressure_sample(&blood_pressure_at_8_30(121, 79), INDIA),
+            Ok(Some(Sample {
+                start: UnixSeconds(1_795_921_200),
+                end: UnixSeconds(1_795_921_200),
+                measurement: Measurement::BloodPressure {
+                    systolic_mmhg: 121,
+                    diastolic_mmhg: 79
+                },
+            }))
+        );
+    }
+
+    #[test]
+    fn skips_a_blood_pressure_with_a_zero() {
+        assert_eq!(
+            blood_pressure_sample(&blood_pressure_at_8_30(120, 0), INDIA),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    fn skips_a_blood_pressure_whose_systolic_equals_the_diastolic() {
+        assert_eq!(
+            blood_pressure_sample(&blood_pressure_at_8_30(80, 80), INDIA),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    fn skips_a_blood_pressure_whose_systolic_is_below_the_diastolic() {
+        assert_eq!(
+            blood_pressure_sample(&blood_pressure_at_8_30(70, 90), INDIA),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    fn skips_a_blood_pressure_too_large_for_u16() {
+        assert_eq!(
+            blood_pressure_sample(&blood_pressure_at_8_30(70_000, 80), INDIA),
+            Ok(None)
         );
     }
 }
