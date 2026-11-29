@@ -527,7 +527,7 @@ mod tests {
             (
                 "heart rate yesterday",
                 notified(&[
-                    0x81, 0x02, 0x10, 0x00, 0x48, 0xFF, 0xFF, 0x00, 0xFF, 0xFF, 0xFF, 0x00, 0x50,
+                    0x81, 0x02, 0x10, 0x00, 0x48, 0x50, 0x78, 0x00, 0xFF, 0xFF, 0xFF, 0x00, 0x50,
                     0xFF, 0xFF, 0x00,
                 ]),
             ),
@@ -664,6 +664,10 @@ mod tests {
         let heart_rate = |bpm| Measurement::HeartRate { bpm };
         let spo2 = |percent| Measurement::OxygenSaturation { percent };
         let stress = |score| Measurement::Stress { score };
+        let blood_pressure = Measurement::BloodPressure {
+            systolic_mmhg: 120,
+            diastolic_mmhg: 80,
+        };
 
         assert_eq!(
             samples,
@@ -683,6 +687,7 @@ mod tests {
                 ),
                 sample(1_795_804_200, 1_795_804_500, heart_rate(72)),
                 sample(1_795_804_800, 1_795_805_100, heart_rate(80)),
+                sample(1_795_804_200, 1_795_804_500, blood_pressure),
                 sample(1_795_890_600, 1_795_890_900, heart_rate(65)),
                 sample(
                     1_795_804_200,
