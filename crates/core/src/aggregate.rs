@@ -121,10 +121,15 @@ impl Coverage {
 }
 
 fn portion(sample: Sample, start: u32, end: u32) -> Sample {
+    let kept_share = |total: u32| share(total, end - start, sample.end.0 - sample.start.0);
     let measurement = match sample.measurement {
-        Measurement::StepCount(steps) => {
-            Measurement::StepCount(share(steps, end - start, sample.end.0 - sample.start.0))
-        }
+        Measurement::StepCount(steps) => Measurement::StepCount(kept_share(steps)),
+        Measurement::Distance { meters } => Measurement::Distance {
+            meters: kept_share(meters),
+        },
+        Measurement::ActiveEnergy { kilocalories } => Measurement::ActiveEnergy {
+            kilocalories: kept_share(kilocalories),
+        },
         other => other,
     };
     Sample {
@@ -134,9 +139,9 @@ fn portion(sample: Sample, start: u32, end: u32) -> Sample {
     }
 }
 
-fn share(steps: u32, kept_seconds: u32, total_seconds: u32) -> u32 {
-    let kept = u64::from(steps) * u64::from(kept_seconds) / u64::from(total_seconds);
-    u32::try_from(kept).unwrap_or(steps)
+fn share(total: u32, kept_seconds: u32, total_seconds: u32) -> u32 {
+    let kept = u64::from(total) * u64::from(kept_seconds) / u64::from(total_seconds);
+    u32::try_from(kept).unwrap_or(total)
 }
 
 #[cfg(test)]
@@ -190,6 +195,40 @@ mod tests {
             Ok(vec![
                 merged(0, watch),
                 merged(1, sample(300, 3_600, Measurement::StepCount(550)))
+            ])
+        );
+    }
+
+    #[test]
+    fn keeps_the_meters_of_the_uncovered_share_of_a_lower_priority_bucket() {
+        let watch = sample(0, 300, Measurement::Distance { meters: 400 });
+        let hour = sample(0, 3_600, Measurement::Distance { meters: 1_200 });
+
+        assert_eq!(
+            merge(&[vec![watch], vec![hour]]),
+            Ok(vec![
+                merged(0, watch),
+                merged(
+                    1,
+                    sample(300, 3_600, Measurement::Distance { meters: 1_100 })
+                )
+            ])
+        );
+    }
+
+    #[test]
+    fn keeps_the_energy_of_the_uncovered_share_of_a_lower_priority_bucket() {
+        let watch = sample(0, 300, Measurement::ActiveEnergy { kilocalories: 20 });
+        let hour = sample(0, 3_600, Measurement::ActiveEnergy { kilocalories: 120 });
+
+        assert_eq!(
+            merge(&[vec![watch], vec![hour]]),
+            Ok(vec![
+                merged(0, watch),
+                merged(
+                    1,
+                    sample(300, 3_600, Measurement::ActiveEnergy { kilocalories: 110 })
+                )
             ])
         );
     }

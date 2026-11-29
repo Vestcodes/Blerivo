@@ -78,6 +78,14 @@ pub enum Measurement {
     HeartRateVariability {
         milliseconds: u16,
     },
+    /// Distance walked or run over the sample's interval, in meters.
+    Distance {
+        meters: u32,
+    },
+    /// Active energy burned over the sample's interval, in kilocalories.
+    ActiveEnergy {
+        kilocalories: u32,
+    },
 }
 
 /// One reading over `[start, end)` in absolute time, whatever protocol it came from.

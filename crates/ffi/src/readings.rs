@@ -40,6 +40,14 @@ pub enum Measurement {
     HeartRateVariability {
         milliseconds: u16,
     },
+    /// Distance walked or run over the sample's interval, in meters.
+    Distance {
+        meters: u32,
+    },
+    /// Active energy burned over the sample's interval, in kilocalories.
+    ActiveEnergy {
+        kilocalories: u32,
+    },
 }
 
 /// One reading over `[start, end)` in seconds since 1970; a reading at one instant has `start == end`.
@@ -99,6 +107,10 @@ impl From<core::Measurement> for Measurement {
             core::Measurement::HeartRateVariability { milliseconds } => {
                 Measurement::HeartRateVariability { milliseconds }
             }
+            core::Measurement::Distance { meters } => Measurement::Distance { meters },
+            core::Measurement::ActiveEnergy { kilocalories } => {
+                Measurement::ActiveEnergy { kilocalories }
+            }
         }
     }
 }
@@ -125,6 +137,10 @@ impl From<Measurement> for core::Measurement {
             Measurement::Stress { score } => core::Measurement::Stress { score },
             Measurement::HeartRateVariability { milliseconds } => {
                 core::Measurement::HeartRateVariability { milliseconds }
+            }
+            Measurement::Distance { meters } => core::Measurement::Distance { meters },
+            Measurement::ActiveEnergy { kilocalories } => {
+                core::Measurement::ActiveEnergy { kilocalories }
             }
         }
     }
@@ -170,6 +186,20 @@ mod tests {
         let variability = Measurement::HeartRateVariability { milliseconds: 48 };
 
         assert_eq!(round_trip(variability), variability);
+    }
+
+    #[test]
+    fn keeps_a_distance_both_ways() {
+        let distance = Measurement::Distance { meters: 1_200 };
+
+        assert_eq!(round_trip(distance), distance);
+    }
+
+    #[test]
+    fn keeps_active_energy_both_ways() {
+        let energy = Measurement::ActiveEnergy { kilocalories: 85 };
+
+        assert_eq!(round_trip(energy), energy);
     }
 
     #[test]
