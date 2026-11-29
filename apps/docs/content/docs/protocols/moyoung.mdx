@@ -52,3 +52,4 @@ Besides `settings` and `saved_state`:
   signed and centred on 0. TYHX samples carry a DC offset, and 0 or 20,000,000 and above mean the watch was not worn;
   a TYHX value above 2,147,483,647 is kept as 2,147,483,647.
 - Every sync hands over the watch's last stored ECG again, so keep one recording per start time.
+- A watch that sends no stored ECG within 5 s, the vendor queue's watchdog, gets none, and the sync goes on.
