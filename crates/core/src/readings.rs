@@ -1,6 +1,10 @@
 //! Health readings shared by every protocol.
 
-use crate::time::MinuteOfDay;
+use std::fmt;
+
+use crate::time::{LocalDay, MinuteOfDay, UnixSeconds};
+
+const SECONDS_PER_MINUTE: u32 = 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SleepStage {
@@ -36,9 +40,148 @@ pub struct StepSample {
     pub steps: u16,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Measurement {
+    StepCount(u32),
+    HeartRate { bpm: u8 },
+    Sleep(SleepStage),
+}
+
+/// One reading over `[start, end)` in absolute time, whatever protocol it came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sample {
+    pub start: UnixSeconds,
+    pub end: UnixSeconds,
+    pub measurement: Measurement,
+}
+
+/// A local time that falls outside the instants `UnixSeconds` can hold (1970 to 2106).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InstantOutOfRange;
+
+impl fmt::Display for InstantOutOfRange {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "time is outside 1970 to 2106")
+    }
+}
+
+impl std::error::Error for InstantOutOfRange {}
+
+/// Anchors heart-rate slots of `slot_minutes` on a local day.
+pub fn heart_rate_samples(
+    day: LocalDay,
+    readings: &[HeartRateSample],
+    slot_minutes: u16,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    readings
+        .iter()
+        .map(|reading| {
+            let measurement = Measurement::HeartRate { bpm: reading.bpm };
+            slot_sample(day, reading.starts_at, slot_minutes, measurement)
+        })
+        .collect()
+}
+
+/// Anchors step-count slots of `slot_minutes` on a local day.
+pub fn step_samples(
+    day: LocalDay,
+    readings: &[StepSample],
+    slot_minutes: u16,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    readings
+        .iter()
+        .map(|reading| {
+            let measurement = Measurement::StepCount(u32::from(reading.steps));
+            slot_sample(day, reading.starts_at, slot_minutes, measurement)
+        })
+        .collect()
+}
+
+fn slot_sample(
+    day: LocalDay,
+    starts_at: MinuteOfDay,
+    slot_minutes: u16,
+    measurement: Measurement,
+) -> Result<Sample, InstantOutOfRange> {
+    let start = day
+        .instant(u32::from(starts_at.0))
+        .ok_or(InstantOutOfRange)?;
+    let end = start
+        .0
+        .checked_add(u32::from(slot_minutes) * SECONDS_PER_MINUTE)
+        .ok_or(InstantOutOfRange)?;
+    Ok(Sample {
+        start,
+        end: UnixSeconds(end),
+        measurement,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::{LocalDate, UtcOffset};
+
+    const NOVEMBER_29_2026_IN_INDIA: LocalDay = LocalDay {
+        date: LocalDate {
+            year: 2026,
+            month: 11,
+            day: 29,
+        },
+        offset: UtcOffset { minutes: 330 },
+    };
+
+    #[test]
+    fn anchors_a_heart_rate_slot_on_the_local_day() {
+        let readings = [HeartRateSample {
+            starts_at: MinuteOfDay(480),
+            bpm: 72,
+        }];
+
+        assert_eq!(
+            heart_rate_samples(NOVEMBER_29_2026_IN_INDIA, &readings, 5),
+            Ok(vec![Sample {
+                start: UnixSeconds(1_795_919_400),
+                end: UnixSeconds(1_795_919_700),
+                measurement: Measurement::HeartRate { bpm: 72 },
+            }])
+        );
+    }
+
+    #[test]
+    fn anchors_a_step_slot_on_the_local_day() {
+        let readings = [StepSample {
+            starts_at: MinuteOfDay(360),
+            steps: 100,
+        }];
+
+        assert_eq!(
+            step_samples(NOVEMBER_29_2026_IN_INDIA, &readings, 5),
+            Ok(vec![Sample {
+                start: UnixSeconds(1_795_912_200),
+                end: UnixSeconds(1_795_912_500),
+                measurement: Measurement::StepCount(100),
+            }])
+        );
+    }
+
+    #[test]
+    fn rejects_a_day_before_1970() {
+        let day = LocalDay {
+            date: LocalDate {
+                year: 1969,
+                month: 12,
+                day: 31,
+            },
+            offset: UtcOffset { minutes: 0 },
+        };
+        let readings = [StepSample {
+            starts_at: MinuteOfDay(0),
+            steps: 1,
+        }];
+
+        assert_eq!(step_samples(day, &readings, 5), Err(InstantOutOfRange));
+    }
 
     #[test]
     fn maps_every_documented_stage_code() {
