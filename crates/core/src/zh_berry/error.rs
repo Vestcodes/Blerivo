@@ -44,6 +44,14 @@ pub enum Error {
         field: &'static str,
         value: u64,
     },
+    UnalignedSportIds {
+        length: usize,
+    },
+    SportIdCountMismatch {
+        ids: usize,
+        lengths: usize,
+    },
+    ChunkWithoutHeader,
 }
 
 impl fmt::Display for Error {
@@ -81,6 +89,13 @@ impl fmt::Display for Error {
             Error::ValueOutOfRange { field, value } => {
                 write!(formatter, "{field} {value} is out of range")
             }
+            Error::UnalignedSportIds { length } => {
+                write!(formatter, "{length} bytes of sport ids split a 7-byte id")
+            }
+            Error::SportIdCountMismatch { ids, lengths } => {
+                write!(formatter, "{ids} sport ids but {lengths} lengths")
+            }
+            Error::ChunkWithoutHeader => write!(formatter, "file chunk arrived before its header"),
         }
     }
 }
