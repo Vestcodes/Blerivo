@@ -1,6 +1,6 @@
 ---
 title: Wiiteer
-description: Syncs steps, heart rate and SpO2.
+description: Syncs steps, heart rate, sleep and SpO2.
 type: reference
 ---
 
@@ -10,11 +10,12 @@ Found in Fire-Boltt watches paired with the Fire-Boltt Fit app. Brand names desc
 
 - Steps
 - Heart rate
+- Sleep
 - SpO2
 
 ## How a sync runs
 
-Raise the MTU, send the handshake, set the clock, then take the history the watch streams.
+Raise the MTU, send the handshake, set the clock, then ask for all history and take the frames the watch streams: steps, heart rate, sleep nights and SpO2. The stream has no end frame, so the sync closes once the watch has been quiet for 3 seconds after its last frame.
 
 ## Constructor
 
@@ -29,5 +30,8 @@ Besides `settings` and `saved_state`:
 - `device_type`: The device type named by the QR code the watch was bound with; it decides the clock and whether the watch streams history.
 
 ## Limits
+
+- Each sleep night is placed under the morning it ends, which the vendor does not state. A night that starts after noon begins on the evening before. A stage lasts until the next segment starts; the last segment only marks the end of the night, and stage code 0 or any code other than 1 to 3 is left as a gap.
+- The C16T device type syncs only a daily summary, which has no times, so it gives no samples.
 
 No platform limits are documented yet.
