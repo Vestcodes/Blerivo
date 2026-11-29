@@ -205,8 +205,8 @@ mod tests {
     const SET_TIME: [u8; 16] = [
         0x01, 0x26, 0x11, 0x29, 0x10, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0, 0x72,
     ];
-    const SET_TIME_REPLY_WITH_TEMPERATURE_AND_STRESS: [u8; 16] =
-        [0x01, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10, 0x12];
+    const SET_TIME_REPLY_WITH_TEMPERATURE_STRESS_AND_HRV: [u8; 16] =
+        [0x01, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x30, 0x32];
     const LIVE_ACTIVITY: [u8; 16] = [0x73, 0x12, 0, 0, 0x64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xE9];
     const PACKAGE_LENGTH: [u8; 16] = [0x2F, 0xF4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x23];
     const STEPS_TODAY: [u8; 16] = [
@@ -222,6 +222,8 @@ mod tests {
     const TEMPERATURE_SINCE_YESTERDAY: [u8; 7] = [0xBC, 0x25, 0x01, 0x00, 0x7E, 0x80, 0x01];
     const STRESS_TODAY: [u8; 16] = [0x37, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x37];
     const STRESS_YESTERDAY: [u8; 16] = [0x37, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x38];
+    const HRV_TODAY: [u8; 16] = [0x39, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x39];
+    const HRV_YESTERDAY: [u8; 16] = [0x39, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x3A];
     const SPO2_REQUEST: [u8; 7] = [0xBC, 0x2A, 0x01, 0x00, 0xFF, 0x00, 0xFF];
     const SPO2_REPLY_HEADER: [u8; 6] = [0xBC, 0x2A, 0x62, 0x00, 0x4F, 0x2B];
     const SPO2_RECORD_LENGTH: usize = 49;
@@ -289,7 +291,7 @@ mod tests {
     #[test]
     fn rejects_a_step_record_whose_date_is_not_bcd() {
         let mut session = connected_session();
-        let _ = session.handle(replied(&SET_TIME_REPLY_WITH_TEMPERATURE_AND_STRESS));
+        let _ = session.handle(replied(&SET_TIME_REPLY_WITH_TEMPERATURE_STRESS_AND_HRV));
         let bad_month = [
             0x43, 0x26, 0x1A, 0x29, 0x20, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0xCD,
         ];
@@ -338,7 +340,7 @@ mod tests {
             reply("package length", &PACKAGE_LENGTH),
             reply(
                 "clock answered",
-                &SET_TIME_REPLY_WITH_TEMPERATURE_AND_STRESS,
+                &SET_TIME_REPLY_WITH_TEMPERATURE_STRESS_AND_HRV,
             ),
             reply(
                 "steps header",
@@ -441,6 +443,41 @@ mod tests {
                 &[
                     0x37, 0x02, 0x3C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
                     0x00, 0x00, 0x75,
+                ],
+            ),
+            reply(
+                "hrv today header",
+                &[
+                    0x39, 0x00, 0x02, 0x1E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x59,
+                ],
+            ),
+            reply(
+                "hrv today slots",
+                &[
+                    0x39, 0x01, 0x00, 0x30, 0x00, 0xC8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x32,
+                ],
+            ),
+            reply(
+                "hrv yesterday header",
+                &[
+                    0x39, 0x00, 0x03, 0x1E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x5A,
+                ],
+            ),
+            reply(
+                "hrv yesterday first slots",
+                &[
+                    0x39, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x3B,
+                ],
+            ),
+            reply(
+                "hrv yesterday last slots",
+                &[
+                    0x39, 0x02, 0x41, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x7C,
                 ],
             ),
         ]);
@@ -605,9 +642,25 @@ mod tests {
     }
 
     #[test]
-    fn conversation_finishes_after_yesterdays_stress() {
+    fn conversation_asks_for_todays_hrv_after_yesterdays_stress() {
         assert_eq!(
-            progress_after("stress yesterday last slots")
+            requests_after("stress yesterday last slots"),
+            Some(vec![command(&HRV_TODAY)])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_yesterdays_hrv_once_todays_arrives() {
+        assert_eq!(
+            requests_after("hrv today slots"),
+            Some(vec![command(&HRV_YESTERDAY)])
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_after_yesterdays_hrv() {
+        assert_eq!(
+            progress_after("hrv yesterday last slots")
                 .map(|progress| (progress.requests, progress.finished)),
             Some((Vec::new(), true))
         );
@@ -630,6 +683,9 @@ mod tests {
             "stress today header",
             "stress yesterday header",
             "stress yesterday first slots",
+            "hrv today header",
+            "hrv yesterday header",
+            "hrv yesterday first slots",
         ];
 
         assert_eq!(
@@ -703,6 +759,21 @@ mod tests {
                     1_795_825_800,
                     1_795_827_600,
                     Measurement::Stress { score: 60 }
+                ),
+                sample(
+                    1_795_890_600,
+                    1_795_892_400,
+                    Measurement::HeartRateVariability { milliseconds: 48 }
+                ),
+                sample(
+                    1_795_894_200,
+                    1_795_896_000,
+                    Measurement::HeartRateVariability { milliseconds: 200 }
+                ),
+                sample(
+                    1_795_825_800,
+                    1_795_827_600,
+                    Measurement::HeartRateVariability { milliseconds: 65 }
                 ),
             ])
         );
