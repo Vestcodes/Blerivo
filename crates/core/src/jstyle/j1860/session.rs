@@ -1,4 +1,5 @@
 use super::commands::{SET_TIME, get_device_time_command, set_time_command};
+use super::sync::{HistorySync, Next, PhoneClock};
 use crate::jstyle::{Error, is_reply_to};
 use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError, Uuid};
 use crate::time::{LocalDateTime, UtcOffset};
@@ -17,7 +18,16 @@ pub struct SessionConfig {
     pub offset: UtcOffset,
 }
 
-/// One J-Style 1860 sync: turn on FFF7, raise the MTU, read the watch clock, then set it.
+impl SessionConfig {
+    fn phone_clock(&self) -> PhoneClock {
+        PhoneClock {
+            now: self.now,
+            offset: self.offset,
+        }
+    }
+}
+
+/// One J-Style 1860 history sync: turn on FFF7, raise the MTU, read and set the clock, then pull the history.
 pub struct J1860Session {
     config: SessionConfig,
     step: Step,
@@ -25,7 +35,8 @@ pub struct J1860Session {
 
 enum Step {
     AwaitingServices,
-    SettingClock,
+    SettingClock(Link),
+    Syncing(Link, HistorySync),
     Finished,
 }
 
@@ -51,7 +62,7 @@ impl J1860Session {
                     characteristic,
                     value,
                 },
-            ) if is(characteristic, REPLIES) => take_reply(step, &value),
+            ) if is(characteristic, REPLIES) => self.take_reply(step, &value),
             (step, _) => unchanged(step),
         }
     }
@@ -71,7 +82,22 @@ impl J1860Session {
             },
             link.send(set_time_command(self.config.now, self.config.offset)?),
         ];
-        Ok((Step::SettingClock, requesting(requests)))
+        Ok((Step::SettingClock(link), requesting(requests)))
+    }
+
+    /// The device-time reply and anything else no step waits for leave the step as it is.
+    fn take_reply(&self, step: Step, reply: &[u8]) -> Advance {
+        match step {
+            Step::SettingClock(link) if is_reply_to(reply, SET_TIME) => self.start_history(link),
+            Step::Syncing(link, history) => take_history(link, history, reply),
+            step => unchanged(step),
+        }
+    }
+
+    fn start_history(&self, link: Link) -> Advance {
+        let history = HistorySync::new(self.config.phone_clock());
+        let request = link.send(history.first_request()?);
+        Ok((Step::Syncing(link, history), requesting(vec![request])))
     }
 }
 
@@ -84,12 +110,23 @@ impl Session for J1860Session {
     }
 }
 
-/// The device-time reply and anything else no step waits for leave the step as it is.
-fn take_reply(step: Step, reply: &[u8]) -> Advance {
-    match step {
-        Step::SettingClock if is_reply_to(reply, SET_TIME) => Ok((Step::Finished, finished())),
-        step => unchanged(step),
-    }
+fn take_history(link: Link, mut history: HistorySync, notification: &[u8]) -> Advance {
+    let Some(reply) = history.take(notification)? else {
+        return unchanged(Step::Syncing(link, history));
+    };
+    let (step, progress) = match reply.next {
+        Next::Listen => (Step::Syncing(link, history), Progress::default()),
+        Next::Send(frame) => (
+            Step::Syncing(link, history),
+            requesting(vec![link.send(frame)]),
+        ),
+        Next::Finish => (Step::Finished, finished()),
+    };
+    let progress = Progress {
+        samples: reply.samples,
+        ..progress
+    };
+    Ok((step, progress))
 }
 
 /// FFF6 takes each 16-byte frame whole, with response; the vendor app writes the next once a write completes.
@@ -141,6 +178,8 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::readings::{Measurement, Sample};
+    use crate::time::UnixSeconds;
 
     const SERVICE: Uuid = Uuid::short(0xFFF0);
     const FFF6: Characteristic = Characteristic {
@@ -163,6 +202,10 @@ mod tests {
         0x41, 0x26, 0x11, 0x29, 0x19, 0x30, 0x05, 0x00, 0xC8, 0x26, 0x12, 0x31,
     ];
     const SET_TIME_REPLY: [u8; 2] = [0x01, 0xF4];
+    const STEPS_START: [u8; 16] = [
+        0x52, 0x00, 0x00, 0x00, 0x26, 0x11, 0x29, 0x19, 0x30, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00,
+    ];
     const INDIA_EVENING: SessionConfig = SessionConfig {
         now: LocalDateTime {
             year: 2026,
@@ -260,16 +303,6 @@ mod tests {
     }
 
     #[test]
-    fn ignores_the_device_time_reply_while_setting_the_clock() {
-        let mut session = session_setting_clock();
-
-        assert_eq!(
-            session.handle(reply(&DEVICE_TIME_REPLY)).ok(),
-            Some(Progress::default())
-        );
-    }
-
-    #[test]
     fn ignores_a_set_time_reply_on_another_characteristic() {
         let mut session = session_setting_clock();
         let elsewhere = Event::Notified {
@@ -281,15 +314,170 @@ mod tests {
     }
 
     #[test]
-    fn finishes_once_the_watch_takes_the_clock() {
+    fn asks_for_steps_once_the_watch_takes_the_clock() {
         let mut session = session_setting_clock();
 
         assert_eq!(
             session
                 .handle(reply(&SET_TIME_REPLY))
                 .ok()
-                .map(|progress| progress.finished),
-            Some(true)
+                .map(|progress| progress.requests),
+            Some(vec![write(&STEPS_START)])
+        );
+    }
+
+    const STEPS_AT_8: [u8; 25] = [
+        0x52, 0x01, 0x00, 0x26, 0x11, 0x29, 0x08, 0x00, 0x00, 0x23, 0x01, 0xD2, 0x04, 0xC8, 0x00,
+        0x14, 0x19, 0x1E, 0x23, 0x28, 0x2D, 0x32, 0x2E, 0x00, 0x00,
+    ];
+    const HEART_RATE_AT_8_15_THEN_END: [u8; 12] = [
+        0x55, 0x04, 0x00, 0x26, 0x11, 0x29, 0x08, 0x15, 0x30, 0x48, 0x55, 0xFF,
+    ];
+    const SPO2_AT_8_20_THEN_END: [u8; 12] = [
+        0x60, 0x05, 0x00, 0x26, 0x11, 0x29, 0x08, 0x20, 0x45, 0x61, 0x60, 0xFF,
+    ];
+    const STEPS_STARTED_AT: u32 = 1_795_919_400;
+    const SECONDS_PER_MINUTE: u32 = 60;
+
+    fn conversation_events() -> Vec<(&'static str, Event)> {
+        vec![
+            ("connected", connected()),
+            ("subscribed", Event::Subscribed(FFF7)),
+            ("mtu", Event::MtuChanged { mtu: 512 }),
+            ("device time asked", Event::Written(FFF6)),
+            ("device time", reply(&DEVICE_TIME_REPLY)),
+            ("clock written", Event::Written(FFF6)),
+            ("clock taken", reply(&SET_TIME_REPLY)),
+            ("steps asked", Event::Written(FFF6)),
+            ("steps", reply(&STEPS_AT_8)),
+            ("steps end", reply(&[0x52, 0xFF])),
+            ("heart rates asked", Event::Written(FFF6)),
+            ("stray battery reply", reply(&[0x13, 0x55])),
+            ("heart rates", reply(&HEART_RATE_AT_8_15_THEN_END)),
+            ("spo2 asked", Event::Written(FFF6)),
+            ("spo2", reply(&SPO2_AT_8_20_THEN_END)),
+        ]
+    }
+
+    /// Plays the whole conversation; an error ends it and names the event that caused it.
+    fn converse() -> Result<Vec<(&'static str, Progress)>, String> {
+        let mut session = J1860Session::new(INDIA_EVENING);
+        conversation_events()
+            .into_iter()
+            .map(|(label, event)| {
+                session
+                    .handle(event)
+                    .map(|progress| (label, progress))
+                    .map_err(|error| format!("{label}: {error}"))
+            })
+            .collect()
+    }
+
+    fn progress_after(label: &str) -> Option<Progress> {
+        converse()
+            .ok()?
+            .into_iter()
+            .find(|(event, _)| *event == label)
+            .map(|(_, progress)| progress)
+    }
+
+    fn sample(start: u32, end: u32, measurement: Measurement) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement,
+        }
+    }
+
+    fn minute_steps(minute: u32, steps: u32) -> Sample {
+        let start = STEPS_STARTED_AT + minute * SECONDS_PER_MINUTE;
+        sample(
+            start,
+            start + SECONDS_PER_MINUTE,
+            Measurement::StepCount(steps),
+        )
+    }
+
+    #[test]
+    fn conversation_asks_for_spot_heart_rates_once_steps_end() {
+        assert_eq!(
+            progress_after("steps end").map(|progress| progress.requests),
+            Some(vec![write(&[
+                0x55, 0x00, 0x00, 0x00, 0x26, 0x11, 0x29, 0x19, 0x30, 0x05, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x03
+            ])])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_spo2_by_date_after_the_heart_rates() {
+        assert_eq!(
+            progress_after("heart rates").map(|progress| progress.requests),
+            Some(vec![write(&[
+                0x60, 0x00, 0x00, 0x00, 0x26, 0x11, 0x29, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0xC0
+            ])])
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_once_spo2_ends() {
+        assert_eq!(
+            progress_after("spo2").map(|progress| (progress.requests, progress.finished)),
+            Some((Vec::new(), true))
+        );
+    }
+
+    #[test]
+    fn conversation_ignores_what_no_step_waits_for() {
+        let ignored = [
+            "subscribed",
+            "mtu",
+            "device time asked",
+            "device time",
+            "clock written",
+            "stray battery reply",
+        ];
+
+        assert_eq!(
+            ignored.map(progress_after),
+            ignored.map(|_| Some(Progress::default()))
+        );
+    }
+
+    #[test]
+    fn conversation_turns_the_history_into_samples() {
+        let samples = converse().map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.samples)
+                .collect::<Vec<_>>()
+        });
+
+        assert_eq!(
+            samples,
+            Ok(vec![
+                minute_steps(0, 20),
+                minute_steps(1, 25),
+                minute_steps(2, 30),
+                minute_steps(3, 35),
+                minute_steps(4, 40),
+                minute_steps(5, 45),
+                minute_steps(6, 50),
+                minute_steps(7, 46),
+                minute_steps(8, 0),
+                minute_steps(9, 0),
+                sample(
+                    1_795_920_330,
+                    1_795_920_330,
+                    Measurement::HeartRate { bpm: 72 }
+                ),
+                sample(
+                    1_795_920_645,
+                    1_795_920_645,
+                    Measurement::OxygenSaturation { percent: 97 }
+                ),
+            ])
         );
     }
 }
