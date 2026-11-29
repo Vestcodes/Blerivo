@@ -1,4 +1,4 @@
-//! ZH NavPlus, the older ZH watch protocol behind many Noise watches: legacy AB frames on service 0001 or 2001.
+//! ZH NavPlus, the older ZH watch protocol in many Noise watches: AB frames on service 0001 or 2001.
 
 mod clock;
 mod daily;
