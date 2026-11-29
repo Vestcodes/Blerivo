@@ -1,5 +1,7 @@
 //! Health readings shared by every protocol.
 
+use crate::time::MinuteOfDay;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SleepStage {
     Awake,
@@ -20,6 +22,12 @@ impl From<u8> for SleepStage {
             other => SleepStage::Unknown(other),
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeartRateSample {
+    pub starts_at: MinuteOfDay,
+    pub bpm: u8,
 }
 
 #[cfg(test)]

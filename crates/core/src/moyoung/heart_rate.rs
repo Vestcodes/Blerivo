@@ -1,6 +1,7 @@
 use std::ops::RangeInclusive;
 
 use super::{Error, encode_frame};
+use crate::readings::HeartRateSample;
 use crate::time::MinuteOfDay;
 
 const TIMED_HEART_RATE_COMMAND: u8 = 0x35;
@@ -13,12 +14,6 @@ const VALID_BPM: RangeInclusive<u8> = 40..=200;
 pub struct TimedHeartRatePart {
     pub index: u8,
     pub bpm: Vec<Option<u8>>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HeartRateSample {
-    pub starts_at: MinuteOfDay,
-    pub bpm: u8,
 }
 
 /// Parts 0 to 3 cover today and 4 to 7 yesterday.
