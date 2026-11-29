@@ -13,6 +13,7 @@ mod packet;
 mod properties;
 mod samples;
 mod sport;
+mod state;
 mod transfer;
 
 pub use auth::{
@@ -56,6 +57,7 @@ pub use properties::{
 };
 pub use samples::health_samples;
 pub use sport::{SportRecord, decode_sport_result};
+pub use state::{from_saved_state, to_saved_state};
 pub use transfer::{ChunkSize, IncomingTransfer, OutgoingTransfer};
 
 pub use crate::ryeex_family::{
