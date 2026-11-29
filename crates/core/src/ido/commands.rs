@@ -1,5 +1,5 @@
 use super::bytes::{array_at, byte_at, date_time_at, u16_at};
-use super::{Error, encode_short_frame};
+use super::{Error, ShortFrame, encode_short_frame};
 use crate::time::{LocalDate, LocalDateTime, UtcOffset};
 
 const GET_COMMAND: u8 = 0x02;
@@ -9,6 +9,7 @@ const BASIC_INFO_KEY: u8 = 0x01;
 const BATTERY_INFO_KEY: u8 = 0x05;
 const TIME_KEY: u8 = 0x01;
 const BIND_KEY: u8 = 0x01;
+const BIND_REFUSED_KEY: u8 = 0x04;
 const ENCRYPTED_AUTH_KEY: u8 = 0x05;
 const ENCRYPTED_CODE_KEY: u8 = 0x06;
 
@@ -136,6 +137,11 @@ fn accepted_bind(payload: &[u8]) -> Result<BindReply, Error> {
     }
 }
 
+/// The user refused the bind on the watch.
+pub fn is_bind_refusal(frame: &ShortFrame) -> bool {
+    frame.command == BIND_COMMAND && frame.key == BIND_REFUSED_KEY
+}
+
 /// Asks the watch for its challenge again, for a connect with no stored code.
 pub fn encrypted_code_request() -> Vec<u8> {
     encode_short_frame(BIND_COMMAND, ENCRYPTED_CODE_KEY, &[])
@@ -227,6 +233,7 @@ pub fn decode_battery_info(payload: &[u8]) -> Result<BatteryInfo, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ido::decode_short_frame;
 
     const CODE: ChallengeCode = ChallengeCode {
         version: 1,
@@ -301,6 +308,17 @@ mod tests {
         assert_eq!(
             decode_bind_reply(&[0x03]),
             Err(Error::UnknownBindResult { code: 3 })
+        );
+    }
+
+    #[test]
+    fn recognises_the_bind_refusal_but_not_the_bind_reply() {
+        let refusal = decode_short_frame(&[0x04, 0x04]);
+        let reply = decode_short_frame(&[0x04, 0x01]);
+
+        assert_eq!(
+            (is_bind_refusal(&refusal), is_bind_refusal(&reply)),
+            (true, false)
         );
     }
 

@@ -6,6 +6,8 @@ mod commands;
 mod day_series;
 mod error;
 mod health;
+mod link;
+mod session;
 mod short_frame;
 mod sleep;
 mod vitals;
@@ -21,7 +23,7 @@ pub use commands::{
     BasicInfo, BatteryInfo, BatteryStatus, BindReply, ChallengeCode, basic_info_request,
     battery_info_request, bind_request, decode_basic_info, decode_battery_info, decode_bind_reply,
     decode_encrypted_auth_reply, decode_encrypted_code, encrypted_auth_request,
-    encrypted_code_request, set_time_request,
+    encrypted_code_request, is_bind_refusal, set_time_request,
 };
 pub use day_series::{
     DaySeries, HeartRateDay, HeartRateZone, SeriesItem, decode_heart_rate_day, decode_hrv_day,
@@ -33,6 +35,7 @@ pub use health::{
     decode_health_reply, decode_health_size, health_size_request, health_sync_start_request,
     health_sync_stop_request,
 };
+pub use session::{IdoSession, Pairing, SessionConfig};
 pub use short_frame::{
     ShortFrame, WriteCharacteristic, decode_short_frame, encode_short_frame, write_characteristic,
 };
