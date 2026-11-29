@@ -11,6 +11,9 @@ pub enum Error {
     WorkoutFailed { status: u8 },
     PacketOutOfOrder { expected: u32, actual: u32 },
     DataLengthMismatch { declared: usize, actual: usize },
+    MissingCharacteristic { uuid: u16 },
+    FirmwareUpdateRequired,
+    BindRefused { code: u8 },
 }
 
 impl fmt::Display for Error {
@@ -64,6 +67,15 @@ impl fmt::Display for Error {
                     formatter,
                     "workout data declares {declared} bytes but has {actual}"
                 )
+            }
+            Error::MissingCharacteristic { uuid } => {
+                write!(formatter, "watch has no characteristic {uuid:04X}")
+            }
+            Error::FirmwareUpdateRequired => {
+                write!(formatter, "watch must update its firmware before it binds")
+            }
+            Error::BindRefused { code } => {
+                write!(formatter, "watch refused the bind with result {code}")
             }
         }
     }

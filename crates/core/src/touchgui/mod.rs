@@ -9,7 +9,9 @@ mod error;
 mod frame;
 mod health;
 mod heart_rate;
+mod link;
 mod packets;
+mod session;
 mod sleep;
 mod steps;
 mod vitals;
@@ -43,6 +45,7 @@ pub use health::{
 pub use heart_rate::{
     HeartRateDay, HeartRatePair, HeartRateZone, HeartRateZones, decode_heart_rate_day,
 };
+pub use session::{SessionConfig, TouchGuiSession};
 pub use sleep::{SleepNight, SleepSpan, decode_sleep_night};
 pub use steps::{StepSlot, StepsDay, decode_steps_day};
 pub use vitals::{
