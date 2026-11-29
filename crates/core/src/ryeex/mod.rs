@@ -2,10 +2,12 @@
 
 mod auth;
 mod cipher;
+mod clock;
 mod device;
 mod error;
 mod message;
 mod packet;
+mod properties;
 mod transfer;
 
 pub use auth::{
@@ -13,6 +15,7 @@ pub use auth::{
     register_session_start, register_token,
 };
 pub use cipher::{Token, seal_open, unseal_open};
+pub use clock::{TimeParam, set_time_param};
 pub use device::{
     Activation, BindAck, BindFlags, DeviceCredential, DeviceFeature, DeviceIdentity, DeviceInfo,
     DeviceLimits, DeviceRunState, DeviceStatus, FeatureSupport, FeatureType, UploadData,
@@ -29,6 +32,15 @@ pub use message::{
 pub use packet::{
     Ack, AckCode, CommandKind, CommandPacket, Packet, TransferSession, decode_packet,
     disconnect_notice,
+};
+pub use properties::{
+    ActivitySnapshot, Battery, BodyTemperature, ConfiguredTimeZone, Gender, HeartRateAlert,
+    HeartRateLimits, HourFormat, LastReading, UserConfig, decode_activity_snapshot,
+    decode_battery_result, decode_heart_rate_alert_result, decode_user_config_result,
+    disable_auto_stress, disable_heart_rate_alert, enable_auto_stress, enable_heart_rate_alert,
+    read_activity_snapshot, read_battery, read_heart_rate_alert, read_user_config,
+    set_calorie_goal, set_distance_goal, set_gender, set_height, set_hour_format, set_step_goal,
+    set_weight,
 };
 pub use transfer::{ChunkSize, IncomingTransfer, OutgoingTransfer};
 
