@@ -70,7 +70,7 @@ impl HistorySync {
 /// The vendor only logs spot temperatures, and the spacing of sleep HRV values is only inferred.
 fn record_samples(record: &FitnessRecord, offset: UtcOffset) -> Result<Vec<Sample>, Error> {
     match record {
-        FitnessRecord::Daily(day) => day.step_samples(offset),
+        FitnessRecord::Daily(day) => day.samples(offset),
         FitnessRecord::Sleep(session) => Ok(session.samples()),
         FitnessRecord::ContinuousHeartRate(day) => day.samples(offset),
         FitnessRecord::OfflineHeartRate(spots) => heart_rate_spot_samples(spots),

@@ -10,33 +10,82 @@ use crate::zh_common::DaySlots;
 /// 0 and 255 mean the slot holds no heart rate.
 const HEART_RATE_READINGS: RangeInclusive<u8> = 1..=254;
 const SPO2_READINGS: RangeFrom<u8> = 1..;
-const STEP_COUNTS: RangeFrom<u16> = 1..;
+const ACTIVITY_COUNTS: RangeFrom<u16> = 1..;
 const STRESS_READINGS: RangeFrom<u16> = 1..;
 const TEMPERATURE_READINGS: RangeFrom<u16> = 1..;
 const HUNDREDTHS_PER_TENTH: u16 = 10;
 const HALF_A_TENTH: u16 = 5;
+const MINUTES_PER_DAY: u32 = 24 * 60;
+const NO_RESTING_RATE: u8 = 0;
 
 impl DailyActivity {
-    /// The steps of each slot that has any.
-    pub fn step_samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, Error> {
-        let slots = DaySlots::of_minutes(self.recorded_at, offset, self.slot_length);
-        Ok(slots.samples(self.steps.iter().map(|&steps| {
-            STEP_COUNTS
-                .contains(&steps)
-                .then_some(Measurement::StepCount(u32::from(steps)))
+    /// Steps, then distance, then energy, each as one sample per slot that has any.
+    pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, Error> {
+        Ok([
+            self.series_samples(
+                offset,
+                self.slot_length,
+                &self.steps,
+                Measurement::StepCount,
+            )?,
+            self.series_samples(
+                offset,
+                self.distance_slot_length,
+                &self.distance,
+                |meters| Measurement::Distance { meters },
+            )?,
+            self.series_samples(
+                offset,
+                self.calorie_slot_length,
+                &self.calories,
+                |kilocalories| Measurement::ActiveEnergy { kilocalories },
+            )?,
+        ]
+        .concat())
+    }
+
+    /// A series whose record gave no slot length cannot be placed, so it gives no samples.
+    fn series_samples(
+        &self,
+        offset: UtcOffset,
+        slot_length: u32,
+        counts: &[u16],
+        measure: fn(u32) -> Measurement,
+    ) -> Result<Vec<Sample>, Error> {
+        if slot_length == 0 {
+            return Ok(Vec::new());
+        }
+        let slots = DaySlots::of_minutes(self.recorded_at, offset, slot_length);
+        Ok(slots.samples(counts.iter().map(|&count| {
+            ACTIVITY_COUNTS
+                .contains(&count)
+                .then(|| measure(u32::from(count)))
         }))?)
     }
 }
 
 impl HeartRateDay {
     /// Minutes per slot even when the record names another frequency version, as the vendor reads them.
+    /// The resting rate, when the record has one, follows as a sample of the whole record day.
     pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, Error> {
         let slots = DaySlots::of_minutes(self.recorded_at, offset, self.slot_length);
-        Ok(slots.samples(self.bpm.iter().map(|&bpm| {
+        let mut samples = slots.samples(self.bpm.iter().map(|&bpm| {
             HEART_RATE_READINGS
                 .contains(&bpm)
                 .then_some(Measurement::HeartRate { bpm })
-        }))?)
+        }))?;
+        samples.extend(self.resting_samples(offset)?);
+        Ok(samples)
+    }
+
+    /// An absent rate reads as 0, as in proto3.
+    fn resting_samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, Error> {
+        let whole_day = DaySlots::of_minutes(self.recorded_at, offset, MINUTES_PER_DAY);
+        let resting =
+            (self.resting_bpm != NO_RESTING_RATE).then_some(Measurement::RestingHeartRate {
+                bpm: self.resting_bpm,
+            });
+        Ok(whole_day.samples([resting])?)
     }
 }
 
@@ -120,24 +169,64 @@ mod tests {
         }
     }
 
-    #[test]
-    fn turns_each_slot_with_steps_into_a_step_count() {
-        let day = DailyActivity {
+    fn daily_activity() -> DailyActivity {
+        DailyActivity {
             recorded_at: NOVEMBER_29_2026_AT_9,
             slot_length: 60,
             steps: vec![100, 0, 250],
-            distance: Vec::new(),
-            calories: Vec::new(),
+            distance_slot_length: 30,
+            distance: vec![0, 80],
+            calorie_slot_length: 120,
+            calories: vec![5, 0],
             total_steps: 350,
-        };
+        }
+    }
 
+    #[test]
+    fn turns_each_slot_with_steps_into_a_step_count() {
         assert_eq!(
-            day.step_samples(INDIA),
+            daily_activity()
+                .samples(INDIA)
+                .map(|samples| samples[..2].to_vec()),
             Ok(vec![
                 sample(1_795_890_600, 1_795_894_200, Measurement::StepCount(100)),
                 sample(1_795_897_800, 1_795_901_400, Measurement::StepCount(250)),
             ])
         );
+    }
+
+    #[test]
+    fn turns_each_slot_with_metres_into_a_distance_over_the_distance_slot_length() {
+        assert_eq!(
+            daily_activity().samples(INDIA).map(|samples| samples[2]),
+            Ok(sample(
+                1_795_892_400,
+                1_795_894_200,
+                Measurement::Distance { meters: 80 }
+            ))
+        );
+    }
+
+    #[test]
+    fn turns_each_slot_with_kilocalories_into_energy_over_the_calorie_slot_length() {
+        assert_eq!(
+            daily_activity().samples(INDIA).map(|samples| samples[3]),
+            Ok(sample(
+                1_795_890_600,
+                1_795_897_800,
+                Measurement::ActiveEnergy { kilocalories: 5 }
+            ))
+        );
+    }
+
+    #[test]
+    fn gives_no_distance_for_a_record_without_a_distance_slot_length() {
+        let day = DailyActivity {
+            distance_slot_length: 0,
+            ..daily_activity()
+        };
+
+        assert_eq!(day.samples(INDIA).map(|samples| samples.len()), Ok(3));
     }
 
     #[test]
@@ -162,8 +251,25 @@ mod tests {
                     1_795_891_800,
                     Measurement::HeartRate { bpm: 75 }
                 ),
+                sample(
+                    1_795_890_600,
+                    1_795_977_000,
+                    Measurement::RestingHeartRate { bpm: 58 }
+                ),
             ])
         );
+    }
+
+    #[test]
+    fn gives_no_resting_rate_when_the_record_has_none() {
+        let day = HeartRateDay {
+            recorded_at: NOVEMBER_29_2026_AT_9,
+            slot_length: 5,
+            bpm: Vec::new(),
+            resting_bpm: 0,
+        };
+
+        assert_eq!(day.samples(INDIA), Ok(Vec::new()));
     }
 
     #[test]

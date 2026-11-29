@@ -26,7 +26,9 @@ const RECORD_ID_FIELD: u32 = 1;
 const RECORD_TIME_FIELD: u32 = 1;
 const SLOT_LENGTH_FIELD: u32 = 2;
 const STEPS_FIELD: u32 = 3;
+const DISTANCE_SLOT_LENGTH_FIELD: u32 = 4;
 const DISTANCE_FIELD: u32 = 5;
+const CALORIE_SLOT_LENGTH_FIELD: u32 = 6;
 const CALORIES_FIELD: u32 = 7;
 const TOTAL_STEPS_FIELD: u32 = 9;
 const SLEEP_START_FIELD: u32 = 2;
@@ -94,14 +96,16 @@ const RECORD_DECODERS: [(u32, RecordDecoder); 11] = [
     }),
 ];
 
-/// Per-slot activity for the record date: steps per slot of `slot_length` minutes from local midnight;
-/// distance (m) and calorie (kcal) slots have their own lengths, which are not read.
+/// Per-slot activity for the record date, each series from local midnight in slots of its own length in minutes:
+/// steps, distance in metres and energy in kilocalories. A length of 0 means the record gave none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DailyActivity {
     pub recorded_at: LocalDateTime,
     pub slot_length: u32,
     pub steps: Vec<u16>,
+    pub distance_slot_length: u32,
     pub distance: Vec<u16>,
+    pub calorie_slot_length: u32,
     pub calories: Vec<u16>,
     pub total_steps: u32,
 }
@@ -132,7 +136,9 @@ fn daily_activity(fields: &[Field<'_>]) -> Result<DailyActivity, Error> {
         recorded_at: record_time(fields)?,
         slot_length: slot_length(fields, "steps_frequency")?,
         steps: big_endian_series(fields, STEPS_FIELD, "steps_data")?,
+        distance_slot_length: number(fields, DISTANCE_SLOT_LENGTH_FIELD, "distance_frequency")?,
         distance: big_endian_series(fields, DISTANCE_FIELD, "distance_data")?,
+        calorie_slot_length: number(fields, CALORIE_SLOT_LENGTH_FIELD, "calorie_frequency")?,
         calories: big_endian_series(fields, CALORIES_FIELD, "calorie_data")?,
         total_steps: number(fields, TOTAL_STEPS_FIELD, "today_steps_data")?,
     })
@@ -232,9 +238,10 @@ mod tests {
     #[test]
     fn decodes_a_daily_record_as_big_endian_slot_series() {
         let reply = [
-            0x08, 0x71, 0x4A, 0x23, 0x22, 0x21, 0x0A, 0x09, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10,
-            0x0B, 0x18, 0x1D, 0x10, 0x0F, 0x1A, 0x04, 0x00, 0x64, 0x00, 0x0A, 0x2A, 0x04, 0x00,
-            0x50, 0x00, 0x08, 0x3A, 0x04, 0x00, 0x05, 0x00, 0x01, 0x48, 0x6E,
+            0x08, 0x71, 0x4A, 0x27, 0x22, 0x25, 0x0A, 0x09, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10,
+            0x0B, 0x18, 0x1D, 0x10, 0x0F, 0x1A, 0x04, 0x00, 0x64, 0x00, 0x0A, 0x20, 0x1E, 0x2A,
+            0x04, 0x00, 0x50, 0x00, 0x08, 0x30, 0x78, 0x3A, 0x04, 0x00, 0x05, 0x00, 0x01, 0x48,
+            0x6E,
         ];
 
         assert_eq!(
@@ -243,7 +250,9 @@ mod tests {
                 recorded_at: NOVEMBER_29_2026,
                 slot_length: 15,
                 steps: vec![100, 10],
+                distance_slot_length: 30,
                 distance: vec![80, 8],
+                calorie_slot_length: 120,
                 calories: vec![5, 1],
                 total_steps: 110,
             }))
