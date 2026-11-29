@@ -1,8 +1,8 @@
-use super::message::{number, text};
 use super::{Cmd, Error, Request};
 use crate::protobuf::{
     decode_fields, encode_bytes_field, encode_sint32_field, encode_varint_field, find_sint32,
 };
+use crate::ryeex_family::{number, text};
 use crate::time::UnixSeconds;
 
 const PHONE_SYSTEM_FIELD: u32 = 1;

@@ -1,12 +1,9 @@
-use std::collections::BTreeMap;
-use std::ops::RangeInclusive;
-
 use super::{
-    Ack, AckCode, CommandPacket, DataPacket, Error, Protection, SealedMessage, TransferSession,
-    seal,
+    Ack, AckCode, CommandPacket, DataPacket, Error, NextWrites, Protection, SealedMessage,
+    TransferSession, seal,
 };
+use crate::ryeex_family::{NumberedPackets, Reassembly, packet_numbers};
 
-const FIRST_PACKET_NUMBER: u16 = 1;
 const BLE_PACKET_OVERHEAD: u32 = 5;
 const MTU_BEFORE_DEVICE_STATUS: u32 = 247;
 const RFCOMM_CHUNK: usize = 988;
@@ -32,20 +29,11 @@ impl ChunkSize {
     }
 }
 
-/// What to write after a watch ack.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum NextWrites {
-    /// These data packets, one write each, in order.
-    Packets(Vec<Vec<u8>>),
-    /// The watch has every packet.
-    Done,
-}
-
 /// One Msg part on its way to the watch: write the cmd packet, then follow the watch's acks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutgoingTransfer {
     command: CommandPacket,
-    packets: Vec<Vec<u8>>,
+    packets: NumberedPackets,
 }
 
 impl OutgoingTransfer {
@@ -55,24 +43,11 @@ impl OutgoingTransfer {
         message: &[u8],
         chunk_size: ChunkSize,
     ) -> Result<Self, Error> {
-        let payload = seal(protection, message);
-        let count = payload.len().div_ceil(chunk_size.0);
-        let total = u16::try_from(count).map_err(|_| Error::TooManyPackets { count })?;
-        let packets = payload
-            .chunks(chunk_size.0)
-            .zip(FIRST_PACKET_NUMBER..=total)
-            .map(|(chunk, number)| {
-                DataPacket {
-                    number,
-                    chunk: chunk.to_vec(),
-                }
-                .encode()
-            })
-            .collect();
+        let packets = NumberedPackets::new(&seal(protection, message), chunk_size.0)?;
         let command = CommandPacket {
             session,
             format: protection.format(),
-            total,
+            total: packets.total(),
         };
         Ok(OutgoingTransfer { command, packets })
     }
@@ -85,22 +60,13 @@ impl OutgoingTransfer {
     pub fn on_ack(&self, ack: &Ack) -> Result<NextWrites, Error> {
         expect_session(self.command.session, ack.session)?;
         match ack.code {
-            AckCode::Ready => Ok(NextWrites::Packets(self.packets.clone())),
-            AckCode::Loss => self
-                .listed_packets(&ack.packet_numbers)
-                .map(NextWrites::Packets),
+            AckCode::Ready => Ok(NextWrites::Packets(self.packets.all())),
+            AckCode::Loss => Ok(NextWrites::Packets(
+                self.packets.listed(&ack.packet_numbers)?,
+            )),
             AckCode::Success => Ok(NextWrites::Done),
             code => Err(Error::TransferRefused { code }),
         }
-    }
-
-    fn listed_packets(&self, numbers: &[u16]) -> Result<Vec<Vec<u8>>, Error> {
-        numbers
-            .iter()
-            .map(|&number| {
-                packet_index(number, self.command.total).map(|index| self.packets[index].clone())
-            })
-            .collect()
     }
 }
 
@@ -108,14 +74,14 @@ impl OutgoingTransfer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IncomingTransfer {
     command: CommandPacket,
-    chunks: BTreeMap<u16, Vec<u8>>,
+    reassembly: Reassembly,
 }
 
 impl IncomingTransfer {
     pub fn new(command: CommandPacket) -> Self {
         IncomingTransfer {
             command,
-            chunks: BTreeMap::new(),
+            reassembly: Reassembly::new(command.total),
         }
     }
 
@@ -144,12 +110,10 @@ impl IncomingTransfer {
 
     /// The joined payload once every number from 1 to the announced total has arrived.
     pub fn push(&mut self, packet: DataPacket) -> Result<Option<SealedMessage>, Error> {
-        packet_index(packet.number, self.command.total)?;
-        self.chunks.insert(packet.number, packet.chunk);
-        let complete = self.chunks.len() == usize::from(self.command.total);
-        Ok(complete.then(|| SealedMessage {
+        let payload = self.reassembly.push(packet)?;
+        Ok(payload.map(|payload| SealedMessage {
             format: self.command.format,
-            payload: self.chunks.values().flatten().copied().collect(),
+            payload,
         }))
     }
 
@@ -173,17 +137,6 @@ fn expect_session(expected: TransferSession, actual: TransferSession) -> Result<
             actual: actual.0,
         })
     }
-}
-
-fn packet_numbers(total: u16) -> RangeInclusive<u16> {
-    FIRST_PACKET_NUMBER..=total
-}
-
-fn packet_index(number: u16, total: u16) -> Result<usize, Error> {
-    packet_numbers(total)
-        .contains(&number)
-        .then(|| usize::from(number - FIRST_PACKET_NUMBER))
-        .ok_or(Error::PacketNumberOutOfRange { number, total })
 }
 
 #[cfg(test)]
@@ -350,13 +303,6 @@ mod tests {
     }
 
     #[test]
-    fn waits_until_every_packet_has_arrived() {
-        let mut transfer = incoming();
-
-        assert_eq!(transfer.push(data(3, "39b129")), Ok(None));
-    }
-
-    #[test]
     fn joins_packets_in_number_order_whatever_order_they_arrive_in() {
         let mut transfer = incoming();
         transfer.push(data(3, "39b129")).unwrap();
@@ -368,19 +314,6 @@ mod tests {
                 format: Format::Open,
                 payload: seal(&Plain, CHECK_MESSAGE),
             }))
-        );
-    }
-
-    #[test]
-    fn rejects_a_data_packet_beyond_the_announced_total() {
-        let mut transfer = incoming();
-
-        assert_eq!(
-            transfer.push(data(4, "00")),
-            Err(Error::PacketNumberOutOfRange {
-                number: 4,
-                total: 3
-            })
         );
     }
 }

@@ -1,34 +1,13 @@
-use super::{Cmd, Error, Request};
-use crate::protobuf::{decode_fields, encode_bytes_field, find_all_bytes};
+use super::{BlockKey, Cmd, Error, Request};
+use crate::protobuf::encode_bytes_field;
+use crate::ryeex_family::block_key_query;
 
-const BRIEF_HEALTH_FIELD: u32 = 1;
-const BRIEF_SPORT_FIELD: u32 = 2;
-const QUERY_KEY_FIELD: u32 = 1;
 const DELETE_KEYS_FIELD: u32 = 1;
 const MAX_DELETE_KEYS: usize = 16;
-
-/// Opaque name of one block the watch stores.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BlockKey(pub String);
-
-/// The stored blocks, in the order to fetch them: up to 7 health and 30 sport keys.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Brief {
-    pub health: Vec<BlockKey>,
-    pub sport: Vec<BlockKey>,
-}
 
 /// AES: lists the stored blocks; the watch decides which exist, today included.
 pub fn fetch_fitness_brief() -> Request {
     Request::without_body(Cmd::FETCH_FITNESS_BRIEF)
-}
-
-pub fn decode_brief(value: &[u8]) -> Result<Brief, Error> {
-    let fields = decode_fields(value)?;
-    Ok(Brief {
-        health: block_keys(&find_all_bytes(&fields, BRIEF_HEALTH_FIELD)),
-        sport: block_keys(&find_all_bytes(&fields, BRIEF_SPORT_FIELD)),
-    })
 }
 
 /// AES: one health block, answered with a HealthResult.
@@ -57,16 +36,10 @@ pub fn delete_fitness_data(keys: &[BlockKey]) -> Result<Request, Error> {
 }
 
 fn keyed_query(cmd: Cmd, key: &BlockKey) -> Request {
-    let mut body = Vec::new();
-    encode_bytes_field(QUERY_KEY_FIELD, key.0.as_bytes(), &mut body);
-    Request { cmd, body }
-}
-
-fn block_keys(entries: &[&[u8]]) -> Vec<BlockKey> {
-    entries
-        .iter()
-        .map(|entry| BlockKey(String::from_utf8_lossy(entry).into_owned()))
-        .collect()
+    Request {
+        cmd,
+        body: block_key_query(key),
+    }
 }
 
 #[cfg(test)]
@@ -82,17 +55,6 @@ mod tests {
 
     fn key(name: &str) -> BlockKey {
         BlockKey(name.to_string())
-    }
-
-    #[test]
-    fn decodes_the_health_and_sport_keys_in_order() {
-        assert_eq!(
-            decode_brief(&hex("0a0268310a02683212027331")),
-            Ok(Brief {
-                health: vec![key("h1"), key("h2")],
-                sport: vec![key("s1")],
-            })
-        );
     }
 
     #[test]

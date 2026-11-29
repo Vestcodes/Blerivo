@@ -1,7 +1,7 @@
 use super::clock::decode_time_zone;
-use super::message::{int32, number, numbers};
 use super::{Error, TimeZone};
 use crate::protobuf::{Field, decode_fields, find_all_bytes, find_bytes, find_fixed32};
+use crate::ryeex_family::{int32, number, numbers};
 use crate::time::UnixSeconds;
 
 const RECORD_FIELD: u32 = 1;
