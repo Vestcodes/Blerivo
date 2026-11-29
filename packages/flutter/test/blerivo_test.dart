@@ -48,7 +48,7 @@ void main() {
 
   test('starts a moyoung sync by subscribing to its replies', () {
     final session = WatchSession.moyoung(
-      config: MoyoungConfig(
+      settings: SyncSettings(
         now: LocalDateTime(
           year: 2026,
           month: 11,

@@ -69,7 +69,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -942505692;
+  int get rustContentHash => 187301471;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -81,13 +81,104 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
+  WatchSession crateApiSessionWatchSessionAppscomm({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  });
+
+  WatchSession crateApiSessionWatchSessionCreek({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    required List<int> userId,
+  });
+
+  WatchSession crateApiSessionWatchSessionEastapex({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    Uint8List? bluetoothAddress,
+    required HourFormat hourFormat,
+  });
+
+  WatchSession crateApiSessionWatchSessionFitcloud({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    Uint8List? bluetoothAddress,
+    required String userId,
+    required FitCloudAuth auth,
+  });
+
   Progress crateApiSessionWatchSessionHandle({
     required WatchSession that,
     required Event event,
   });
 
+  WatchSession crateApiSessionWatchSessionIdo({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  });
+
+  WatchSession crateApiSessionWatchSessionKaha({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    required KahaPhoneTypeCommand phoneTypeCommand,
+    required List<KahaHistory> histories,
+  });
+
   WatchSession crateApiSessionWatchSessionMoyoung({
-    required MoyoungConfig config,
+    required SyncSettings settings,
+    Uint8List? savedState,
+    int? functionBits,
+  });
+
+  WatchSession crateApiSessionWatchSessionNoiseWear({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    required NoiseWearTimeZone timeZone,
+    required HourFormat hourFormat,
+  });
+
+  WatchSession crateApiSessionWatchSessionQcRing({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  });
+
+  WatchSession crateApiSessionWatchSessionRyeex({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    Uint8List? bluetoothAddress,
+    required RyeexTimeZone timeZone,
+  });
+
+  Uint8List? crateApiSessionWatchSessionSavedState({
+    required WatchSession that,
+  });
+
+  WatchSession crateApiSessionWatchSessionSma({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  });
+
+  WatchSession crateApiSessionWatchSessionTouchgui({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  });
+
+  WatchSession crateApiSessionWatchSessionWiiteer({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    required String timeZoneId,
+    required HourFormat hourFormat,
+    required WiiteerDeviceType deviceType,
+  });
+
+  WatchSession crateApiSessionWatchSessionYcUte({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  });
+
+  WatchSession crateApiSessionWatchSessionZhNavplus({
+    required SyncSettings settings,
+    Uint8List? savedState,
   });
 
   Protocol? crateApiIdentifyIdentify({required List<ServiceData> serviceData});
@@ -116,6 +207,148 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   });
 
   @override
+  WatchSession crateApiSessionWatchSessionAppscomm({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sync_settings(settings, serializer);
+          sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession,
+          decodeErrorData: sse_decode_session_error,
+        ),
+        constMeta: kCrateApiSessionWatchSessionAppscommConstMeta,
+        argValues: [settings, savedState],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSessionWatchSessionAppscommConstMeta =>
+      const TaskConstMeta(
+        debugName: "WatchSession_appscomm",
+        argNames: ["settings", "savedState"],
+      );
+
+  @override
+  WatchSession crateApiSessionWatchSessionCreek({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    required List<int> userId,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sync_settings(settings, serializer);
+          sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
+          sse_encode_list_prim_u_8_loose(userId, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 2)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession,
+          decodeErrorData: sse_decode_session_error,
+        ),
+        constMeta: kCrateApiSessionWatchSessionCreekConstMeta,
+        argValues: [settings, savedState, userId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSessionWatchSessionCreekConstMeta =>
+      const TaskConstMeta(
+        debugName: "WatchSession_creek",
+        argNames: ["settings", "savedState", "userId"],
+      );
+
+  @override
+  WatchSession crateApiSessionWatchSessionEastapex({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    Uint8List? bluetoothAddress,
+    required HourFormat hourFormat,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sync_settings(settings, serializer);
+          sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
+          sse_encode_opt_list_prim_u_8_strict(bluetoothAddress, serializer);
+          sse_encode_hour_format(hourFormat, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 3)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession,
+          decodeErrorData: sse_decode_session_error,
+        ),
+        constMeta: kCrateApiSessionWatchSessionEastapexConstMeta,
+        argValues: [settings, savedState, bluetoothAddress, hourFormat],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSessionWatchSessionEastapexConstMeta =>
+      const TaskConstMeta(
+        debugName: "WatchSession_eastapex",
+        argNames: ["settings", "savedState", "bluetoothAddress", "hourFormat"],
+      );
+
+  @override
+  WatchSession crateApiSessionWatchSessionFitcloud({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    Uint8List? bluetoothAddress,
+    required String userId,
+    required FitCloudAuth auth,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sync_settings(settings, serializer);
+          sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
+          sse_encode_opt_list_prim_u_8_strict(bluetoothAddress, serializer);
+          sse_encode_String(userId, serializer);
+          sse_encode_fit_cloud_auth(auth, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 4)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession,
+          decodeErrorData: sse_decode_session_error,
+        ),
+        constMeta: kCrateApiSessionWatchSessionFitcloudConstMeta,
+        argValues: [settings, savedState, bluetoothAddress, userId, auth],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSessionWatchSessionFitcloudConstMeta =>
+      const TaskConstMeta(
+        debugName: "WatchSession_fitcloud",
+        argNames: [
+          "settings",
+          "savedState",
+          "bluetoothAddress",
+          "userId",
+          "auth",
+        ],
+      );
+
+  @override
   Progress crateApiSessionWatchSessionHandle({
     required WatchSession that,
     required Event event,
@@ -129,7 +362,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_box_autoadd_event(event, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 5)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_progress,
@@ -149,23 +382,93 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  WatchSession crateApiSessionWatchSessionMoyoung({
-    required MoyoungConfig config,
+  WatchSession crateApiSessionWatchSessionIdo({
+    required SyncSettings settings,
+    Uint8List? savedState,
   }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_box_autoadd_moyoung_config(config, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 2)!;
+          sse_encode_box_autoadd_sync_settings(settings, serializer);
+          sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 6)!;
         },
         codec: SseCodec(
           decodeSuccessData:
               sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession,
-          decodeErrorData: null,
+          decodeErrorData: sse_decode_session_error,
+        ),
+        constMeta: kCrateApiSessionWatchSessionIdoConstMeta,
+        argValues: [settings, savedState],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSessionWatchSessionIdoConstMeta =>
+      const TaskConstMeta(
+        debugName: "WatchSession_ido",
+        argNames: ["settings", "savedState"],
+      );
+
+  @override
+  WatchSession crateApiSessionWatchSessionKaha({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    required KahaPhoneTypeCommand phoneTypeCommand,
+    required List<KahaHistory> histories,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sync_settings(settings, serializer);
+          sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
+          sse_encode_kaha_phone_type_command(phoneTypeCommand, serializer);
+          sse_encode_list_kaha_history(histories, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 7)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession,
+          decodeErrorData: sse_decode_session_error,
+        ),
+        constMeta: kCrateApiSessionWatchSessionKahaConstMeta,
+        argValues: [settings, savedState, phoneTypeCommand, histories],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSessionWatchSessionKahaConstMeta =>
+      const TaskConstMeta(
+        debugName: "WatchSession_kaha",
+        argNames: ["settings", "savedState", "phoneTypeCommand", "histories"],
+      );
+
+  @override
+  WatchSession crateApiSessionWatchSessionMoyoung({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    int? functionBits,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sync_settings(settings, serializer);
+          sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
+          sse_encode_opt_box_autoadd_u_16(functionBits, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 8)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession,
+          decodeErrorData: sse_decode_session_error,
         ),
         constMeta: kCrateApiSessionWatchSessionMoyoungConstMeta,
-        argValues: [config],
+        argValues: [settings, savedState, functionBits],
         apiImpl: this,
       ),
     );
@@ -174,7 +477,306 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiSessionWatchSessionMoyoungConstMeta =>
       const TaskConstMeta(
         debugName: "WatchSession_moyoung",
-        argNames: ["config"],
+        argNames: ["settings", "savedState", "functionBits"],
+      );
+
+  @override
+  WatchSession crateApiSessionWatchSessionNoiseWear({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    required NoiseWearTimeZone timeZone,
+    required HourFormat hourFormat,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sync_settings(settings, serializer);
+          sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
+          sse_encode_box_autoadd_noise_wear_time_zone(timeZone, serializer);
+          sse_encode_hour_format(hourFormat, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 9)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession,
+          decodeErrorData: sse_decode_session_error,
+        ),
+        constMeta: kCrateApiSessionWatchSessionNoiseWearConstMeta,
+        argValues: [settings, savedState, timeZone, hourFormat],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSessionWatchSessionNoiseWearConstMeta =>
+      const TaskConstMeta(
+        debugName: "WatchSession_noise_wear",
+        argNames: ["settings", "savedState", "timeZone", "hourFormat"],
+      );
+
+  @override
+  WatchSession crateApiSessionWatchSessionQcRing({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sync_settings(settings, serializer);
+          sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 10)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession,
+          decodeErrorData: sse_decode_session_error,
+        ),
+        constMeta: kCrateApiSessionWatchSessionQcRingConstMeta,
+        argValues: [settings, savedState],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSessionWatchSessionQcRingConstMeta =>
+      const TaskConstMeta(
+        debugName: "WatchSession_qc_ring",
+        argNames: ["settings", "savedState"],
+      );
+
+  @override
+  WatchSession crateApiSessionWatchSessionRyeex({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    Uint8List? bluetoothAddress,
+    required RyeexTimeZone timeZone,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sync_settings(settings, serializer);
+          sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
+          sse_encode_opt_list_prim_u_8_strict(bluetoothAddress, serializer);
+          sse_encode_box_autoadd_ryeex_time_zone(timeZone, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession,
+          decodeErrorData: sse_decode_session_error,
+        ),
+        constMeta: kCrateApiSessionWatchSessionRyeexConstMeta,
+        argValues: [settings, savedState, bluetoothAddress, timeZone],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSessionWatchSessionRyeexConstMeta =>
+      const TaskConstMeta(
+        debugName: "WatchSession_ryeex",
+        argNames: ["settings", "savedState", "bluetoothAddress", "timeZone"],
+      );
+
+  @override
+  Uint8List? crateApiSessionWatchSessionSavedState({
+    required WatchSession that,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_list_prim_u_8_strict,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSessionWatchSessionSavedStateConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSessionWatchSessionSavedStateConstMeta =>
+      const TaskConstMeta(
+        debugName: "WatchSession_saved_state",
+        argNames: ["that"],
+      );
+
+  @override
+  WatchSession crateApiSessionWatchSessionSma({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sync_settings(settings, serializer);
+          sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 13)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession,
+          decodeErrorData: sse_decode_session_error,
+        ),
+        constMeta: kCrateApiSessionWatchSessionSmaConstMeta,
+        argValues: [settings, savedState],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSessionWatchSessionSmaConstMeta =>
+      const TaskConstMeta(
+        debugName: "WatchSession_sma",
+        argNames: ["settings", "savedState"],
+      );
+
+  @override
+  WatchSession crateApiSessionWatchSessionTouchgui({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sync_settings(settings, serializer);
+          sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession,
+          decodeErrorData: sse_decode_session_error,
+        ),
+        constMeta: kCrateApiSessionWatchSessionTouchguiConstMeta,
+        argValues: [settings, savedState],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSessionWatchSessionTouchguiConstMeta =>
+      const TaskConstMeta(
+        debugName: "WatchSession_touchgui",
+        argNames: ["settings", "savedState"],
+      );
+
+  @override
+  WatchSession crateApiSessionWatchSessionWiiteer({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    required String timeZoneId,
+    required HourFormat hourFormat,
+    required WiiteerDeviceType deviceType,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sync_settings(settings, serializer);
+          sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
+          sse_encode_String(timeZoneId, serializer);
+          sse_encode_hour_format(hourFormat, serializer);
+          sse_encode_box_autoadd_wiiteer_device_type(deviceType, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession,
+          decodeErrorData: sse_decode_session_error,
+        ),
+        constMeta: kCrateApiSessionWatchSessionWiiteerConstMeta,
+        argValues: [settings, savedState, timeZoneId, hourFormat, deviceType],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSessionWatchSessionWiiteerConstMeta =>
+      const TaskConstMeta(
+        debugName: "WatchSession_wiiteer",
+        argNames: [
+          "settings",
+          "savedState",
+          "timeZoneId",
+          "hourFormat",
+          "deviceType",
+        ],
+      );
+
+  @override
+  WatchSession crateApiSessionWatchSessionYcUte({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sync_settings(settings, serializer);
+          sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession,
+          decodeErrorData: sse_decode_session_error,
+        ),
+        constMeta: kCrateApiSessionWatchSessionYcUteConstMeta,
+        argValues: [settings, savedState],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSessionWatchSessionYcUteConstMeta =>
+      const TaskConstMeta(
+        debugName: "WatchSession_yc_ute",
+        argNames: ["settings", "savedState"],
+      );
+
+  @override
+  WatchSession crateApiSessionWatchSessionZhNavplus({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sync_settings(settings, serializer);
+          sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession,
+          decodeErrorData: sse_decode_session_error,
+        ),
+        constMeta: kCrateApiSessionWatchSessionZhNavplusConstMeta,
+        argValues: [settings, savedState],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSessionWatchSessionZhNavplusConstMeta =>
+      const TaskConstMeta(
+        debugName: "WatchSession_zh_navplus",
+        argNames: ["settings", "savedState"],
       );
 
   @override
@@ -184,7 +786,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_service_data(serviceData, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 3)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_opt_box_autoadd_protocol,
@@ -209,7 +811,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4,
+            funcId: 19,
             port: port_,
           );
         },
@@ -239,7 +841,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 5,
+            funcId: 20,
             port: port_,
           );
         },
@@ -317,9 +919,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  MoyoungConfig dco_decode_box_autoadd_moyoung_config(dynamic raw) {
+  NoiseWearTimeZone dco_decode_box_autoadd_noise_wear_time_zone(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_moyoung_config(raw);
+    return dco_decode_noise_wear_time_zone(raw);
   }
 
   @protected
@@ -329,9 +931,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  RyeexTimeZone dco_decode_box_autoadd_ryeex_time_zone(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_ryeex_time_zone(raw);
+  }
+
+  @protected
   SleepStage dco_decode_box_autoadd_sleep_stage(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_sleep_stage(raw);
+  }
+
+  @protected
+  SyncSettings dco_decode_box_autoadd_sync_settings(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_sync_settings(raw);
   }
 
   @protected
@@ -341,9 +955,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  BigInt dco_decode_box_autoadd_u_64(dynamic raw) {
+  WiiteerDeviceType dco_decode_box_autoadd_wiiteer_device_type(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_u_64(raw);
+    return dco_decode_wiiteer_device_type(raw);
   }
 
   @protected
@@ -392,6 +1006,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  FitCloudAuth dco_decode_fit_cloud_auth(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return FitCloudAuth.values[raw as int];
+  }
+
+  @protected
+  HourFormat dco_decode_hour_format(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return HourFormat.values[raw as int];
+  }
+
+  @protected
   int dco_decode_i_16(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
@@ -404,15 +1030,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  KahaHistory dco_decode_kaha_history(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return KahaHistory.values[raw as int];
+  }
+
+  @protected
+  KahaPhoneTypeCommand dco_decode_kaha_phone_type_command(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return KahaPhoneTypeCommand.values[raw as int];
+  }
+
+  @protected
   List<Characteristic> dco_decode_list_characteristic(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_characteristic).toList();
   }
 
   @protected
+  List<KahaHistory> dco_decode_list_kaha_history(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_kaha_history).toList();
+  }
+
+  @protected
   List<MergedSample> dco_decode_list_merged_sample(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_merged_sample).toList();
+  }
+
+  @protected
+  List<int> dco_decode_list_prim_u_8_loose(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as List<int>;
   }
 
   @protected
@@ -517,17 +1167,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  MoyoungConfig dco_decode_moyoung_config(dynamic raw) {
+  NoiseWearTimeZone dco_decode_noise_wear_time_zone(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
-    return MoyoungConfig(
-      now: dco_decode_local_date_time(arr[0]),
-      utcOffsetMinutes: dco_decode_i_16(arr[1]),
-      bindTimeMilliseconds: dco_decode_opt_box_autoadd_u_64(arr[2]),
-      functionBits: dco_decode_opt_box_autoadd_u_16(arr[3]),
-      historyDays: dco_decode_u_8(arr[4]),
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return NoiseWearTimeZone(
+      id: dco_decode_String(arr[0]),
+      offsetSeconds: dco_decode_i_32(arr[1]),
+      dstSavingsSeconds: dco_decode_u_32(arr[2]),
     );
   }
 
@@ -544,9 +1192,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw) {
+  Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return raw == null ? null : dco_decode_box_autoadd_u_64(raw);
+    return raw == null ? null : dco_decode_list_prim_u_8_strict(raw);
   }
 
   @protected
@@ -596,6 +1244,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  RyeexTimeZone dco_decode_ryeex_time_zone(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return RyeexTimeZone(
+      id: dco_decode_String(arr[0]),
+      daylightSaving: dco_decode_bool(arr[1]),
+    );
+  }
+
+  @protected
   Sample dco_decode_sample(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -630,6 +1290,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         return SessionError_Watch(message: dco_decode_String(raw[1]));
       case 2:
         return SessionError_Interrupted();
+      case 3:
+        return SessionError_InvalidSavedState();
+      case 4:
+        return SessionError_InvalidBluetoothAddress();
+      case 5:
+        return SessionError_RandomnessUnavailable(
+          message: dco_decode_String(raw[1]),
+        );
       default:
         throw Exception("unreachable");
     }
@@ -667,6 +1335,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SyncSettings dco_decode_sync_settings(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return SyncSettings(
+      now: dco_decode_local_date_time(arr[0]),
+      utcOffsetMinutes: dco_decode_i_16(arr[1]),
+      historyDays: dco_decode_u_8(arr[2]),
+    );
+  }
+
+  @protected
   int dco_decode_u_16(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
@@ -676,12 +1357,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int dco_decode_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
-  }
-
-  @protected
-  BigInt dco_decode_u_64(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dcoDecodeU64(raw);
   }
 
   @protected
@@ -700,6 +1375,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BigInt dco_decode_usize(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dcoDecodeU64(raw);
+  }
+
+  @protected
+  WiiteerDeviceType dco_decode_wiiteer_device_type(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    switch (raw[0]) {
+      case 0:
+        return WiiteerDeviceType_C16();
+      case 1:
+        return WiiteerDeviceType_N02();
+      case 2:
+        return WiiteerDeviceType_C16T(
+          standardOffsetMinutes: dco_decode_i_16(raw[1]),
+        );
+      default:
+        throw Exception("unreachable");
+    }
   }
 
   @protected
@@ -766,11 +1458,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  MoyoungConfig sse_decode_box_autoadd_moyoung_config(
+  NoiseWearTimeZone sse_decode_box_autoadd_noise_wear_time_zone(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_moyoung_config(deserializer));
+    return (sse_decode_noise_wear_time_zone(deserializer));
   }
 
   @protected
@@ -780,9 +1472,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  RyeexTimeZone sse_decode_box_autoadd_ryeex_time_zone(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_ryeex_time_zone(deserializer));
+  }
+
+  @protected
   SleepStage sse_decode_box_autoadd_sleep_stage(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_sleep_stage(deserializer));
+  }
+
+  @protected
+  SyncSettings sse_decode_box_autoadd_sync_settings(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_sync_settings(deserializer));
   }
 
   @protected
@@ -792,9 +1500,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer) {
+  WiiteerDeviceType sse_decode_box_autoadd_wiiteer_device_type(
+    SseDeserializer deserializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_u_64(deserializer));
+    return (sse_decode_wiiteer_device_type(deserializer));
   }
 
   @protected
@@ -848,6 +1558,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  FitCloudAuth sse_decode_fit_cloud_auth(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return FitCloudAuth.values[inner];
+  }
+
+  @protected
+  HourFormat sse_decode_hour_format(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return HourFormat.values[inner];
+  }
+
+  @protected
   int sse_decode_i_16(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getInt16();
@@ -857,6 +1581,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int sse_decode_i_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getInt32();
+  }
+
+  @protected
+  KahaHistory sse_decode_kaha_history(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return KahaHistory.values[inner];
+  }
+
+  @protected
+  KahaPhoneTypeCommand sse_decode_kaha_phone_type_command(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return KahaPhoneTypeCommand.values[inner];
   }
 
   @protected
@@ -874,6 +1614,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<KahaHistory> sse_decode_list_kaha_history(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <KahaHistory>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_kaha_history(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<MergedSample> sse_decode_list_merged_sample(
     SseDeserializer deserializer,
   ) {
@@ -885,6 +1637,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       ans_.add(sse_decode_merged_sample(deserializer));
     }
     return ans_;
+  }
+
+  @protected
+  List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getUint8List(len_);
   }
 
   @protected
@@ -1025,21 +1784,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  MoyoungConfig sse_decode_moyoung_config(SseDeserializer deserializer) {
+  NoiseWearTimeZone sse_decode_noise_wear_time_zone(
+    SseDeserializer deserializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_now = sse_decode_local_date_time(deserializer);
-    var var_utcOffsetMinutes = sse_decode_i_16(deserializer);
-    var var_bindTimeMilliseconds = sse_decode_opt_box_autoadd_u_64(
-      deserializer,
-    );
-    var var_functionBits = sse_decode_opt_box_autoadd_u_16(deserializer);
-    var var_historyDays = sse_decode_u_8(deserializer);
-    return MoyoungConfig(
-      now: var_now,
-      utcOffsetMinutes: var_utcOffsetMinutes,
-      bindTimeMilliseconds: var_bindTimeMilliseconds,
-      functionBits: var_functionBits,
-      historyDays: var_historyDays,
+    var var_id = sse_decode_String(deserializer);
+    var var_offsetSeconds = sse_decode_i_32(deserializer);
+    var var_dstSavingsSeconds = sse_decode_u_32(deserializer);
+    return NoiseWearTimeZone(
+      id: var_id,
+      offsetSeconds: var_offsetSeconds,
+      dstSavingsSeconds: var_dstSavingsSeconds,
     );
   }
 
@@ -1066,11 +1821,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer) {
+  Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     if (sse_decode_bool(deserializer)) {
-      return (sse_decode_box_autoadd_u_64(deserializer));
+      return (sse_decode_list_prim_u_8_strict(deserializer));
     } else {
       return null;
     }
@@ -1135,6 +1890,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  RyeexTimeZone sse_decode_ryeex_time_zone(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_daylightSaving = sse_decode_bool(deserializer);
+    return RyeexTimeZone(id: var_id, daylightSaving: var_daylightSaving);
+  }
+
+  @protected
   Sample sse_decode_sample(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_startUnixSeconds = sse_decode_u_32(deserializer);
@@ -1169,6 +1932,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         return SessionError_Watch(message: var_message);
       case 2:
         return SessionError_Interrupted();
+      case 3:
+        return SessionError_InvalidSavedState();
+      case 4:
+        return SessionError_InvalidBluetoothAddress();
+      case 5:
+        var var_message = sse_decode_String(deserializer);
+        return SessionError_RandomnessUnavailable(message: var_message);
       default:
         throw UnimplementedError('');
     }
@@ -1205,6 +1975,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SyncSettings sse_decode_sync_settings(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_now = sse_decode_local_date_time(deserializer);
+    var var_utcOffsetMinutes = sse_decode_i_16(deserializer);
+    var var_historyDays = sse_decode_u_8(deserializer);
+    return SyncSettings(
+      now: var_now,
+      utcOffsetMinutes: var_utcOffsetMinutes,
+      historyDays: var_historyDays,
+    );
+  }
+
+  @protected
   int sse_decode_u_16(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint16();
@@ -1214,12 +1997,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int sse_decode_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint32();
-  }
-
-  @protected
-  BigInt sse_decode_u_64(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return deserializer.buffer.getBigUint64();
   }
 
   @protected
@@ -1237,6 +2014,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BigInt sse_decode_usize(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getBigUint64();
+  }
+
+  @protected
+  WiiteerDeviceType sse_decode_wiiteer_device_type(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var tag_ = sse_decode_i_32(deserializer);
+    switch (tag_) {
+      case 0:
+        return WiiteerDeviceType_C16();
+      case 1:
+        return WiiteerDeviceType_N02();
+      case 2:
+        var var_standardOffsetMinutes = sse_decode_i_16(deserializer);
+        return WiiteerDeviceType_C16T(
+          standardOffsetMinutes: var_standardOffsetMinutes,
+        );
+      default:
+        throw UnimplementedError('');
+    }
   }
 
   @protected
@@ -1306,12 +2105,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_box_autoadd_moyoung_config(
-    MoyoungConfig self,
+  void sse_encode_box_autoadd_noise_wear_time_zone(
+    NoiseWearTimeZone self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_moyoung_config(self, serializer);
+    sse_encode_noise_wear_time_zone(self, serializer);
   }
 
   @protected
@@ -1324,6 +2123,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_ryeex_time_zone(
+    RyeexTimeZone self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_ryeex_time_zone(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_sleep_stage(
     SleepStage self,
     SseSerializer serializer,
@@ -1333,15 +2141,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_sync_settings(
+    SyncSettings self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_sync_settings(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_u_16(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_16(self, serializer);
   }
 
   @protected
-  void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer) {
+  void sse_encode_box_autoadd_wiiteer_device_type(
+    WiiteerDeviceType self,
+    SseSerializer serializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_u_64(self, serializer);
+    sse_encode_wiiteer_device_type(self, serializer);
   }
 
   @protected
@@ -1385,6 +2205,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_fit_cloud_auth(FitCloudAuth self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_hour_format(HourFormat self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_i_16(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putInt16(self);
@@ -1394,6 +2226,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_i_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putInt32(self);
+  }
+
+  @protected
+  void sse_encode_kaha_history(KahaHistory self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_kaha_phone_type_command(
+    KahaPhoneTypeCommand self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected
@@ -1409,6 +2256,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_kaha_history(
+    List<KahaHistory> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_kaha_history(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_merged_sample(
     List<MergedSample> self,
     SseSerializer serializer,
@@ -1418,6 +2277,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     for (final item in self) {
       sse_encode_merged_sample(item, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_list_prim_u_8_loose(
+    List<int> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putUint8List(
+      self is Uint8List ? self : Uint8List.fromList(self),
+    );
   }
 
   @protected
@@ -1539,13 +2410,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_moyoung_config(MoyoungConfig self, SseSerializer serializer) {
+  void sse_encode_noise_wear_time_zone(
+    NoiseWearTimeZone self,
+    SseSerializer serializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_local_date_time(self.now, serializer);
-    sse_encode_i_16(self.utcOffsetMinutes, serializer);
-    sse_encode_opt_box_autoadd_u_64(self.bindTimeMilliseconds, serializer);
-    sse_encode_opt_box_autoadd_u_16(self.functionBits, serializer);
-    sse_encode_u_8(self.historyDays, serializer);
+    sse_encode_String(self.id, serializer);
+    sse_encode_i_32(self.offsetSeconds, serializer);
+    sse_encode_u_32(self.dstSavingsSeconds, serializer);
   }
 
   @protected
@@ -1572,12 +2444,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer) {
+  void sse_encode_opt_list_prim_u_8_strict(
+    Uint8List? self,
+    SseSerializer serializer,
+  ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     sse_encode_bool(self != null, serializer);
     if (self != null) {
-      sse_encode_box_autoadd_u_64(self, serializer);
+      sse_encode_list_prim_u_8_strict(self, serializer);
     }
   }
 
@@ -1624,6 +2499,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_ryeex_time_zone(
+    RyeexTimeZone self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_bool(self.daylightSaving, serializer);
+  }
+
+  @protected
   void sse_encode_sample(Sample self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_32(self.startUnixSeconds, serializer);
@@ -1650,6 +2535,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(message, serializer);
       case SessionError_Interrupted():
         sse_encode_i_32(2, serializer);
+      case SessionError_InvalidSavedState():
+        sse_encode_i_32(3, serializer);
+      case SessionError_InvalidBluetoothAddress():
+        sse_encode_i_32(4, serializer);
+      case SessionError_RandomnessUnavailable(message: final message):
+        sse_encode_i_32(5, serializer);
+        sse_encode_String(message, serializer);
     }
   }
 
@@ -1679,6 +2571,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_sync_settings(SyncSettings self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_local_date_time(self.now, serializer);
+    sse_encode_i_16(self.utcOffsetMinutes, serializer);
+    sse_encode_u_8(self.historyDays, serializer);
+  }
+
+  @protected
   void sse_encode_u_16(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putUint16(self);
@@ -1688,12 +2588,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_u_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putUint32(self);
-  }
-
-  @protected
-  void sse_encode_u_64(BigInt self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    serializer.buffer.putBigUint64(self);
   }
 
   @protected
@@ -1711,6 +2605,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_usize(BigInt self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putBigUint64(self);
+  }
+
+  @protected
+  void sse_encode_wiiteer_device_type(
+    WiiteerDeviceType self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    switch (self) {
+      case WiiteerDeviceType_C16():
+        sse_encode_i_32(0, serializer);
+      case WiiteerDeviceType_N02():
+        sse_encode_i_32(1, serializer);
+      case WiiteerDeviceType_C16T(
+        standardOffsetMinutes: final standardOffsetMinutes,
+      ):
+        sse_encode_i_32(2, serializer);
+        sse_encode_i_16(standardOffsetMinutes, serializer);
+    }
   }
 }
 
@@ -1736,4 +2649,9 @@ class WatchSessionImpl extends RustOpaque implements WatchSession {
   /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
   Progress handle({required Event event}) => RustLib.instance.api
       .crateApiSessionWatchSessionHandle(that: this, event: event);
+
+  /// Bytes to store for this watch whenever they change, even if the sync later fails; pass them to the next session.
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  Uint8List? savedState() =>
+      RustLib.instance.api.crateApiSessionWatchSessionSavedState(that: this);
 }

@@ -12,11 +12,185 @@ part 'session.freezed.dart';
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<WatchSession>>
 abstract class WatchSession implements RustOpaqueInterface {
   /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  static WatchSession appscomm({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  }) => RustLib.instance.api.crateApiSessionWatchSessionAppscomm(
+    settings: settings,
+    savedState: savedState,
+  );
+
+  /// `user_id` is the app's user id, which the watch keeps once bound.
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  static WatchSession creek({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    required List<int> userId,
+  }) => RustLib.instance.api.crateApiSessionWatchSessionCreek(
+    settings: settings,
+    savedState: savedState,
+    userId: userId,
+  );
+
+  /// An unbound watch is bound with its `bluetooth_address`.
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  static WatchSession eastapex({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    Uint8List? bluetoothAddress,
+    required HourFormat hourFormat,
+  }) => RustLib.instance.api.crateApiSessionWatchSessionEastapex(
+    settings: settings,
+    savedState: savedState,
+    bluetoothAddress: bluetoothAddress,
+    hourFormat: hourFormat,
+  );
+
+  /// `user_id` is the app's account id; with `bluetooth_address` it keys the encryption the watch may switch on.
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  static WatchSession fitcloud({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    Uint8List? bluetoothAddress,
+    required String userId,
+    required FitCloudAuth auth,
+  }) => RustLib.instance.api.crateApiSessionWatchSessionFitcloud(
+    settings: settings,
+    savedState: savedState,
+    bluetoothAddress: bluetoothAddress,
+    userId: userId,
+    auth: auth,
+  );
+
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
   Progress handle({required Event event});
 
   /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
-  static WatchSession moyoung({required MoyoungConfig config}) =>
-      RustLib.instance.api.crateApiSessionWatchSessionMoyoung(config: config);
+  static WatchSession ido({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  }) => RustLib.instance.api.crateApiSessionWatchSessionIdo(
+    settings: settings,
+    savedState: savedState,
+  );
+
+  /// `histories` are the ones the watch type keeps.
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  static WatchSession kaha({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    required KahaPhoneTypeCommand phoneTypeCommand,
+    required List<KahaHistory> histories,
+  }) => RustLib.instance.api.crateApiSessionWatchSessionKaha(
+    settings: settings,
+    savedState: savedState,
+    phoneTypeCommand: phoneTypeCommand,
+    histories: histories,
+  );
+
+  /// `function_bits` come from the watch's FEEA advertisement.
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  static WatchSession moyoung({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    int? functionBits,
+  }) => RustLib.instance.api.crateApiSessionWatchSessionMoyoung(
+    settings: settings,
+    savedState: savedState,
+    functionBits: functionBits,
+  );
+
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  static WatchSession noiseWear({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    required NoiseWearTimeZone timeZone,
+    required HourFormat hourFormat,
+  }) => RustLib.instance.api.crateApiSessionWatchSessionNoiseWear(
+    settings: settings,
+    savedState: savedState,
+    timeZone: timeZone,
+    hourFormat: hourFormat,
+  );
+
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  static WatchSession qcRing({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  }) => RustLib.instance.api.crateApiSessionWatchSessionQcRing(
+    settings: settings,
+    savedState: savedState,
+  );
+
+  /// A first bind needs the watch's `bluetooth_address`; later logins use the saved state instead.
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  static WatchSession ryeex({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    Uint8List? bluetoothAddress,
+    required RyeexTimeZone timeZone,
+  }) => RustLib.instance.api.crateApiSessionWatchSessionRyeex(
+    settings: settings,
+    savedState: savedState,
+    bluetoothAddress: bluetoothAddress,
+    timeZone: timeZone,
+  );
+
+  /// Bytes to store for this watch whenever they change, even if the sync later fails; pass them to the next session.
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  Uint8List? savedState();
+
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  static WatchSession sma({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  }) => RustLib.instance.api.crateApiSessionWatchSessionSma(
+    settings: settings,
+    savedState: savedState,
+  );
+
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  static WatchSession touchgui({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  }) => RustLib.instance.api.crateApiSessionWatchSessionTouchgui(
+    settings: settings,
+    savedState: savedState,
+  );
+
+  /// `time_zone_id` is the phone's IANA id, such as `Asia/Kolkata`.
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  static WatchSession wiiteer({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    required String timeZoneId,
+    required HourFormat hourFormat,
+    required WiiteerDeviceType deviceType,
+  }) => RustLib.instance.api.crateApiSessionWatchSessionWiiteer(
+    settings: settings,
+    savedState: savedState,
+    timeZoneId: timeZoneId,
+    hourFormat: hourFormat,
+    deviceType: deviceType,
+  );
+
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  static WatchSession ycUte({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  }) => RustLib.instance.api.crateApiSessionWatchSessionYcUte(
+    settings: settings,
+    savedState: savedState,
+  );
+
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  static WatchSession zhNavplus({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  }) => RustLib.instance.api.crateApiSessionWatchSessionZhNavplus(
+    settings: settings,
+    savedState: savedState,
+  );
 }
 
 /// A GATT characteristic; UUIDs come back in the 36-character form and are accepted in 4, 8 or 36 characters.
@@ -61,6 +235,17 @@ sealed class Event with _$Event {
   const factory Event.mtuChanged({required int mtu}) = Event_MtuChanged;
 }
 
+/// NoiseFit binds a FitCloud watch on a new pairing and logs in on every later connect.
+enum FitCloudAuth { bind, login }
+
+enum HourFormat { twelveHour, twentyFourHour }
+
+/// A history a KaHa watch keeps by day; which ones it keeps follows from its watch type.
+enum KahaHistory { steps, sleep, heartRate, skinTemperature, spo2 }
+
+/// Whether the KaHa watch type takes the phone-type command after the clock.
+enum KahaPhoneTypeCommand { supported, unsupported }
+
 /// The phone's wall-clock time, without a time zone.
 class LocalDateTime {
   final int year;
@@ -101,43 +286,34 @@ class LocalDateTime {
           second == other.second;
 }
 
-class MoyoungConfig {
-  final LocalDateTime now;
-  final int utcOffsetMinutes;
+/// The phone's Java time zone, which a Noise_Wear watch takes with the clock.
+class NoiseWearTimeZone {
+  final String id;
 
-  /// When the watch was first bound, in milliseconds since 1970; on a first bind, now, kept once the sync finishes.
-  final BigInt? bindTimeMilliseconds;
+  /// The standard offset, without daylight saving.
+  final int offsetSeconds;
 
-  /// The function bits of the watch's FEEA advertisement.
-  final int? functionBits;
-  final int historyDays;
+  /// The zone's daylight-saving shift, whether or not it is in force now.
+  final int dstSavingsSeconds;
 
-  const MoyoungConfig({
-    required this.now,
-    required this.utcOffsetMinutes,
-    this.bindTimeMilliseconds,
-    this.functionBits,
-    required this.historyDays,
+  const NoiseWearTimeZone({
+    required this.id,
+    required this.offsetSeconds,
+    required this.dstSavingsSeconds,
   });
 
   @override
   int get hashCode =>
-      now.hashCode ^
-      utcOffsetMinutes.hashCode ^
-      bindTimeMilliseconds.hashCode ^
-      functionBits.hashCode ^
-      historyDays.hashCode;
+      id.hashCode ^ offsetSeconds.hashCode ^ dstSavingsSeconds.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is MoyoungConfig &&
+      other is NoiseWearTimeZone &&
           runtimeType == other.runtimeType &&
-          now == other.now &&
-          utcOffsetMinutes == other.utcOffsetMinutes &&
-          bindTimeMilliseconds == other.bindTimeMilliseconds &&
-          functionBits == other.functionBits &&
-          historyDays == other.historyDays;
+          id == other.id &&
+          offsetSeconds == other.offsetSeconds &&
+          dstSavingsSeconds == other.dstSavingsSeconds;
 }
 
 class Progress {
@@ -185,6 +361,28 @@ sealed class Request with _$Request {
   const factory Request.pause({required int milliseconds}) = Request_Pause;
 }
 
+/// The phone's time zone as a Ryeex clock push names it.
+class RyeexTimeZone {
+  /// The IANA id, such as `Asia/Kolkata`.
+  final String id;
+
+  /// Whether daylight saving is in force now.
+  final bool daylightSaving;
+
+  const RyeexTimeZone({required this.id, required this.daylightSaving});
+
+  @override
+  int get hashCode => id.hashCode ^ daylightSaving.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RyeexTimeZone &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          daylightSaving == other.daylightSaving;
+}
+
 @freezed
 sealed class SessionError with _$SessionError implements FrbException {
   const SessionError._();
@@ -196,4 +394,58 @@ sealed class SessionError with _$SessionError implements FrbException {
 
   /// An earlier call panicked; start a new session.
   const factory SessionError.interrupted() = SessionError_Interrupted;
+
+  /// The bytes are not a state this driver saved; forget them and connect without.
+  const factory SessionError.invalidSavedState() =
+      SessionError_InvalidSavedState;
+
+  /// The watch needs its 6-byte Bluetooth address, which iOS cannot read.
+  const factory SessionError.invalidBluetoothAddress() =
+      SessionError_InvalidBluetoothAddress;
+
+  /// The system could not supply the random bytes a first bind needs.
+  const factory SessionError.randomnessUnavailable({required String message}) =
+      SessionError_RandomnessUnavailable;
+}
+
+/// What every driver needs before it connects.
+class SyncSettings {
+  final LocalDateTime now;
+
+  /// The offset in force now, daylight saving included.
+  final int utcOffsetMinutes;
+
+  /// Days before today to read; drivers whose watch decides what it sends ignore it.
+  final int historyDays;
+
+  const SyncSettings({
+    required this.now,
+    required this.utcOffsetMinutes,
+    required this.historyDays,
+  });
+
+  @override
+  int get hashCode =>
+      now.hashCode ^ utcOffsetMinutes.hashCode ^ historyDays.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SyncSettings &&
+          runtimeType == other.runtimeType &&
+          now == other.now &&
+          utcOffsetMinutes == other.utcOffsetMinutes &&
+          historyDays == other.historyDays;
+}
+
+@freezed
+sealed class WiiteerDeviceType with _$WiiteerDeviceType {
+  const WiiteerDeviceType._();
+
+  const factory WiiteerDeviceType.c16() = WiiteerDeviceType_C16;
+  const factory WiiteerDeviceType.n02() = WiiteerDeviceType_N02;
+
+  /// Keeps local standard time, so it takes the zone's offset without daylight saving.
+  const factory WiiteerDeviceType.c16T({required int standardOffsetMinutes}) =
+      WiiteerDeviceType_C16T;
 }
