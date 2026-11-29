@@ -1,7 +1,5 @@
 use super::{Error, Format};
-use crate::crc::crc16_ccitt_false;
-
-const CHECKSUM_LENGTH: usize = 2;
+use crate::ryeex_family::{append_checksum, strip_checksum};
 
 /// How a Msg travels: the cmd packet's format and what it does to the Msg bytes.
 pub trait Protection {
@@ -25,9 +23,7 @@ impl Protection for Plain {
 pub fn seal(protection: &impl Protection, message: &[u8]) -> Vec<u8> {
     let mut payload = message.to_vec();
     protection.protect(&mut payload);
-    let checksum = crc16_ccitt_false(&payload);
-    payload.extend_from_slice(&checksum.to_le_bytes());
-    payload
+    append_checksum(payload)
 }
 
 /// The joined data packets of one transfer, with the format its cmd packet announced.
@@ -51,27 +47,9 @@ impl SealedMessage {
                 actual: self.format,
             });
         }
-        let mut message = checked_message(&self.payload)?;
+        let mut message = strip_checksum(&self.payload)?.to_vec();
         protection.protect(&mut message);
         Ok(message)
-    }
-}
-
-/// The checksum covers the bytes as sent, so it is checked before decryption.
-fn checked_message(payload: &[u8]) -> Result<Vec<u8>, Error> {
-    let split = payload
-        .len()
-        .checked_sub(CHECKSUM_LENGTH)
-        .ok_or(Error::PayloadTooShort {
-            length: payload.len(),
-        })?;
-    let (message, checksum) = payload.split_at(split);
-    let declared = u16::from_le_bytes([checksum[0], checksum[1]]);
-    let computed = crc16_ccitt_false(message);
-    if declared == computed {
-        Ok(message.to_vec())
-    } else {
-        Err(Error::ChecksumMismatch { declared, computed })
     }
 }
 
@@ -83,14 +61,6 @@ mod tests {
 
     fn sealed(format: Format, payload: Vec<u8>) -> SealedMessage {
         SealedMessage { format, payload }
-    }
-
-    #[test]
-    fn appends_the_checksum_low_byte_first() {
-        assert_eq!(
-            seal(&Plain, CHECK_MESSAGE),
-            [CHECK_MESSAGE, &[0xB1, 0x29]].concat()
-        );
     }
 
     #[test]

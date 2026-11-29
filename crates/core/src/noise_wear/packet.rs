@@ -1,15 +1,14 @@
 use super::Error;
+use crate::ryeex_family::{
+    ACK_PACKET, COMMAND_PACKET, DataPacket, TransferPacket, decode_transfer_packet,
+};
 
-const CONTROL_MARKER: [u8; 2] = [0x00, 0x00];
-const TYPE_OFFSET: usize = 2;
 const SESSION_OFFSET: usize = 3;
 const FORMAT_OFFSET: usize = 5;
 const CODE_OFFSET: usize = 5;
 const TOTAL_OFFSET: usize = 6;
 const LENGTH_OFFSET: usize = 6;
 const EVENT_OFFSET: usize = 3;
-const COMMAND_TYPE: u8 = 0x00;
-const ACK_TYPE: u8 = 0x01;
 const EVENT_TYPE: u8 = 0x02;
 const COMMAND_LENGTH: usize = 8;
 const ACK_HEADER_LENGTH: usize = 8;
@@ -62,7 +61,7 @@ pub struct CommandPacket {
 impl CommandPacket {
     /// `00 00 00`, session u16 LE, format, total u16 LE.
     pub fn encode(&self) -> Vec<u8> {
-        let mut packet = control_header(COMMAND_TYPE, self.session);
+        let mut packet = control_header(COMMAND_PACKET, self.session);
         packet.push(self.format.code());
         packet.extend_from_slice(&self.total.to_le_bytes());
         packet
@@ -124,7 +123,7 @@ impl Ack {
         let declared_length = u16::try_from(length).map_err(|_| Error::TooManyPackets {
             count: self.packet_numbers.len(),
         })?;
-        let mut packet = control_header(ACK_TYPE, self.session);
+        let mut packet = control_header(ACK_PACKET, self.session);
         packet.push(self.code.code());
         packet.extend_from_slice(&declared_length.to_le_bytes());
         packet.extend(
@@ -185,19 +184,6 @@ impl From<u16> for ControlEvent {
     }
 }
 
-/// One numbered slice of a transfer's payload, numbered from 1.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DataPacket {
-    pub number: u16,
-    pub chunk: Vec<u8>,
-}
-
-impl DataPacket {
-    pub fn encode(&self) -> Vec<u8> {
-        [&self.number.to_le_bytes()[..], &self.chunk].concat()
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Packet {
     Command(CommandPacket),
@@ -208,28 +194,16 @@ pub enum Packet {
 
 /// A value starting `00 00` is a control packet; anything else is a data packet, whose number is never 0.
 pub fn decode_packet(value: &[u8]) -> Result<Packet, Error> {
-    let (head, chunk) =
-        value
-            .split_at_checked(PACKET_NUMBER_LENGTH)
-            .ok_or(Error::PacketTooShort {
-                length: value.len(),
-            })?;
-    if head == CONTROL_MARKER {
-        return decode_control(value);
+    match decode_transfer_packet(value)? {
+        TransferPacket::Control { packet_type, value } => decode_control(packet_type, value),
+        TransferPacket::Data(packet) => Ok(Packet::Data(packet)),
     }
-    Ok(Packet::Data(DataPacket {
-        number: u16::from_le_bytes([head[0], head[1]]),
-        chunk: chunk.to_vec(),
-    }))
 }
 
-fn decode_control(value: &[u8]) -> Result<Packet, Error> {
-    let &packet_type = value.get(TYPE_OFFSET).ok_or(Error::PacketTooShort {
-        length: value.len(),
-    })?;
+fn decode_control(packet_type: u8, value: &[u8]) -> Result<Packet, Error> {
     match packet_type {
-        COMMAND_TYPE => decode_command(value).map(Packet::Command),
-        ACK_TYPE => decode_ack(value).map(Packet::Ack),
+        COMMAND_PACKET => decode_command(value).map(Packet::Command),
+        ACK_PACKET => decode_ack(value).map(Packet::Ack),
         EVENT_TYPE => decode_event(value).map(Packet::Event),
         other => Err(Error::UnknownControlType { packet_type: other }),
     }
@@ -272,9 +246,8 @@ fn decode_event(value: &[u8]) -> Result<ControlEvent, Error> {
 
 fn control_header(packet_type: u8, session: TransferSession) -> Vec<u8> {
     [
-        &CONTROL_MARKER[..],
-        &[packet_type],
-        &session.0.to_le_bytes(),
+        crate::ryeex_family::control_header(packet_type),
+        session.0.to_le_bytes().to_vec(),
     ]
     .concat()
 }
@@ -392,14 +365,6 @@ mod tests {
         assert_eq!(
             decode_packet(&[0x00]),
             Err(Error::PacketTooShort { length: 1 })
-        );
-    }
-
-    #[test]
-    fn rejects_a_control_marker_without_a_type() {
-        assert_eq!(
-            decode_packet(&[0x00, 0x00]),
-            Err(Error::PacketTooShort { length: 2 })
         );
     }
 

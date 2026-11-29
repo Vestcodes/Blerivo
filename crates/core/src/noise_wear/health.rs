@@ -1,8 +1,8 @@
 use super::clock::decode_time_zone;
-use super::message::{number, numbers};
 use super::{Error, TimeZone};
 use crate::protobuf::{Field, decode_fields, find_all_bytes, find_bytes};
 use crate::readings::SleepStage;
+use crate::ryeex_family::{number, numbers};
 use crate::time::UnixSeconds;
 
 const ACTIVITY_FIELD: u32 = 1;

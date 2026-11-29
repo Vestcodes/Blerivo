@@ -1,10 +1,10 @@
 use super::clock::decode_time_zone;
-use super::message::number;
 use super::{Cmd, Error, Request, TimeZone};
 use crate::protobuf::{
     decode_fields, encode_bytes_field, encode_fixed32_field, encode_varint_field, find_all_bytes,
     find_bytes, find_varint,
 };
+use crate::ryeex_family::number;
 use crate::time::UnixSeconds;
 
 const PROP_ID_FIELD: u32 = 1;

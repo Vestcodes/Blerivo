@@ -1,7 +1,7 @@
 use std::fmt;
 
 use super::{AckCode, Format, ResponseCode};
-use crate::protobuf;
+use crate::{protobuf, ryeex_family};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
@@ -125,5 +125,25 @@ impl std::error::Error for Error {}
 impl From<protobuf::Error> for Error {
     fn from(error: protobuf::Error) -> Self {
         Error::Protobuf(error)
+    }
+}
+
+impl From<ryeex_family::Error> for Error {
+    fn from(error: ryeex_family::Error) -> Self {
+        match error {
+            ryeex_family::Error::PacketTooShort { length } => Error::PacketTooShort { length },
+            ryeex_family::Error::TooManyPackets { count } => Error::TooManyPackets { count },
+            ryeex_family::Error::PacketNumberOutOfRange { number, total } => {
+                Error::PacketNumberOutOfRange { number, total }
+            }
+            ryeex_family::Error::PayloadTooShort { length } => Error::PayloadTooShort { length },
+            ryeex_family::Error::ChecksumMismatch { declared, computed } => {
+                Error::ChecksumMismatch { declared, computed }
+            }
+            ryeex_family::Error::Protobuf(error) => Error::Protobuf(error),
+            ryeex_family::Error::ValueOutOfRange { field, value } => {
+                Error::ValueOutOfRange { field, value }
+            }
+        }
     }
 }

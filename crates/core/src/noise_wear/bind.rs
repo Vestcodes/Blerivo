@@ -1,9 +1,9 @@
-use super::message::{bytes, int32, number, text};
 use super::{AppKeyPair, Cmd, Error, PairingKey, Request};
 use crate::protobuf::{
     decode_fields, encode_bytes_field, encode_varint_field, find_all_varints, find_bytes,
     find_varint,
 };
+use crate::ryeex_family::{bytes, int32, number, text};
 
 const DID_FIELD: u32 = 1;
 const MODEL_FIELD: u32 = 2;

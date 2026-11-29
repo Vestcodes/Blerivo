@@ -27,17 +27,13 @@ pub use health::{
     Activity, ActivityData, Energy, HeartRate, Reading, Readings, Series, Sleep, SleepDurations,
     SleepSegment, Stress, Summary, Temperature, decode_health_result,
 };
-pub use history::{
-    BlockKey, Brief, decode_brief, delete_fitness_data, fetch_fitness_brief, fetch_health_data,
-    fetch_sport_data,
-};
+pub use history::{delete_fitness_data, fetch_fitness_brief, fetch_health_data, fetch_sport_data};
 pub use message::{
     Cmd, Message, MessageKind, MessageSession, Request, ResponseCode, decode_message, join_parts,
     success_response,
 };
 pub use packet::{
-    Ack, AckCode, CommandPacket, ControlEvent, DataPacket, Format, Packet, TransferSession,
-    decode_packet,
+    Ack, AckCode, CommandPacket, ControlEvent, Format, Packet, TransferSession, decode_packet,
 };
 pub use payload::{Plain, Protection, SealedMessage, seal};
 pub use properties::{
@@ -51,4 +47,6 @@ pub use sport::{
     CurvePoint, SportCurve, SportHeartRate, SportPace, SportRecord, SportTotals,
     decode_sport_result, merge_sport_records,
 };
-pub use transfer::{ChunkSize, IncomingTransfer, NextWrites, OutgoingTransfer};
+pub use transfer::{ChunkSize, IncomingTransfer, OutgoingTransfer};
+
+pub use crate::ryeex_family::{BlockKey, Brief, DataPacket, NextWrites, decode_brief};
