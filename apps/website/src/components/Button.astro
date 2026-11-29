@@ -1,0 +1,92 @@
+---
+import Icon from './Icon.astro';
+
+interface Props {
+  href: string;
+  variant?: 'dark' | 'light';
+  compact?: boolean;
+}
+
+const { href, variant = 'dark', compact = false } = Astro.props;
+---
+
+<a class:list={['button', 'tagline', variant, { compact }]} href={href}>
+  <span><slot /></span>
+  {
+    !compact && (
+      <span class="arrow">
+        <Icon name="arrow" />
+      </span>
+    )
+  }
+</a>
+
+<style>
+  .button {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 2.5rem;
+    padding: 0 8px 0 16px;
+    border-radius: var(--radius-sm);
+    white-space: nowrap;
+    transition: background-color 200ms var(--ease-out);
+  }
+
+  .compact {
+    height: 2.25rem;
+    padding: 0 12px;
+  }
+
+  .arrow {
+    display: grid;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: var(--radius-sm);
+    transition: background-color 200ms var(--ease-out);
+  }
+
+  .arrow :global(svg) {
+    width: 14px;
+    height: 14px;
+  }
+
+  .dark {
+    background: var(--surface-inverted-1);
+    color: var(--ink-inverted);
+  }
+
+  .dark .arrow {
+    background: var(--surface-inverted-2);
+  }
+
+  .light {
+    background: var(--surface-3);
+    color: var(--ink-1);
+  }
+
+  .light .arrow {
+    background: var(--surface-4);
+  }
+
+  @media (hover: hover) {
+    .dark:hover {
+      background: var(--surface-inverted-2);
+    }
+
+    .dark:hover .arrow {
+      background: var(--surface-inverted-3);
+    }
+
+    .light:hover {
+      background: var(--surface-4);
+    }
+
+    .light:hover .arrow {
+      background: var(--surface-5);
+    }
+  }
+</style>
