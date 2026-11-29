@@ -1,6 +1,7 @@
 //! QC / Oudmon ring protocol (Yawell QRing SDK), behind the boAt Smart Ring Active and other QRing rings.
 
 mod bcd;
+mod commands;
 mod error;
 mod features;
 mod frame;
@@ -9,11 +10,14 @@ mod history;
 mod large_data;
 mod live;
 mod periodic;
-mod session;
 mod sleep;
 mod steps;
 mod vitals;
 
+pub use commands::{
+    Battery, battery_request, bind_command, decode_battery, decode_firmware_revision,
+    set_time_command,
+};
 pub use error::Error;
 pub use features::{Features, decode_features};
 pub use frame::{
@@ -32,10 +36,6 @@ pub use live::{
 };
 pub use periodic::{
     PeriodicHistory, decode_periodic_history, hrv_history_request, stress_history_request,
-};
-pub use session::{
-    Battery, battery_request, bind_command, decode_battery, decode_firmware_revision,
-    set_time_command,
 };
 pub use sleep::{SleepRecord, SleepSpan, decode_sleep, sleep_request};
 pub use steps::{StepFrame, StepRecord, decode_step_frame, step_samples, steps_request};
