@@ -119,11 +119,11 @@ impl DailyUpload {
     }
 }
 
-/// Steps, sleep, SpO2, heart rate and stress have documented units, so their records convert, even to no samples;
+/// Steps, distance, energy, sleep, SpO2, heart rate and stress have documented units, so their records convert, even to no samples;
 /// the vendor drops kinds it has no layout for.
 fn record_samples(record: &[u8], offset: UtcOffset) -> Result<Option<Vec<Sample>>, SessionError> {
     let samples = match decode_fitness_record(record) {
-        Ok(FitnessRecord::Daily(day)) => day.step_samples(offset)?,
+        Ok(FitnessRecord::Daily(day)) => day.samples(offset)?,
         Ok(FitnessRecord::Sleep(sleep)) => sleep.session.samples(),
         Ok(FitnessRecord::SpotSpo2(spot)) => vec![spot.sample()?],
         Ok(FitnessRecord::ContinuousHeartRate(day)) => day.samples(offset)?,

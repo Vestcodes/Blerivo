@@ -854,7 +854,14 @@ mod tests {
             record(
                 [0xEA, 0x07, 0x0B, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x01],
                 284,
-                &[(35, &[0xB0, 0x04]), (37, &[0x2C, 0x01])],
+                &[
+                    (35, &[0xB0, 0x04]),
+                    (37, &[0x2C, 0x01]),
+                    (83, &[0x52, 0x03]),
+                    (85, &[0xF0, 0x00]),
+                    (131, &[0x3C, 0x00]),
+                    (133, &[0x14, 0x00]),
+                ],
             ),
             record(
                 [0xEA, 0x07, 0x0B, 0x1C, 0x17, 0x1E, 0x00, 0x01, 0x01],
@@ -876,7 +883,7 @@ mod tests {
             record(
                 [0xEA, 0x07, 0x0B, 0x1D, 0x00, 0x00, 0x00, 0x02, 0x01],
                 350,
-                &[(9, &[0x48, 0x4B]), (299, &[0x05, 0x00])],
+                &[(9, &[0x48, 0x4B]), (299, &[0x05, 0x00]), (301, &[58])],
             ),
             record(
                 [0xEA, 0x07, 0x0B, 0x1D, 0x09, 0x00, 0x00, 0x03, 0x01],
@@ -1013,7 +1020,7 @@ mod tests {
     }
 
     #[test]
-    fn conversation_turns_steps_sleep_spo2_and_heart_rate_into_samples() {
+    fn conversation_turns_every_listed_record_into_samples() {
         let samples = converse().map(|transcript| {
             transcript
                 .into_iter()
@@ -1026,6 +1033,26 @@ mod tests {
             Ok(vec![
                 sample(1_795_915_800, 1_795_919_400, Measurement::StepCount(1_200)),
                 sample(1_795_919_400, 1_795_923_000, Measurement::StepCount(300)),
+                sample(
+                    1_795_915_800,
+                    1_795_919_400,
+                    Measurement::Distance { meters: 850 }
+                ),
+                sample(
+                    1_795_919_400,
+                    1_795_923_000,
+                    Measurement::Distance { meters: 240 }
+                ),
+                sample(
+                    1_795_915_800,
+                    1_795_919_400,
+                    Measurement::ActiveEnergy { kilocalories: 60 }
+                ),
+                sample(
+                    1_795_919_400,
+                    1_795_923_000,
+                    Measurement::ActiveEnergy { kilocalories: 20 }
+                ),
                 sample(
                     1_795_888_800,
                     1_795_894_200,
@@ -1055,6 +1082,11 @@ mod tests {
                     1_795_890_900,
                     1_795_891_200,
                     Measurement::HeartRate { bpm: 75 }
+                ),
+                sample(
+                    1_795_890_600,
+                    1_795_977_000,
+                    Measurement::RestingHeartRate { bpm: 58 }
                 ),
             ])
         );
@@ -1329,7 +1361,7 @@ mod tests {
         let heart_rate = single_record_upload(
             [0xEA, 0x07, 0x0B, 0x1D, 0x00, 0x00, 0x00, 0x02, 0x01],
             350,
-            &[(9, &[0x48, 0x4B]), (299, &[0x05, 0x00])],
+            &[(9, &[0x48, 0x4B]), (299, &[0x05, 0x00]), (301, &[58])],
             &HEART_RATE_SENT,
         );
         let stress = single_record_upload(
@@ -1435,7 +1467,7 @@ mod tests {
     }
 
     #[test]
-    fn ring_conversation_turns_heart_rate_and_stress_into_samples() {
+    fn ring_conversation_turns_heart_rate_resting_rate_and_stress_into_samples() {
         let samples = ring_converse().map(|transcript| {
             transcript
                 .into_iter()
@@ -1455,6 +1487,11 @@ mod tests {
                     1_795_890_900,
                     1_795_891_200,
                     Measurement::HeartRate { bpm: 75 }
+                ),
+                sample(
+                    1_795_890_600,
+                    1_795_977_000,
+                    Measurement::RestingHeartRate { bpm: 58 }
                 ),
                 sample(
                     1_795_890_600,

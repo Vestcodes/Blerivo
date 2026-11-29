@@ -2,43 +2,90 @@ use std::ops::{RangeFrom, RangeInclusive};
 
 use super::Error;
 use super::records::{DailyActivity, HeartRateDay, Spo2Day, SpotSpo2, StressDay};
-use crate::readings::{InstantOutOfRange, Measurement, Sample, StepSample, slot_samples};
-use crate::time::{LocalDay, MinuteOfDay, UtcOffset};
+use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use crate::time::{LocalDay, UtcOffset};
 use crate::zh_common::DaySlots;
 
-const MINUTES_PER_HOUR: u16 = 60;
-const NO_STEPS: u16 = 0;
+const MINUTES_PER_HOUR: u32 = 60;
+const MINUTES_PER_DAY: u32 = 24 * MINUTES_PER_HOUR;
+const NOTHING_IN_THE_HOUR: u16 = 0;
 /// 0 and 255 mean the slot holds no heart rate.
 const HEART_RATE_READINGS: RangeInclusive<u8> = 1..=254;
 /// 0 means the slot holds no reading.
 const READINGS: RangeFrom<u8> = 1..;
+/// A stress score runs 0 to 100, and 0 means the slot holds no reading.
+const STRESS_SCORES: RangeInclusive<u8> = 1..=100;
 
 impl DailyActivity {
-    /// One step count per hour of the record's local day; hours without steps are left out.
-    pub fn step_samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+    /// The steps, then the distance in metres, then the energy in kilocalories of each hour of the record's local
+    /// day; hours with none of a kind are left out of it.
+    pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
         let day = LocalDay {
             date: self.recorded_at.date(),
             offset,
         };
-        let hours: Vec<StepSample> = (0..)
-            .zip(self.hourly_steps)
-            .filter(|(_, steps)| *steps != NO_STEPS)
-            .map(|(hour, steps)| StepSample {
-                starts_at: MinuteOfDay::at(hour, 0),
-                steps,
-            })
-            .collect();
-        slot_samples(day, &hours, MINUTES_PER_HOUR)
+        Ok([
+            hourly_samples(day, &self.hourly_steps, Measurement::StepCount)?,
+            hourly_samples(day, &self.hourly_distance, |meters| Measurement::Distance {
+                meters,
+            })?,
+            hourly_samples(day, &self.hourly_calories, |kilocalories| {
+                Measurement::ActiveEnergy { kilocalories }
+            })?,
+        ]
+        .concat())
     }
 }
 
+fn hourly_samples(
+    day: LocalDay,
+    hourly: &[u16],
+    measurement: fn(u32) -> Measurement,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    (0..)
+        .zip(hourly)
+        .filter(|&(_, &amount)| amount != NOTHING_IN_THE_HOUR)
+        .map(|(hour, &amount)| {
+            Ok(Sample {
+                start: day
+                    .instant(hour * MINUTES_PER_HOUR)
+                    .ok_or(InstantOutOfRange)?,
+                end: day
+                    .instant((hour + 1) * MINUTES_PER_HOUR)
+                    .ok_or(InstantOutOfRange)?,
+                measurement: measurement(u32::from(amount)),
+            })
+        })
+        .collect()
+}
+
 impl HeartRateDay {
+    /// The slots with a reading, then the day's resting rate over the whole local day.
     pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
         let slots = DaySlots::of_minutes(self.recorded_at, offset, u32::from(self.frequency));
-        slots.samples(self.bpm.iter().map(|&bpm| {
+        let mut samples = slots.samples(self.bpm.iter().map(|&bpm| {
             HEART_RATE_READINGS
                 .contains(&bpm)
                 .then_some(Measurement::HeartRate { bpm })
+        }))?;
+        samples.extend(self.resting_sample(offset)?);
+        Ok(samples)
+    }
+
+    fn resting_sample(&self, offset: UtcOffset) -> Result<Option<Sample>, InstantOutOfRange> {
+        if !HEART_RATE_READINGS.contains(&self.resting_bpm) {
+            return Ok(None);
+        }
+        let day = LocalDay {
+            date: self.recorded_at.date(),
+            offset,
+        };
+        Ok(Some(Sample {
+            start: day.instant(0).ok_or(InstantOutOfRange)?,
+            end: day.instant(MINUTES_PER_DAY).ok_or(InstantOutOfRange)?,
+            measurement: Measurement::RestingHeartRate {
+                bpm: self.resting_bpm,
+            },
         }))
     }
 }
@@ -58,7 +105,7 @@ impl StressDay {
     pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
         let slots = DaySlots::of_minutes(self.recorded_at, offset, u32::from(self.frequency));
         slots.samples(self.values.iter().map(|&score| {
-            READINGS
+            STRESS_SCORES
                 .contains(&score)
                 .then_some(Measurement::Stress { score })
         }))
@@ -123,7 +170,7 @@ mod tests {
         hourly_steps[23] = 250;
 
         assert_eq!(
-            daily_with_steps(hourly_steps).step_samples(INDIA),
+            daily_with_steps(hourly_steps).samples(INDIA),
             Ok(vec![
                 Sample {
                     start: UnixSeconds(1_795_890_600),
@@ -155,6 +202,128 @@ mod tests {
             end: UnixSeconds(end),
             measurement,
         }
+    }
+
+    #[test]
+    fn turns_each_hour_with_distance_into_metres() {
+        let mut hourly_distance = [0; 24];
+        hourly_distance[7] = 850;
+        let day = DailyActivity {
+            hourly_distance,
+            ..daily_with_steps([0; 24])
+        };
+
+        assert_eq!(
+            day.samples(INDIA),
+            Ok(vec![sample(
+                1_795_915_800,
+                1_795_919_400,
+                Measurement::Distance { meters: 850 }
+            )])
+        );
+    }
+
+    #[test]
+    fn turns_each_hour_with_energy_into_kilocalories() {
+        let mut hourly_calories = [0; 24];
+        hourly_calories[23] = 65_535;
+        let day = DailyActivity {
+            hourly_calories,
+            ..daily_with_steps([0; 24])
+        };
+
+        assert_eq!(
+            day.samples(INDIA),
+            Ok(vec![sample(
+                1_795_973_400,
+                1_795_977_000,
+                Measurement::ActiveEnergy {
+                    kilocalories: 65_535
+                }
+            )])
+        );
+    }
+
+    #[test]
+    fn lists_steps_before_distance_before_energy() {
+        let day = DailyActivity {
+            hourly_distance: [1; 24],
+            hourly_calories: [1; 24],
+            hourly_steps: [1; 24],
+            ..daily_with_steps([0; 24])
+        };
+        let kinds: Vec<_> = day
+            .samples(INDIA)
+            .unwrap()
+            .iter()
+            .map(|sample| std::mem::discriminant(&sample.measurement))
+            .step_by(24)
+            .collect();
+
+        assert_eq!(
+            kinds,
+            [
+                std::mem::discriminant(&Measurement::StepCount(0)),
+                std::mem::discriminant(&Measurement::Distance { meters: 0 }),
+                std::mem::discriminant(&Measurement::ActiveEnergy { kilocalories: 0 }),
+            ]
+        );
+    }
+
+    fn heart_rate_day_resting_at(resting_bpm: u8) -> HeartRateDay {
+        HeartRateDay {
+            recorded_at: NOVEMBER_29_2026_AT_9,
+            bpm: [0; 288],
+            max_bpm: 0,
+            min_bpm: 0,
+            frequency: 5,
+            resting_bpm,
+            hourly_max_bpm: [0; 24],
+            hourly_min_bpm: [0; 24],
+        }
+    }
+
+    #[test]
+    fn spans_the_record_s_local_day_with_the_resting_rate() {
+        assert_eq!(
+            heart_rate_day_resting_at(58).samples(INDIA),
+            Ok(vec![sample(
+                1_795_890_600,
+                1_795_977_000,
+                Measurement::RestingHeartRate { bpm: 58 }
+            )])
+        );
+    }
+
+    #[test]
+    fn reads_a_resting_rate_of_zero_or_255_as_none() {
+        assert_eq!(
+            [0, 255].map(|bpm| heart_rate_day_resting_at(bpm).samples(INDIA)),
+            [Ok(Vec::new()), Ok(Vec::new())]
+        );
+    }
+
+    #[test]
+    fn skips_a_stress_score_above_100() {
+        let mut values = [0; 144];
+        values[0] = 101;
+        values[1] = 100;
+        let day = StressDay {
+            recorded_at: NOVEMBER_29_2026_AT_9,
+            values,
+            max: 0,
+            min: 0,
+            frequency: 10,
+        };
+
+        assert_eq!(
+            day.samples(INDIA),
+            Ok(vec![sample(
+                1_795_891_200,
+                1_795_891_800,
+                Measurement::Stress { score: 100 }
+            )])
+        );
     }
 
     #[test]
