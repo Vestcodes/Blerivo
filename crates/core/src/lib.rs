@@ -3,5 +3,6 @@
 pub mod kaha;
 pub mod moyoung;
 pub mod protobuf;
+pub mod readings;
 pub mod time;
 pub mod zh_apricot;
