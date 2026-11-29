@@ -18,6 +18,7 @@ pub enum Error {
     UbjsonTypeWithoutCount,
     UbjsonTrailingBytes { count: usize },
     UbjsonTooDeep,
+    InvalidJson,
 }
 
 impl fmt::Display for Error {
@@ -71,6 +72,7 @@ impl fmt::Display for Error {
                 write!(formatter, "{count} bytes follow the UBJSON value")
             }
             Error::UbjsonTooDeep => write!(formatter, "UBJSON nests deeper than 64 levels"),
+            Error::InvalidJson => write!(formatter, "text is not valid JSON"),
         }
     }
 }
