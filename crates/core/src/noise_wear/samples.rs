@@ -1,16 +1,14 @@
-use super::{Activity, ActivityData, HeartRate, Readings};
+use super::{Activity, ActivityData, HeartRate};
 use crate::readings::{InstantOutOfRange, Measurement, Sample};
 use crate::ryeex_family::{
     heart_rate_measurement, oxygen_measurement, reading_samples, series_samples, sleep_samples,
-    step_samples,
+    step_samples, stress_samples,
 };
 use crate::time::{UnixSeconds, UtcOffset};
 
 const SECONDS_PER_DAY: i64 = 86_400;
 const SECONDS_PER_MINUTE: i64 = 60;
 const NO_RESTING_HEART_RATE: u8 = 0;
-const LOWEST_STRESS_SCORE: u32 = 1;
-const HIGHEST_STRESS_SCORE: u32 = 100;
 
 /// Steps, distance in metres, heart rate with its resting rate, SpO2, stress and sleep as samples; calories lack
 /// a documented kind of energy and the other kinds a documented unit or time base.
@@ -25,9 +23,7 @@ pub fn activity_samples(
         ActivityData::Steps(series) => step_samples(series, midnight),
         ActivityData::Distance(series) => series_samples(series, midnight, meters),
         ActivityData::HeartRate(heart_rate) => heart_rate_samples(heart_rate, midnight),
-        ActivityData::Stress(stress) => {
-            reading_samples(&scored(&stress.readings), midnight, stress_measurement)
-        }
+        ActivityData::Stress(stress) => stress_samples(&stress.readings, midnight),
         ActivityData::BloodOxygen(readings) => {
             reading_samples(readings, midnight, oxygen_measurement)
         }
@@ -56,26 +52,8 @@ fn heart_rate_samples(
     Ok(samples)
 }
 
-/// A score outside 1 to 100 is not a score; 0 means no reading.
-fn scored(readings: &Readings) -> Readings {
-    let is_score = |value: u32| (LOWEST_STRESS_SCORE..=HIGHEST_STRESS_SCORE).contains(&value);
-    Readings {
-        summary: readings.summary,
-        items: readings
-            .items
-            .iter()
-            .filter(|reading| is_score(reading.value))
-            .copied()
-            .collect(),
-    }
-}
-
 fn meters(meters: u32) -> Measurement {
     Measurement::Distance { meters }
-}
-
-fn stress_measurement(score: u8) -> Measurement {
-    Measurement::Stress { score }
 }
 
 fn instant(seconds: i64) -> Result<UnixSeconds, InstantOutOfRange> {

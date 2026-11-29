@@ -867,9 +867,11 @@ mod tests {
     const HEARTBEAT_ANSWER: &str = "6bfc97351886338d7dec36d2f0199ea9165b";
     const HEALTH_QUERY: &str = "6bfc97431786a68e5de23fc3e00382a37cb2c42cbc";
     const HEALTH_REPLY: &str = concat!(
-        "6bfc97431786a68636e23fc3e001868b27d0d3ef6fcbb0659c1b1a650d7f2106107fa2476fef67d534",
-        "ce783a263883df22d621c62e65fb5652d32afaf57ad0353729d39e6b1bbe40c21c1b2928aac5e1a1b6",
-        "8390a77e37ddb85649b839f72baa2156352209e0531d6a69f131"
+        "6bfc97431786a686f8eb36d2f0199ea95c7cf4f76dd3982ee3330823273f06021d60a22906c75fd532",
+        "cd7f392e2a16fda64208602f659f5604e937daf75af17e4801c1d8415b9944cf031b474182fde1a7b5",
+        "8493af6ca2ff3c1c51b831f751ea6bdedca3f8a95b543a520a2aaba6521ee064d74ffbadbf5252ccdf",
+        "5336c302e7c5dde7d9b6f6e3b5e7fd917f240cf3ccd1d17c27ca4220d1dafaedbd7136c78c5760de9a",
+        "5aa328b62d4e25b8eacae6ef8fb22e439e0198d67f0ad9"
     );
     const FINALIZE_QUERY: &str = "6bfc974f1886a98e59e23fc3e0038ea378d0f7957ad1bddd95";
     const FINALIZE_REPLY: &str = "6bfc974f1886a98651e23fc3e00186791d";
@@ -1074,6 +1076,16 @@ mod tests {
                     MIDNIGHT_IN_INDIA,
                     86_400,
                     Measurement::RestingHeartRate { bpm: 58 }
+                ),
+                sample(
+                    MIDNIGHT_IN_INDIA + 28_800,
+                    300,
+                    Measurement::Stress { score: 40 }
+                ),
+                sample(
+                    MIDNIGHT_IN_INDIA + 29_400,
+                    300,
+                    Measurement::Stress { score: 100 }
                 ),
             ])
         );

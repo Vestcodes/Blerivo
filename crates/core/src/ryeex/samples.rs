@@ -2,14 +2,15 @@ use super::{HealthData, HealthRecord};
 use crate::readings::{InstantOutOfRange, Measurement, Sample};
 use crate::ryeex_family::{
     heart_rate_measurement, oxygen_measurement, reading_samples, sleep_samples, step_samples,
+    stress_samples,
 };
 use crate::time::{LocalDay, UtcOffset};
 
 const MINUTES_PER_DAY: u32 = 24 * 60;
 const NO_RESTING_RATE: u8 = 0;
 
-/// Steps, heart rate with its resting rate, SpO2 and sleep as samples; the other kinds lack a documented unit,
-/// time base or meaning: calories, distance and stress are left out.
+/// Steps, heart rate with its resting rate, SpO2, stress and sleep as samples; the other kinds lack a documented
+/// unit, time base or meaning: calories and distance are left out.
 /// `offset` is the phone zone's UTC offset on the record's date, the zone the vendor app reads it in.
 pub fn health_samples(
     record: &HealthRecord,
@@ -31,6 +32,7 @@ pub fn health_samples(
         HealthData::BloodOxygen(readings) => {
             reading_samples(readings, midnight, oxygen_measurement)
         }
+        HealthData::Stress(stress) => stress_samples(&stress.readings, midnight),
         HealthData::Sleep(sleep) => sleep_samples(sleep),
         _ => Ok(Vec::new()),
     }
@@ -229,14 +231,41 @@ mod tests {
         );
     }
 
-    #[test]
-    fn gives_stress_no_samples_without_a_documented_unit() {
-        let stress = record(HealthData::Stress(Stress {
-            readings: readings(&[(36_000, 40)]),
+    fn stress(values: &[(u32, u32)]) -> HealthRecord {
+        record(HealthData::Stress(Stress {
+            readings: readings(values),
             level_ratios: vec![],
-        }));
+        }))
+    }
 
-        assert_eq!(health_samples(&stress, INDIA), Ok(vec![]));
+    #[test]
+    fn places_a_stress_score_over_its_interval_at_its_offset_into_the_day() {
+        assert_eq!(
+            health_samples(&stress(&[(28_800, 40)]), INDIA),
+            Ok(vec![sample(
+                EIGHT_IN_INDIA,
+                EIGHT_IN_INDIA + 300,
+                Measurement::Stress { score: 40 }
+            )])
+        );
+    }
+
+    #[test]
+    fn skips_a_stress_value_of_zero_which_means_no_reading() {
+        assert_eq!(health_samples(&stress(&[(28_800, 0)]), INDIA), Ok(vec![]));
+    }
+
+    #[test]
+    fn skips_a_stress_value_above_one_hundred() {
+        assert_eq!(health_samples(&stress(&[(28_800, 101)]), INDIA), Ok(vec![]));
+    }
+
+    #[test]
+    fn keeps_the_stress_scores_one_and_one_hundred() {
+        assert_eq!(
+            health_samples(&stress(&[(0, 1), (300, 100)]), INDIA).map(|samples| samples.len()),
+            Ok(2)
+        );
     }
 
     #[test]
