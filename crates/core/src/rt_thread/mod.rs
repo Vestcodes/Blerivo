@@ -6,6 +6,7 @@ mod json;
 mod link;
 mod packet;
 mod services;
+mod tsdb;
 mod ubjson;
 
 pub use error::Error;
@@ -23,5 +24,11 @@ pub use services::{
     decode_firmware_version, device_identity_request, firmware_version_request, link_up_2_request,
     store_clock_request, store_monitoring_request, store_units_request, store_user_profile_request,
     time_sync_request,
+};
+pub use tsdb::{
+    MotionMinutes, SleepChange, SleepSession, StressReading, TimeSeries, TsdbPage, TsdbQuery,
+    TsdbRecord, WorkoutSummary, decode_motion, decode_sleep, decode_stress, decode_tsdb_count,
+    decode_tsdb_page, decode_workout, heart_rate_samples, motion_samples, sleep_samples,
+    spo2_samples, tsdb_count_request, tsdb_query_request,
 };
 pub use ubjson::{Ubjson, decode_ubjson, encode_ubjson};

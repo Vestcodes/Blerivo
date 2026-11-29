@@ -19,6 +19,8 @@ pub enum Error {
     UbjsonTrailingBytes { count: usize },
     UbjsonTooDeep,
     InvalidJson,
+    MissingMember { name: &'static str },
+    MemberOutOfRange { name: &'static str },
 }
 
 impl fmt::Display for Error {
@@ -73,6 +75,8 @@ impl fmt::Display for Error {
             }
             Error::UbjsonTooDeep => write!(formatter, "UBJSON nests deeper than 64 levels"),
             Error::InvalidJson => write!(formatter, "text is not valid JSON"),
+            Error::MissingMember { name } => write!(formatter, "member {name} is missing"),
+            Error::MemberOutOfRange { name } => write!(formatter, "member {name} is out of range"),
         }
     }
 }
