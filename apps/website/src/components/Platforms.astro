@@ -1,12 +1,7 @@
 ---
 import { links } from '../links';
-import { coverageGroups, platforms } from '../platforms';
+import { platforms } from '../platforms';
 import SectionHead from './SectionHead.astro';
-
-const groups = coverageGroups.map((group) => ({
-  ...group,
-  platforms: platforms.filter((platform) => platform.coverage === group.coverage),
-}));
 ---
 
 <section class="rail tone-muted" id="platforms">
@@ -18,30 +13,24 @@ const groups = coverageGroups.map((group) => ({
       action={{ href: links.requestWatch, label: 'Ask for a watch' }}
     />
   </div>
-  {
-    groups.map((group) => (
-      <div class="frame ticks">
-        <div class="group-head">
-          <h3 class="tagline">{group.title}</h3>
-          <span class="tagline faint">{group.platforms.length}</span>
-        </div>
-        <ul class="grid">
-          {group.platforms.map((platform) => (
-            <li>
-              <h4 class="name">{platform.name}</h4>
-              <p class="muted text-small">Found in {platform.foundIn}.</p>
-              <ul class="syncs">
-                {platform.syncs.map((reading) => (
-                  <li class="tag">{reading}</li>
-                ))}
-              </ul>
-              {platform.note && <p class="note text-small">{platform.note}</p>}
-            </li>
-          ))}
-        </ul>
-      </div>
-    ))
-  }
+  <div class="frame ticks">
+    <ul class="grid">
+      {
+        platforms.map((platform) => (
+          <li>
+            <h4 class="name">{platform.name}</h4>
+            <p class="muted text-small">Found in {platform.foundIn}.</p>
+            <ul class="syncs">
+              {platform.syncs.map((reading) => (
+                <li class="tag">{reading}</li>
+              ))}
+            </ul>
+            {platform.note && <p class="note text-small">{platform.note}</p>}
+          </li>
+        ))
+      }
+    </ul>
+  </div>
   <div class="frame ticks">
     <p class="disclaimer text-small faint">
       Brand and platform names describe compatibility only. Blerivo is an independent open-source project and is not
@@ -51,17 +40,10 @@ const groups = coverageGroups.map((group) => ({
 </section>
 
 <style>
-  .group-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 1.25rem var(--pad);
-  }
-
   .grid {
     display: grid;
     gap: 1rem;
-    padding: 0 1rem 1rem;
+    padding: 1rem;
   }
 
   .grid > li {
@@ -102,13 +84,9 @@ const groups = coverageGroups.map((group) => ({
   }
 
   @media (width >= 64rem) {
-    .group-head {
-      padding-top: 2rem;
-    }
-
     .grid {
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      padding: 0 2rem 2rem;
+      padding: 2rem;
     }
   }
 </style>
