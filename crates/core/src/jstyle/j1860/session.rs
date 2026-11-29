@@ -542,9 +542,25 @@ mod tests {
                     Measurement::Stress { score: 25 }
                 ),
                 sample(
+                    1_795_923_010,
+                    1_795_923_010,
+                    Measurement::BloodPressure {
+                        systolic_mmhg: 120,
+                        diastolic_mmhg: 80
+                    }
+                ),
+                sample(
                     1_795_924_800,
                     1_795_924_800,
                     Measurement::HeartRateVariability { milliseconds: 52 }
+                ),
+                sample(
+                    1_795_924_800,
+                    1_795_924_800,
+                    Measurement::BloodPressure {
+                        systolic_mmhg: 120,
+                        diastolic_mmhg: 80
+                    }
                 ),
             ])
         );
