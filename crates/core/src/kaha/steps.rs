@@ -1,4 +1,4 @@
-use super::history::{FITNESS_CLASS, day_history_request};
+use super::history::{FITNESS_CLASS, day_history_request, u16_slots};
 use super::{Error, encode_frame};
 use crate::readings::StepSample;
 use crate::time::MinuteOfDay;
@@ -6,9 +6,6 @@ use crate::time::MinuteOfDay;
 const GET_TODAY_STEPS: u8 = 0x00;
 const GET_FIVE_MINUTE_STEPS: u8 = 0x06;
 const TODAY_STEPS_LENGTH: usize = 3;
-const SLOT_LENGTH: usize = 2;
-const SLOT_MINUTES: u16 = 5;
-const NO_DATA: u16 = 0xFFFF;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TodaySteps {
@@ -44,23 +41,9 @@ pub fn five_minute_steps_request(
 
 /// One u16 little-endian count per slot from `start_hour`; FF FF marks a slot without data.
 pub fn decode_five_minute_steps(payload: &[u8], start_hour: u8) -> Result<Vec<StepSample>, Error> {
-    if !payload.len().is_multiple_of(SLOT_LENGTH) {
-        return Err(Error::InvalidRecordLength {
-            length: payload.len(),
-            record_length: SLOT_LENGTH,
-        });
-    }
-    let first_minute = MinuteOfDay::at(u16::from(start_hour), 0).0;
-    let (slots, _) = payload.as_chunks::<SLOT_LENGTH>();
-    Ok(slots
-        .iter()
-        .zip((first_minute..).step_by(usize::from(SLOT_MINUTES)))
-        .map(|(slot, minute)| (u16::from_le_bytes(*slot), minute))
-        .filter(|(steps, _)| *steps != NO_DATA)
-        .map(|(steps, minute)| StepSample {
-            starts_at: MinuteOfDay(minute),
-            steps,
-        })
+    Ok(u16_slots(payload, start_hour)?
+        .into_iter()
+        .map(|(starts_at, steps)| StepSample { starts_at, steps })
         .collect())
 }
 
