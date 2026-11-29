@@ -2,11 +2,14 @@
 
 mod error;
 mod frame;
+mod heart_rate;
+mod history;
 mod session;
 mod steps;
 
 pub use error::Error;
 pub use frame::{Frame, FrameReceiver, decode_frame, encode_frame};
+pub use heart_rate::{decode_heart_rate_history, heart_rate_history_request};
 pub use session::{
     decode_device_time, get_device_time_command, set_device_time_command, set_phone_type_command,
 };

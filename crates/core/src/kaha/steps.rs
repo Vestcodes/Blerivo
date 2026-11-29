@@ -1,12 +1,10 @@
+use super::history::{FITNESS_CLASS, day_history_request};
 use super::{Error, encode_frame};
 use crate::time::MinuteOfDay;
 
-const FITNESS_CLASS: u8 = 0x01;
 const GET_TODAY_STEPS: u8 = 0x00;
 const GET_FIVE_MINUTE_STEPS: u8 = 0x06;
 const TODAY_STEPS_LENGTH: usize = 3;
-const OLDEST_DAY_OFFSET: u8 = 6;
-const LAST_HOUR: u8 = 23;
 const SLOT_LENGTH: usize = 2;
 const SLOT_MINUTES: u16 = 5;
 const NO_DATA: u16 = 0xFFFF;
@@ -46,20 +44,7 @@ pub fn five_minute_steps_request(
     start_hour: u8,
     end_hour: u8,
 ) -> Result<Vec<u8>, Error> {
-    if day_offset > OLDEST_DAY_OFFSET {
-        return Err(Error::InvalidDayOffset { day_offset });
-    }
-    if start_hour > end_hour || end_hour > LAST_HOUR {
-        return Err(Error::InvalidHourRange {
-            start_hour,
-            end_hour,
-        });
-    }
-    encode_frame(
-        FITNESS_CLASS,
-        GET_FIVE_MINUTE_STEPS,
-        &[day_offset, start_hour, end_hour],
-    )
+    day_history_request(GET_FIVE_MINUTE_STEPS, day_offset, start_hour, end_hour)
 }
 
 /// One u16 little-endian count per slot from `start_hour`; FF FF marks a slot without data.
