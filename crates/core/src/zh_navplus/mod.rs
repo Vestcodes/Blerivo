@@ -5,7 +5,9 @@ mod commands;
 mod daily;
 mod error;
 mod frame;
+mod link;
 mod report;
+mod session;
 mod stored;
 
 pub use commands::{
@@ -16,4 +18,5 @@ pub use daily::{DailySteps, HeartRateDay, SleepNight, SleepSegment};
 pub use error::Error;
 pub use frame::{ChecksumMode, Frame, FrameAssembler, decode_frame};
 pub use report::{Report, decode_report};
+pub use session::{Pairing, SessionConfig, ZhNavPlusSession};
 pub use stored::{BloodPressureReading, Spo2Reading, StressReading, TemperatureReading};
