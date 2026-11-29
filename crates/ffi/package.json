@@ -1,0 +1,11 @@
+{
+  "name": "@blerivo/ffi",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "scripts": {
+    "build": "cargo build -p blerivo-ffi --release && ./generate-bindings.sh",
+    "lint": "cargo fmt -p blerivo-ffi --check && cargo clippy -p blerivo-ffi --all-targets -- -D warnings",
+    "test": "cargo test -p blerivo-ffi"
+  }
+}

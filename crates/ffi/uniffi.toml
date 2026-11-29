@@ -1,0 +1,5 @@
+[bindings.kotlin]
+package_name = "com.vestcodes.blerivo"
+
+[bindings.swift]
+module_name = "Blerivo"
