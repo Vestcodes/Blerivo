@@ -23,7 +23,7 @@ const TRANSFER_ABORT_COMMAND: u8 = 0x34;
 const TRANSFER_ABORT_KEY: u8 = 0x02;
 const ABORT_STATUS_OFFSET: usize = 0;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum HealthDataType {
     Spo2,
     Stress,
@@ -90,6 +90,25 @@ impl HealthDataType {
             HealthDataType::Other(code) => code,
         }
     }
+
+    /// Day-type data resumes today's record from a saved item offset; workouts, GPS, swims, sleep and plans come
+    /// by count.
+    pub fn is_kept_by_day(self) -> bool {
+        matches!(
+            self,
+            HealthDataType::Spo2
+                | HealthDataType::Stress
+                | HealthDataType::HeartRate
+                | HealthDataType::DailyActivity
+                | HealthDataType::Noise
+                | HealthDataType::Temperature
+                | HealthDataType::OneMinuteSport
+                | HealthDataType::BloodPressure
+                | HealthDataType::Respiration
+                | HealthDataType::BodyPower
+                | HealthDataType::Hrv
+        )
+    }
 }
 
 /// Today first; after a stop reply with more days pending, the next stored day.
@@ -105,13 +124,26 @@ pub struct HealthQuery {
     pub day: HistoryDay,
 }
 
-/// Payload bytes of one data record; `start_offset` plus `item_count` is where today's next sync resumes.
+/// Payload bytes of one data record; `start_offset` is the day index of its first item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HealthRecord {
     pub data_type: HealthDataType,
     pub start_offset: u16,
     pub item_count: u16,
     pub bytes: Vec<u8>,
+}
+
+impl HealthRecord {
+    /// The item today's next sync starts from; temperature and one-minute sport fetch their last item again.
+    pub fn resume_offset(&self) -> u32 {
+        let next_item = u32::from(self.start_offset) + u32::from(self.item_count);
+        match self.data_type {
+            HealthDataType::Temperature | HealthDataType::OneMinuteSport => {
+                next_item.saturating_sub(1)
+            }
+            _ => next_item,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -371,5 +403,33 @@ mod tests {
             .collect();
 
         assert_eq!(codes, (1..=17).collect::<Vec<u8>>());
+    }
+
+    #[test]
+    fn keeps_by_day_every_type_but_workouts_gps_swims_sleep_and_plans() {
+        let kept_by_day: Vec<u8> = (1..=17)
+            .filter(|&code| HealthDataType::from(code).is_kept_by_day())
+            .collect();
+
+        assert_eq!(kept_by_day, vec![1, 2, 3, 8, 9, 10, 11, 12, 14, 15, 16]);
+    }
+
+    fn record(data_type: HealthDataType) -> HealthRecord {
+        HealthRecord {
+            data_type,
+            start_offset: 40,
+            item_count: 2,
+            bytes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn resumes_past_the_last_item_received() {
+        assert_eq!(record(HealthDataType::HeartRate).resume_offset(), 42);
+    }
+
+    #[test]
+    fn resumes_temperature_at_its_last_item() {
+        assert_eq!(record(HealthDataType::Temperature).resume_offset(), 41);
     }
 }

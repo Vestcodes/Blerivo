@@ -252,12 +252,16 @@ impl WatchSession {
 
     #[uniffi::constructor]
     pub fn ido(settings: SyncSettings, saved_state: Option<Vec<u8>>) -> Result<Self, SessionError> {
-        let pairing = read_saved_state(saved_state, ido::Pairing::from_saved_state)?
-            .unwrap_or(ido::Pairing::Unbound);
+        let (pairing, resume_offsets) =
+            match read_saved_state(saved_state, ido::SyncState::from_saved_state)? {
+                Some(state) => (state.pairing, state.resume_offsets),
+                None => (ido::Pairing::Unbound, None),
+            };
         let config = ido::SessionConfig {
             now: settings.local_now(),
             offset: settings.offset(),
             pairing,
+            resume_offsets,
             earlier_days: ido::EarlierDays::new(settings.history_days),
         };
         Ok(Self::driving(ido::IdoSession::new(config)))
@@ -952,9 +956,23 @@ mod tests {
     }
 
     #[test]
+    fn hands_back_the_ido_offsets_saved_today() {
+        // Version 2, bound, offsets of 2026-11-29: SpO2 (type 1) from item 3; integers little-endian.
+        let saved_state = vec![
+            0x02, 0x01, 0x01, 0xEA, 0x07, 0x0B, 0x1D, 0x01, 0x03, 0x00, 0x00, 0x00,
+        ];
+
+        assert_eq!(
+            WatchSession::ido(SETTINGS, Some(saved_state.clone()))
+                .map(|session| session.saved_state()),
+            Ok(Some(saved_state))
+        );
+    }
+
+    #[test]
     fn refuses_an_ido_state_of_another_version() {
         assert_eq!(
-            WatchSession::ido(SETTINGS, Some(vec![0x02, 0x01])).err(),
+            WatchSession::ido(SETTINGS, Some(vec![0x03, 0x01])).err(),
             Some(SessionError::InvalidSavedState)
         );
     }
