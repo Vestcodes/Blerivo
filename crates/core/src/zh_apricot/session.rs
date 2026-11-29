@@ -3,11 +3,13 @@ use super::bind::{
     WatchToken, bind_check_command, bind_result_command, decode_bind_check, decode_verify_result,
     verify_user_number_command,
 };
+use super::history::{decode_fitness_id_list, fitness_id_list_command};
 use super::link::{COMMANDS, Link, REPLIES, Received, apricot_characteristic};
 use super::sewear::{
     decode_binding_status, decode_packet_size, inquiry_binding_status_command, mtu_request_command,
     set_time_command,
 };
+use super::sync::{Fetched, HistorySync};
 use crate::session::{
     Characteristic, Event, Progress, Request, SavedState, Session, SessionError, Uuid,
 };
@@ -62,7 +64,7 @@ impl Pairing {
     }
 }
 
-/// What the phone knows before it connects.
+/// What the phone knows before it connects; the watch lists every record it keeps, so there is no history depth.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionConfig {
     /// The phone's local wall-clock time.
@@ -72,7 +74,8 @@ pub struct SessionConfig {
     pub pairing: Pairing,
 }
 
-/// One ZH Apricot sync: agree the packet size, verify the token or bind, then set the clock.
+/// One ZH Apricot history sync: agree the packet size, verify the token or bind, set the clock, then fetch and
+/// confirm each sleep and spot heart rate or SpO2 record.
 pub struct ZhApricotSession {
     config: SessionConfig,
     link: Link,
@@ -87,7 +90,9 @@ enum Step {
     VerifyingToken,
     CheckingBind,
     StoringToken,
-    SettingClock,
+    Listing,
+    Fetching(HistorySync),
+    Confirming,
     Finished,
 }
 
@@ -155,9 +160,9 @@ impl ZhApricotSession {
         match step {
             Step::StoringToken => {
                 self.bound_token = Some(self.config.pairing.token().clone());
-                self.set_clock()
+                self.set_clock_then_list()
             }
-            Step::SettingClock => Ok((Step::Finished, finished())),
+            Step::Confirming => Ok((Step::Finished, finished())),
             step => unchanged(step),
         }
     }
@@ -177,6 +182,8 @@ impl ZhApricotSession {
             Step::AskingBindingStatus => self.read_binding_status(sewear),
             Step::VerifyingToken => self.verified(sewear),
             Step::CheckingBind => self.bind_checked(sewear),
+            Step::Listing => self.listed(sewear),
+            Step::Fetching(sync) => self.fetched(sync, sewear),
             step => unchanged(step),
         }
     }
@@ -212,7 +219,7 @@ impl ZhApricotSession {
         };
         if token_held {
             self.bound_token = Some(self.config.pairing.token().clone());
-            self.set_clock()
+            self.set_clock_then_list()
         } else {
             Err(Error::TokenRejected.into())
         }
@@ -231,16 +238,49 @@ impl ZhApricotSession {
         }
     }
 
-    fn set_clock(&mut self) -> Advance {
+    /// The list goes out once the watch is done with the clock.
+    fn set_clock_then_list(&mut self) -> Advance {
         let now = self
             .config
             .now
             .instant(self.config.offset)
             .ok_or(Error::ClockOutOfRange)?;
-        self.send(
-            Step::SettingClock,
-            &set_time_command(now, self.config.offset),
-        )
+        let mut requests = self.link.send(&set_time_command(now, self.config.offset))?;
+        requests.extend(self.link.send(&fitness_id_list_command())?);
+        Ok((Step::Listing, requesting(requests)))
+    }
+
+    fn listed(&mut self, sewear: &[u8]) -> Advance {
+        let Some(ids) = answering(decode_fitness_id_list(sewear))? else {
+            return unchanged(Step::Listing);
+        };
+        match HistorySync::start(ids) {
+            Some(sync) => {
+                let request = sync.request();
+                self.send(Step::Fetching(sync), &request)
+            }
+            None => Ok((Step::Finished, finished())),
+        }
+    }
+
+    /// The vendor confirms each record once parsed, then asks for the next; the last confirm ends the sync.
+    fn fetched(&mut self, sync: HistorySync, sewear: &[u8]) -> Advance {
+        let Some(Fetched { samples, confirm }) = answering(sync.take(sewear))? else {
+            return unchanged(Step::Fetching(sync));
+        };
+        let mut requests = self.link.send(&confirm)?;
+        let step = match sync.next() {
+            Some(next) => {
+                requests.extend(self.link.send(&next.request())?);
+                Step::Fetching(next)
+            }
+            None => Step::Confirming,
+        };
+        let progress = Progress {
+            samples,
+            ..requesting(requests)
+        };
+        Ok((step, progress))
     }
 
     fn send(&mut self, step: Step, sewear: &[u8]) -> Advance {
@@ -305,6 +345,8 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::readings::{Measurement, Sample, SleepStage};
+    use crate::time::UnixSeconds;
 
     const READY: [u8; 6] = [0x00, 0x00, 0x01, 0x01, 0x00, 0x00];
     const DONE: [u8; 6] = [0x00, 0x00, 0x01, 0x03, 0x00, 0x00];
@@ -667,22 +709,407 @@ mod tests {
         );
     }
 
-    #[test]
-    fn finishes_once_the_watch_is_done_with_the_clock() {
-        let events = [
+    fn clock_set() -> Vec<Event> {
+        [
             told_bound(&WATCH_BOUND),
             delivered(),
             reply(&TOKEN_HELD),
             delivered(),
         ]
-        .concat();
+        .concat()
+    }
+
+    #[test]
+    fn lists_the_history_once_the_watch_is_done_with_the_clock() {
+        let events = [clock_set(), vec![notified(COMMANDS, &READY)]].concat();
 
         assert_eq!(
-            last_progress(bound(), events),
-            Some(Progress {
-                finished: true,
-                ..Progress::default()
+            last_progress(bound(), events).map(|progress| progress.requests),
+            Some(vec![command(&[0x01, 0x00, 0x08, 0x70])])
+        );
+    }
+
+    #[test]
+    fn finishes_when_the_watch_lists_no_record_the_sync_takes() {
+        let daily_only = [
+            0x08, 0x70, 0x4A, 0x0D, 0x12, 0x0B, 0x0A, 0x09, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10,
+            0x0B, 0x18, 0x1D,
+        ];
+        let events = [clock_set(), delivered(), reply(&daily_only)].concat();
+
+        assert_eq!(
+            last_progress(bound(), events).map(|progress| progress.finished),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn fails_when_the_watch_answers_a_record_request_with_an_error() {
+        let daily_and_spot_spo2 = [
+            0x08, 0x70, 0x4A, 0x1A, 0x12, 0x18, 0x0A, 0x09, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10,
+            0x0B, 0x18, 0x1D, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D,
+            0x10, 0x05,
+        ];
+        let events = [
+            clock_set(),
+            delivered(),
+            reply(&daily_and_spot_spo2),
+            delivered(),
+            reply(&[0x08, 0x71, 0xA0, 0x06, 0x03]),
+        ]
+        .concat();
+
+        assert_eq!(error(bound(), events), Some(Error::DeviceError { code: 3 }));
+    }
+
+    const BUSY: [u8; 6] = [0x00, 0x00, 0x01, 0x02, 0x00, 0x00];
+    const RECEIVED: [u8; 6] = [0x00, 0x00, 0x01, 0x00, 0x00, 0x00];
+    const TWO_PACKETS: [u8; 6] = [0x00, 0x00, 0x00, 0x00, 0x02, 0x00];
+    const BIND_ACCEPTED_PACKETS: [&[u8]; 2] = [
+        &[
+            0x01, 0x00, 0x08, 0x11, 0x1A, 0x19, 0x12, 0x17, 0x08, 0x01, 0x18, 0x00, 0x2A, 0x11,
+            0x43, 0x30, 0x3A, 0x46, 0x46, 0x3A,
+        ],
+        &[
+            0x02, 0x00, 0x45, 0x45, 0x3A, 0x30, 0x30, 0x3A, 0x30, 0x30, 0x3A, 0x30, 0x31,
+        ],
+    ];
+    const LIST_PACKETS: [&[u8]; 5] = [
+        &[
+            0x01, 0x00, 0x08, 0x70, 0x4A, 0x4B, 0x12, 0x49, 0x0A, 0x09, 0x0A, 0x07, 0x08, 0xEA,
+            0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x0A,
+        ],
+        &[
+            0x02, 0x00, 0x15, 0x0A, 0x0B, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1C, 0x20, 0x17,
+            0x28, 0x1E, 0x10, 0x01, 0x1A, 0x04,
+        ],
+        &[
+            0x03, 0x00, 0x08, 0x01, 0x10, 0x64, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10,
+            0x0B, 0x18, 0x1D, 0x10, 0x02, 0x0A,
+        ],
+        &[
+            0x04, 0x00, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x10, 0x03,
+            0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA,
+        ],
+        &[0x05, 0x00, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x10, 0x05],
+    ];
+    const SLEEP_RECORD_PACKETS: [&[u8]; 4] = [
+        &[
+            0x01, 0x00, 0x08, 0x71, 0x4A, 0x42, 0x2A, 0x40, 0x0A, 0x15, 0x0A, 0x0B, 0x08, 0xEA,
+            0x0F, 0x10, 0x0B, 0x18, 0x1C, 0x20,
+        ],
+        &[
+            0x02, 0x00, 0x17, 0x28, 0x1E, 0x10, 0x01, 0x1A, 0x04, 0x08, 0x01, 0x10, 0x64, 0x10,
+            0xA0, 0xAD, 0xAC, 0xD8, 0x06, 0x18,
+        ],
+        &[
+            0x03, 0x00, 0x90, 0xF2, 0xAD, 0xD8, 0x06, 0x72, 0x19, 0x0A, 0x0A, 0x08, 0xA0, 0xAD,
+            0xAC, 0xD8, 0x06, 0x10, 0x3C, 0x18,
+        ],
+        &[
+            0x04, 0x00, 0x01, 0x0A, 0x0B, 0x08, 0xB0, 0xC9, 0xAC, 0xD8, 0x06, 0x10, 0xE8, 0x02,
+            0x18, 0x02, 0x78, 0x01,
+        ],
+    ];
+    const SPOT_HEART_RATE_RECORD_PACKETS: [&[u8]; 3] = [
+        &[
+            0x01, 0x00, 0x08, 0x71, 0x4A, 0x25, 0x3A, 0x23, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA,
+            0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x10,
+        ],
+        &[
+            0x02, 0x00, 0x03, 0x12, 0x14, 0x0A, 0x08, 0x08, 0xA8, 0x9C, 0xAE, 0xD8, 0x06, 0x10,
+            0x48, 0x0A, 0x08, 0x08, 0xB8, 0xB8,
+        ],
+        &[0x03, 0x00, 0xAE, 0xD8, 0x06, 0x10, 0x4B],
+    ];
+    const SPOT_SPO2_RECORD_PACKETS: [&[u8]; 2] = [
+        &[
+            0x01, 0x00, 0x08, 0x71, 0x4A, 0x1B, 0x4A, 0x19, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA,
+            0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x10,
+        ],
+        &[
+            0x02, 0x00, 0x05, 0x12, 0x0A, 0x0A, 0x08, 0x08, 0xA8, 0x9C, 0xAE, 0xD8, 0x06, 0x10,
+            0x61,
+        ],
+    ];
+    const SLEEP_REQUEST_PACKETS: [&[u8]; 2] = [
+        &[
+            0x01, 0x00, 0x08, 0x71, 0x4A, 0x17, 0x0A, 0x15, 0x0A, 0x0B, 0x08, 0xEA, 0x0F, 0x10,
+            0x0B, 0x18, 0x1C, 0x20, 0x17, 0x28,
+        ],
+        &[
+            0x02, 0x00, 0x1E, 0x10, 0x01, 0x1A, 0x04, 0x08, 0x01, 0x10, 0x64,
+        ],
+    ];
+    const SLEEP_CONFIRM_PACKETS: [&[u8]; 2] = [
+        &[
+            0x01, 0x00, 0x08, 0x73, 0x4A, 0x17, 0x0A, 0x15, 0x0A, 0x0B, 0x08, 0xEA, 0x0F, 0x10,
+            0x0B, 0x18, 0x1C, 0x20, 0x17, 0x28,
+        ],
+        &[
+            0x02, 0x00, 0x1E, 0x10, 0x01, 0x1A, 0x04, 0x08, 0x01, 0x10, 0x64,
+        ],
+    ];
+    const SPOT_HEART_RATE_CONFIRM_PACKET: [u8; 19] = [
+        0x01, 0x00, 0x08, 0x73, 0x4A, 0x0D, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
+        0x18, 0x1D, 0x10, 0x03,
+    ];
+    const SPOT_SPO2_CONFIRM_PACKET: [u8; 19] = [
+        0x01, 0x00, 0x08, 0x73, 0x4A, 0x0D, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
+        0x18, 0x1D, 0x10, 0x05,
+    ];
+    const BASIC_DATA_PUSH_PACKET: [u8; 5] = [0x01, 0x00, 0x08, 0xA5, 0x01];
+    const RECORD_INSTANT: u32 = 1_795_919_400;
+
+    /// The watch sends a reply as a count header then its packets, each labelled for the transcript.
+    fn pushed(label: &str, packets: &[&[u8]]) -> Vec<(String, Event)> {
+        let header = [0x00, 0x00, 0x00, 0x00, packets.len() as u8, 0x00];
+        let last = packets.len() - 1;
+        let packets = packets.iter().enumerate().map(|(index, packet)| {
+            let name = if index == last {
+                label.to_owned()
+            } else {
+                format!("{label} packet")
+            };
+            (name, notified(REPLIES, packet))
+        });
+        std::iter::once((format!("{label} header"), notified(REPLIES, &header)))
+            .chain(packets)
+            .collect()
+    }
+
+    fn conversation_events() -> Vec<(String, Event)> {
+        let event = |label: &str, event| vec![(label.to_owned(), event)];
+        let control = |label: &str, frame: &[u8]| event(label, notified(COMMANDS, frame));
+        [
+            event(
+                "connected",
+                Event::Connected {
+                    characteristics: vec![BASE_NOTIFY, SPORT_RECORDS, COMMANDS, REPLIES],
+                },
+            ),
+            event("subscribed", Event::Subscribed(REPLIES)),
+            event("subscribed", Event::Subscribed(COMMANDS)),
+            event("subscribed", Event::Subscribed(SPORT_RECORDS)),
+            event("subscribed", Event::Subscribed(BASE_NOTIFY)),
+            event("written", Event::Written(COMMANDS)),
+            control("mtu ready", &READY),
+            control("mtu done", &DONE),
+            pushed("mtu reply", &[&[0x01, 0x00, 0x08, 0x00, 0x10, 0x17]]),
+            control("inquiry ready", &READY),
+            control("inquiry done", &DONE),
+            pushed("binding status", &[&[0x01, 0x00, 0x08, 0x10, 0x1A, 0x00]]),
+            control("bind check ready", &READY),
+            pushed("bind accepted", &BIND_ACCEPTED_PACKETS),
+            control("bind result ready", &READY),
+            control("bind result done", &DONE),
+            control("clock ready", &READY),
+            control("clock done", &DONE),
+            control("list ready", &READY),
+            control("list done", &DONE),
+            pushed("list", &LIST_PACKETS),
+            control("watch busy", &BUSY),
+            control("sleep request ready", &READY),
+            pushed("basic data push", &[&BASIC_DATA_PUSH_PACKET]),
+            event("sport packet", notified(SPORT_RECORDS, &ONE_PACKET)),
+            control("sleep request done", &DONE),
+            pushed("sleep record", &SLEEP_RECORD_PACKETS),
+            control("sleep confirm ready", &READY),
+            control("sleep confirm done", &DONE),
+            control("heart rate request ready", &READY),
+            pushed("heart rate record", &SPOT_HEART_RATE_RECORD_PACKETS),
+            control("heart rate request done", &DONE),
+            control("heart rate confirm ready", &READY),
+            control("heart rate confirm done", &DONE),
+            control("spo2 request ready", &READY),
+            control("spo2 request done", &DONE),
+            pushed("spo2 record", &SPOT_SPO2_RECORD_PACKETS),
+            control("spo2 confirm ready", &READY),
+            control("spo2 confirm done", &DONE),
+        ]
+        .concat()
+    }
+
+    /// Plays the whole conversation; an error ends it and names the event that caused it.
+    fn converse(session: &mut ZhApricotSession) -> Result<Vec<(String, Progress)>, String> {
+        conversation_events()
+            .into_iter()
+            .map(|(label, event)| {
+                session
+                    .handle(event)
+                    .map(|progress| (label.clone(), progress))
+                    .map_err(|error| format!("{label}: {error}"))
             })
+            .collect()
+    }
+
+    fn transcript() -> Result<Vec<(String, Progress)>, String> {
+        converse(&mut ZhApricotSession::new(unbound()))
+    }
+
+    fn requests_after(label: &str) -> Option<Vec<Request>> {
+        transcript()
+            .ok()?
+            .into_iter()
+            .find(|(event, _)| event == label)
+            .map(|(_, progress)| progress.requests)
+    }
+
+    fn commands(packets: &[&[u8]]) -> Vec<Request> {
+        packets.iter().map(|packet| command(packet)).collect()
+    }
+
+    fn sample(start: u32, end: u32, measurement: Measurement) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement,
+        }
+    }
+
+    #[test]
+    fn conversation_subscribes_to_what_the_watch_has_then_announces_the_mtu_request() {
+        assert_eq!(
+            requests_after("connected"),
+            Some(vec![
+                Request::Subscribe(REPLIES),
+                Request::Subscribe(COMMANDS),
+                Request::Subscribe(SPORT_RECORDS),
+                Request::Subscribe(BASE_NOTIFY),
+                command(&ONE_PACKET),
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_acknowledges_a_reply_before_announcing_the_next_command() {
+        assert_eq!(
+            requests_after("bind accepted"),
+            Some(vec![reply_ack(&RECEIVED), command(&TWO_PACKETS)])
+        );
+    }
+
+    #[test]
+    fn conversation_requests_the_first_synced_record_by_echoing_its_id() {
+        assert_eq!(
+            requests_after("sleep request ready"),
+            Some(commands(&SLEEP_REQUEST_PACKETS))
+        );
+    }
+
+    #[test]
+    fn conversation_retries_the_request_3_s_after_the_watch_is_busy() {
+        assert_eq!(
+            requests_after("watch busy"),
+            Some(vec![
+                Request::Pause {
+                    milliseconds: 3_000
+                },
+                command(&TWO_PACKETS)
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_confirms_each_record_by_echoing_its_id() {
+        assert_eq!(
+            requests_after("sleep confirm ready"),
+            Some(commands(&SLEEP_CONFIRM_PACKETS))
+        );
+    }
+
+    #[test]
+    fn conversation_holds_a_confirm_until_the_watch_is_done_with_the_request() {
+        let held = ["heart rate record", "heart rate confirm ready"].map(requests_after);
+
+        assert_eq!(
+            held,
+            [
+                Some(vec![reply_ack(&RECEIVED)]),
+                Some(vec![command(&SPOT_HEART_RATE_CONFIRM_PACKET)])
+            ]
+        );
+    }
+
+    #[test]
+    fn conversation_only_acknowledges_what_the_sync_does_not_use() {
+        let ignored = ["basic data push header", "basic data push", "sport packet"];
+
+        assert_eq!(
+            ignored.map(requests_after),
+            [
+                Some(vec![reply_ack(&READY)]),
+                Some(vec![reply_ack(&RECEIVED)]),
+                Some(Vec::new())
+            ]
+        );
+    }
+
+    #[test]
+    fn conversation_writes_the_last_confirm_before_finishing() {
+        assert_eq!(
+            requests_after("spo2 confirm ready"),
+            Some(vec![command(&SPOT_SPO2_CONFIRM_PACKET)])
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_once_the_watch_is_done_with_the_last_confirm() {
+        let last = transcript()
+            .ok()
+            .and_then(|transcript| transcript.last().cloned());
+
+        assert_eq!(
+            last,
+            Some((
+                "spo2 confirm done".to_owned(),
+                Progress {
+                    finished: true,
+                    ..Progress::default()
+                }
+            ))
+        );
+    }
+
+    #[test]
+    fn conversation_keeps_the_token_of_the_new_bind() {
+        let mut session = ZhApricotSession::new(unbound());
+        let _ = converse(&mut session);
+
+        assert_eq!(session.saved_state(), Some(token().to_saved_state()));
+    }
+
+    #[test]
+    fn conversation_turns_sleep_and_spot_records_into_samples() {
+        let samples = transcript().map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.samples)
+                .collect::<Vec<_>>()
+        });
+        let heart_rate = |bpm| Measurement::HeartRate { bpm };
+
+        assert_eq!(
+            samples,
+            Ok(vec![
+                sample(
+                    1_795_888_800,
+                    1_795_892_400,
+                    Measurement::Sleep(SleepStage::Light)
+                ),
+                sample(
+                    1_795_892_400,
+                    1_795_914_000,
+                    Measurement::Sleep(SleepStage::Deep)
+                ),
+                sample(RECORD_INSTANT, RECORD_INSTANT, heart_rate(72)),
+                sample(1_795_923_000, 1_795_923_000, heart_rate(75)),
+                sample(
+                    RECORD_INSTANT,
+                    RECORD_INSTANT,
+                    Measurement::OxygenSaturation { percent: 97 }
+                ),
+            ])
         );
     }
 }

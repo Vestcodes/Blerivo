@@ -19,6 +19,8 @@ pub enum FitnessKind {
     Daily,
     Sleep,
     ContinuousHeartRate,
+    OfflineHeartRate,
+    OfflineSpo2,
     Other(u64),
 }
 
@@ -28,6 +30,8 @@ impl From<u64> for FitnessKind {
             0 => FitnessKind::Daily,
             1 => FitnessKind::Sleep,
             2 => FitnessKind::ContinuousHeartRate,
+            3 => FitnessKind::OfflineHeartRate,
+            5 => FitnessKind::OfflineSpo2,
             other => FitnessKind::Other(other),
         }
     }
@@ -174,6 +178,14 @@ mod tests {
                 field: "month",
                 value: 300
             })
+        );
+    }
+
+    #[test]
+    fn names_the_spot_heart_rate_and_spo2_kinds() {
+        assert_eq!(
+            [3, 5].map(FitnessKind::from),
+            [FitnessKind::OfflineHeartRate, FitnessKind::OfflineSpo2]
         );
     }
 
