@@ -1,0 +1,16 @@
+[package]
+name = "blerivo-ffi"
+version = "0.0.0"
+description = "Kotlin, Swift and React Native bindings for blerivo-core"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "blerivo"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[dependencies]
+blerivo-core = { path = "../core" }
+uniffi = { version = "0.31.2", features = ["cli"] }
