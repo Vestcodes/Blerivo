@@ -13,6 +13,9 @@ pub enum Error {
     Protobuf(protobuf::Error),
     MissingField { number: u32 },
     FieldOutOfRange { number: u32, value: u64 },
+    UnknownSyncType { code: u64 },
+    ChunkTooShort { length: usize },
+    RecordTooShort { length: usize, minimum: usize },
 }
 
 impl fmt::Display for Error {
@@ -53,6 +56,19 @@ impl fmt::Display for Error {
             Error::MissingField { number } => write!(formatter, "field {number} is missing"),
             Error::FieldOutOfRange { number, value } => {
                 write!(formatter, "field {number} value {value} is out of range")
+            }
+            Error::UnknownSyncType { code } => write!(formatter, "sync type {code} is unknown"),
+            Error::ChunkTooShort { length } => {
+                write!(
+                    formatter,
+                    "sync chunk of {length} bytes is shorter than its head"
+                )
+            }
+            Error::RecordTooShort { length, minimum } => {
+                write!(
+                    formatter,
+                    "record of {length} bytes is shorter than {minimum}"
+                )
             }
         }
     }
