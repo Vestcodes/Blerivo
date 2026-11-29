@@ -5,6 +5,7 @@ use std::fmt;
 use crate::time::{LocalDateTime, LocalDay, MinuteOfDay, UnixSeconds, UtcOffset};
 
 const SECONDS_PER_MINUTE: u32 = 60;
+const CALORIES_PER_KILOCALORIE: u32 = 1_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SleepStage {
@@ -166,6 +167,12 @@ impl SlotReading for SkinTemperatureSample {
     }
 }
 
+/// Whole kilocalories in a count of calories (thousandths of a kilocalorie), halves rounded up.
+pub fn kilocalories_from_calories(calories: u32) -> u32 {
+    let round_up = calories % CALORIES_PER_KILOCALORIE >= CALORIES_PER_KILOCALORIE / 2;
+    calories / CALORIES_PER_KILOCALORIE + u32::from(round_up)
+}
+
 /// A reading taken at one wall-clock moment, as a zero-length sample.
 pub fn instant_sample(
     at: LocalDateTime,
@@ -296,6 +303,13 @@ mod tests {
                 Ok(Measurement::SkinTemperature { deci_celsius: 342 })
             )
         );
+    }
+
+    #[test]
+    fn rounds_calories_to_the_nearest_kilocalorie_with_halves_up() {
+        let kilocalories = [0, 499, 500, 1_499, 1_500, u32::MAX].map(kilocalories_from_calories);
+
+        assert_eq!(kilocalories, [0, 0, 1, 1, 2, 4_294_967]);
     }
 
     #[test]
