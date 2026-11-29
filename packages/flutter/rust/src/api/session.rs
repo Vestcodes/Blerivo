@@ -340,6 +340,14 @@ impl WatchSession {
     ) -> Result<WatchSession, SessionError> {
     }
 
+    /// Berry-Ring: the ZH Berry frames over GATT service 6666, with the token alone in place of the phone's name.
+    #[frb(sync)]
+    pub fn zh_berry_ring(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+    ) -> Result<WatchSession, SessionError> {
+    }
+
     #[frb(sync)]
     pub fn zh_apricot(
         settings: SyncSettings,

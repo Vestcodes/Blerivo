@@ -227,6 +227,16 @@ abstract class WatchSession implements RustOpaqueInterface {
     systemVersion: systemVersion,
   );
 
+  /// Berry-Ring: the ZH Berry frames over GATT service 6666, with the token alone in place of the phone's name.
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  static WatchSession zhBerryRing({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  }) => RustLib.instance.api.crateApiSessionWatchSessionZhBerryRing(
+    settings: settings,
+    savedState: savedState,
+  );
+
   /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
   static WatchSession zhNavplus({
     required SyncSettings settings,

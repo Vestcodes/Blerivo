@@ -500,18 +500,29 @@ impl WatchSession {
         phone_name: String,
         system_version: String,
     ) -> Result<Self, SessionError> {
-        let token = match read_saved_state(saved_state, zh_berry::WatchToken::from_saved_state)? {
-            Some(token) => token,
-            None => zh_berry::WatchToken::new(randomness::token_text()?),
-        };
         let config = zh_berry::SessionConfig {
             now: settings.local_now(),
             offset: settings.offset(),
-            token,
+            token: zh_berry_token(saved_state)?,
             transport: zh_berry::Transport::SerialPort {
                 phone_name,
                 system_version,
             },
+        };
+        Ok(Self::driving(zh_berry::ZhBerrySession::new(config)))
+    }
+
+    /// Berry-Ring: the ZH Berry frames over GATT service 6666, with the token alone in place of the phone's name.
+    #[uniffi::constructor]
+    pub fn zh_berry_ring(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+    ) -> Result<Self, SessionError> {
+        let config = zh_berry::SessionConfig {
+            now: settings.local_now(),
+            offset: settings.offset(),
+            token: zh_berry_token(saved_state)?,
+            transport: zh_berry::Transport::Ring,
         };
         Ok(Self::driving(zh_berry::ZhBerrySession::new(config)))
     }
@@ -534,6 +545,14 @@ impl WatchSession {
             pairing,
         };
         Ok(Self::driving(zh_apricot::ZhApricotSession::new(config)))
+    }
+}
+
+/// The token of the last bind, or a new one for a first bind.
+fn zh_berry_token(saved_state: Option<Vec<u8>>) -> Result<zh_berry::WatchToken, SessionError> {
+    match read_saved_state(saved_state, zh_berry::WatchToken::from_saved_state)? {
+        Some(token) => Ok(token),
+        None => Ok(zh_berry::WatchToken::new(randomness::token_text()?)),
     }
 }
 
@@ -919,6 +938,28 @@ mod tests {
                 ),
                 value: get_protocol,
                 with_response: false,
+            }))
+        );
+    }
+
+    #[test]
+    fn starts_a_zh_berry_ring_sync_by_reading_its_protocol_version() {
+        let characteristics = on(
+            "00006666-0000-1000-8000-00805f9b34fb",
+            &[
+                "00000050-0000-1000-8000-00805f9b34fb",
+                "0000005e-0000-1000-8000-00805f9b34fb",
+                "0000005f-0000-1000-8000-00805f9b34fb",
+            ],
+        );
+
+        assert_eq!(
+            first_request(WatchSession::zh_berry_ring(SETTINGS, None), characteristics),
+            Ok(Some(Request::Read {
+                characteristic: characteristic(
+                    "00006666-0000-1000-8000-00805f9b34fb",
+                    "00000050-0000-1000-8000-00805f9b34fb"
+                )
             }))
         );
     }
