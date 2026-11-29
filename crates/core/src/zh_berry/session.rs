@@ -873,6 +873,7 @@ mod tests {
                     (36, &[0xA0, 0x16, 0x0B, 0x6B, 0x5A, 0x00, 0x01]),
                     (43, &[0xB8, 0x2B, 0x0B, 0x6B, 0x78, 0x00, 0x02]),
                     (50, &[0xD8, 0x47, 0x0B, 0x6B, 0xD2, 0x00, 0x03]),
+                    (881, &[0x00, 0x00, 0x68, 0x41]),
                 ],
             ),
             record(
@@ -1067,6 +1068,13 @@ mod tests {
                     1_795_901_400,
                     1_795_914_000,
                     Measurement::Sleep(SleepStage::Rem)
+                ),
+                sample(
+                    1_795_888_800,
+                    1_795_914_000,
+                    Measurement::RespiratoryRate {
+                        breaths_per_minute: 15
+                    }
                 ),
                 sample(
                     1_795_919_400,
