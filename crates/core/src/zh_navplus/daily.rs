@@ -1,8 +1,11 @@
 use super::Error;
 use super::clock::unpack_date;
 use super::report::{value_head, value_range};
-use crate::readings::{HeartRateSample, SleepStage, StepSample};
-use crate::time::{LocalDate, MinuteOfDay};
+use crate::readings::{
+    HeartRateSample, InstantOutOfRange, Measurement, Sample, SleepStage, StepSample,
+    heart_rate_samples, step_samples,
+};
+use crate::time::{LocalDate, LocalDay, MinuteOfDay, UnixSeconds, UtcOffset};
 
 const SLOTS_OFFSET: usize = 4;
 const STEPS_SLOT_COUNT_MASK: u8 = 0x1F;
@@ -17,6 +20,8 @@ const SEGMENT_STAGE_MASK: u16 = 0x0F;
 const HEART_RATE_SLOT_COUNT: usize = 288;
 const MINUTES_PER_HEART_RATE_SLOT: u16 = 5;
 const NO_HEART_RATE: u8 = 0;
+const EVENING_START: MinuteOfDay = MinuteOfDay(15 * 60);
+const MINUTES_PER_DAY: u32 = 24 * 60;
 
 /// One day's steps per slot from midnight; the vendor app reads each slot as an hour.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,7 +30,17 @@ pub struct DailySteps {
     pub slots: Vec<StepSample>,
 }
 
-/// One night; a start from 15:00 falls on `date` and an earlier one on the next day, as the vendor app places them.
+impl DailySteps {
+    pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let day = LocalDay {
+            date: self.date,
+            offset,
+        };
+        step_samples(day, &self.slots, MINUTES_PER_STEPS_SLOT)
+    }
+}
+
+/// Starts from 15:00 are on `date` and earlier ones on the next day, as the vendor app places them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SleepNight {
     pub date: LocalDate,
@@ -39,12 +54,61 @@ pub struct SleepSegment {
     pub stage: SleepStage,
 }
 
-/// Five-minute slots from midnight without the empty ones; the vendor discards a day with any 1 to 44 bpm slot,
-/// which this keeps.
+impl SleepNight {
+    /// Each stage runs until the next start; a span that runs backwards is dropped.
+    pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let evening = LocalDay {
+            date: self.date,
+            offset,
+        };
+        let starts = self
+            .segments
+            .iter()
+            .map(|segment| segment_instant(evening, segment.starts_at))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self
+            .segments
+            .iter()
+            .zip(&starts)
+            .zip(starts.iter().skip(1))
+            .filter(|((_, start), end)| end > start)
+            .map(|((segment, &start), &end)| Sample {
+                start,
+                end,
+                measurement: Measurement::Sleep(segment.stage),
+            })
+            .collect())
+    }
+}
+
+fn segment_instant(
+    evening: LocalDay,
+    starts_at: MinuteOfDay,
+) -> Result<UnixSeconds, InstantOutOfRange> {
+    let minutes = u32::from(starts_at.0);
+    let minutes = if starts_at >= EVENING_START {
+        minutes
+    } else {
+        minutes + MINUTES_PER_DAY
+    };
+    evening.instant(minutes).ok_or(InstantOutOfRange)
+}
+
+/// Non-empty 5-minute slots from midnight, keeping the 1 to 44 bpm the vendor rejects a day for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeartRateDay {
     pub date: LocalDate,
     pub readings: Vec<HeartRateSample>,
+}
+
+impl HeartRateDay {
+    pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let day = LocalDay {
+            date: self.date,
+            offset,
+        };
+        heart_rate_samples(day, &self.readings, MINUTES_PER_HEART_RATE_SLOT)
+    }
 }
 
 /// Byte 2 is not documented; byte 3 holds the slot count in its low five bits.
@@ -132,6 +196,29 @@ mod tests {
         month: 11,
         day: 28,
     };
+    const INDIA: UtcOffset = UtcOffset { minutes: 330 };
+
+    fn segment(hour: u16, minute: u16, stage: SleepStage) -> SleepSegment {
+        SleepSegment {
+            starts_at: MinuteOfDay::at(hour, minute),
+            stage,
+        }
+    }
+
+    fn night(segments: Vec<SleepSegment>) -> SleepNight {
+        SleepNight {
+            date: NOVEMBER_28_2026,
+            segments,
+        }
+    }
+
+    fn sleep(start: u32, end: u32, stage: SleepStage) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement: Measurement::Sleep(stage),
+        }
+    }
 
     fn steps(minute: u16, steps: u16) -> StepSample {
         StepSample {
@@ -265,6 +352,104 @@ mod tests {
                 length: 5,
                 minimum: 292
             })
+        );
+    }
+
+    #[test]
+    fn anchors_each_step_slot_as_an_hour_of_the_local_day() {
+        let day = DailySteps {
+            date: NOVEMBER_28_2026,
+            slots: vec![steps(60, 250)],
+        };
+
+        assert_eq!(
+            day.samples(INDIA),
+            Ok(vec![Sample {
+                start: UnixSeconds(1_795_807_800),
+                end: UnixSeconds(1_795_811_400),
+                measurement: Measurement::StepCount(250),
+            }])
+        );
+    }
+
+    #[test]
+    fn anchors_each_heart_rate_slot_as_five_minutes_of_the_local_day() {
+        let day = HeartRateDay {
+            date: NOVEMBER_28_2026,
+            readings: vec![HeartRateSample {
+                starts_at: MinuteOfDay(1_435),
+                bpm: 80,
+            }],
+        };
+
+        assert_eq!(
+            day.samples(INDIA),
+            Ok(vec![Sample {
+                start: UnixSeconds(1_795_890_300),
+                end: UnixSeconds(1_795_890_600),
+                measurement: Measurement::HeartRate { bpm: 80 },
+            }])
+        );
+    }
+
+    #[test]
+    fn places_evening_starts_on_the_date_and_ends_at_the_wake_time_next_morning() {
+        let night = night(vec![
+            segment(23, 30, SleepStage::Light),
+            segment(2, 15, SleepStage::Deep),
+            segment(6, 45, SleepStage::Awake),
+        ]);
+
+        assert_eq!(
+            night.samples(INDIA),
+            Ok(vec![
+                sleep(1_795_888_800, 1_795_898_700, SleepStage::Light),
+                sleep(1_795_898_700, 1_795_914_900, SleepStage::Deep),
+            ])
+        );
+    }
+
+    #[test]
+    fn keeps_a_start_at_15_00_on_the_date() {
+        let night = night(vec![
+            segment(15, 0, SleepStage::Light),
+            segment(16, 0, SleepStage::Awake),
+        ]);
+
+        assert_eq!(
+            night.samples(INDIA),
+            Ok(vec![sleep(1_795_858_200, 1_795_861_800, SleepStage::Light)])
+        );
+    }
+
+    #[test]
+    fn drops_a_span_that_runs_backwards() {
+        let night = night(vec![
+            segment(23, 0, SleepStage::Light),
+            segment(22, 0, SleepStage::Deep),
+            segment(23, 30, SleepStage::Awake),
+        ]);
+
+        assert_eq!(
+            night.samples(INDIA),
+            Ok(vec![sleep(1_795_883_400, 1_795_888_800, SleepStage::Deep)])
+        );
+    }
+
+    #[test]
+    fn rejects_a_night_before_1970() {
+        let night = SleepNight {
+            date: LocalDate {
+                year: 1969,
+                month: 12,
+                day: 31,
+            },
+            segments: vec![segment(15, 0, SleepStage::Light)],
+        };
+
+        assert_eq!(
+            night.samples(UtcOffset { minutes: 0 }),
+            Err(InstantOutOfRange)
         );
     }
 }
