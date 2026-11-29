@@ -3049,6 +3049,22 @@ private constructor(pointer: UniffiHandle) {
     ));
     }
     
+/**
+ * Berry-Ring: the ZH Berry frames over GATT service 6666, with the token alone in place of the phone's name.
+ */
+    static zhBerryRing(settings: SyncSettings, savedState: ArrayBuffer | undefined): WatchSessionLike /*throws*/ {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_zh_berry_ring(
+        FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
     static zhNavplus(settings: SyncSettings, savedState: ArrayBuffer | undefined): WatchSessionLike /*throws*/ {
     return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
             /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
@@ -3279,6 +3295,9 @@ function uniffiEnsureInitialized() {
     }
     if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_zh_berry() !== 52562) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_zh_berry");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_zh_berry_ring() !== 8669) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_zh_berry_ring");
     }
     if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_zh_navplus() !== 64094) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_zh_navplus");

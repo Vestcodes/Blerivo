@@ -89,6 +89,7 @@ interface NativeModuleInterface {
     ubrn_uniffi_blerivo_fn_constructor_watchsession_yc_ute(settings: Uint8Array, savedState: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
     ubrn_uniffi_blerivo_fn_constructor_watchsession_zh_apricot(settings: Uint8Array, savedState: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
     ubrn_uniffi_blerivo_fn_constructor_watchsession_zh_berry(settings: Uint8Array, savedState: Uint8Array, phoneName: Uint8Array, systemVersion: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
+    ubrn_uniffi_blerivo_fn_constructor_watchsession_zh_berry_ring(settings: Uint8Array, savedState: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
     ubrn_uniffi_blerivo_fn_constructor_watchsession_zh_navplus(settings: Uint8Array, savedState: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
     ubrn_uniffi_blerivo_fn_method_watchsession_handle(uniffiSelf: bigint, event: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     ubrn_uniffi_blerivo_fn_method_watchsession_saved_state(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
@@ -113,6 +114,7 @@ interface NativeModuleInterface {
     ubrn_uniffi_blerivo_checksum_constructor_watchsession_yc_ute(): number;
     ubrn_uniffi_blerivo_checksum_constructor_watchsession_zh_apricot(): number;
     ubrn_uniffi_blerivo_checksum_constructor_watchsession_zh_berry(): number;
+    ubrn_uniffi_blerivo_checksum_constructor_watchsession_zh_berry_ring(): number;
     ubrn_uniffi_blerivo_checksum_constructor_watchsession_zh_navplus(): number;
     ubrn_uniffi_blerivo_checksum_method_watchsession_handle(): number;
     ubrn_uniffi_blerivo_checksum_method_watchsession_saved_state(): number;

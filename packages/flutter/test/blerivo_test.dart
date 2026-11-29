@@ -79,6 +79,39 @@ void main() {
     );
   });
 
+  test('starts a zh berry-ring sync by reading its protocol version', () {
+    final session = WatchSession.zhBerryRing(
+      settings: SyncSettings(
+        now: LocalDateTime(
+          year: 2026,
+          month: 11,
+          day: 29,
+          hour: 8,
+          minute: 0,
+          second: 0,
+        ),
+        utcOffsetMinutes: 330,
+        historyDays: 1,
+      ),
+    );
+    final connected = Event.connected(
+      characteristics: [
+        for (final uuid in ['0050', '005E', '005F'])
+          Characteristic(service: '6666', uuid: uuid),
+      ],
+    );
+
+    expect(
+      session.handle(event: connected).requests.first,
+      Request.read(
+        characteristic: Characteristic(
+          service: '00006666-0000-1000-8000-00805f9b34fb',
+          uuid: '00000050-0000-1000-8000-00805f9b34fb',
+        ),
+      ),
+    );
+  });
+
   test('identifies a moyoung watch from its FEEA service data', () {
     final moyoung = ServiceData(
       uuid: 0xFEEA,

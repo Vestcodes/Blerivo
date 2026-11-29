@@ -42,6 +42,7 @@ class NativeBlerivo : public jsi::HostObject {
     jsi::Value cpp_uniffi_blerivo_fn_constructor_watchsession_yc_ute(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_blerivo_fn_constructor_watchsession_zh_apricot(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_blerivo_fn_constructor_watchsession_zh_berry(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
+    jsi::Value cpp_uniffi_blerivo_fn_constructor_watchsession_zh_berry_ring(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_blerivo_fn_constructor_watchsession_zh_navplus(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_blerivo_fn_method_watchsession_handle(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_blerivo_fn_method_watchsession_saved_state(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
@@ -69,6 +70,7 @@ class NativeBlerivo : public jsi::HostObject {
     jsi::Value cpp_uniffi_blerivo_checksum_constructor_watchsession_yc_ute(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_blerivo_checksum_constructor_watchsession_zh_apricot(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_blerivo_checksum_constructor_watchsession_zh_berry(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
+    jsi::Value cpp_uniffi_blerivo_checksum_constructor_watchsession_zh_berry_ring(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_blerivo_checksum_constructor_watchsession_zh_navplus(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_ffi_blerivo_uniffi_contract_version(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_internal_fn_method_watchsession_ffi__bless_pointer(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);

@@ -246,6 +246,11 @@ extern "C" {
         RustBuffer system_version, 
         RustCallStatus *uniffi_out_err
     );
+    /*handle*/ uint64_t uniffi_blerivo_fn_constructor_watchsession_zh_berry_ring(
+        RustBuffer settings, 
+        RustBuffer saved_state, 
+        RustCallStatus *uniffi_out_err
+    );
     /*handle*/ uint64_t uniffi_blerivo_fn_constructor_watchsession_zh_navplus(
         RustBuffer settings, 
         RustBuffer saved_state, 
@@ -508,6 +513,8 @@ extern "C" {
     uint16_t uniffi_blerivo_checksum_constructor_watchsession_zh_apricot(
     );
     uint16_t uniffi_blerivo_checksum_constructor_watchsession_zh_berry(
+    );
+    uint16_t uniffi_blerivo_checksum_constructor_watchsession_zh_berry_ring(
     );
     uint16_t uniffi_blerivo_checksum_constructor_watchsession_zh_navplus(
     );
@@ -2171,6 +2178,14 @@ NativeBlerivo::NativeBlerivo(
             return this->cpp_uniffi_blerivo_fn_constructor_watchsession_zh_berry(rt, thisVal, args, count);
         }
     );
+    props["ubrn_uniffi_blerivo_fn_constructor_watchsession_zh_berry_ring"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_blerivo_fn_constructor_watchsession_zh_berry_ring"),
+        2,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_blerivo_fn_constructor_watchsession_zh_berry_ring(rt, thisVal, args, count);
+        }
+    );
     props["ubrn_uniffi_blerivo_fn_constructor_watchsession_zh_navplus"] = jsi::Function::createFromHostFunction(
         rt,
         jsi::PropNameID::forAscii(rt, "ubrn_uniffi_blerivo_fn_constructor_watchsession_zh_navplus"),
@@ -2385,6 +2400,14 @@ NativeBlerivo::NativeBlerivo(
         0,
         [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
             return this->cpp_uniffi_blerivo_checksum_constructor_watchsession_zh_berry(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_blerivo_checksum_constructor_watchsession_zh_berry_ring"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_blerivo_checksum_constructor_watchsession_zh_berry_ring"),
+        0,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_blerivo_checksum_constructor_watchsession_zh_berry_ring(rt, thisVal, args, count);
         }
     );
     props["ubrn_uniffi_blerivo_checksum_constructor_watchsession_zh_navplus"] = jsi::Function::createFromHostFunction(
@@ -2776,6 +2799,16 @@ jsi::Value NativeBlerivo::cpp_uniffi_blerivo_fn_constructor_watchsession_zh_berr
         
         return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
 }
+jsi::Value NativeBlerivo::cpp_uniffi_blerivo_fn_constructor_watchsession_zh_berry_ring(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        RustCallStatus status = uniffi::blerivo::Bridging<RustCallStatus>::rustSuccess(rt);
+        auto value = uniffi_blerivo_fn_constructor_watchsession_zh_berry_ring(uniffi::blerivo::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[0]), uniffi::blerivo::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]), 
+            &status
+        );
+        uniffi::blerivo::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status, args[count - 1]);
+
+        
+        return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
+}
 jsi::Value NativeBlerivo::cpp_uniffi_blerivo_fn_constructor_watchsession_zh_navplus(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         RustCallStatus status = uniffi::blerivo::Bridging<RustCallStatus>::rustSuccess(rt);
         auto value = uniffi_blerivo_fn_constructor_watchsession_zh_navplus(uniffi::blerivo::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[0]), uniffi::blerivo::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]), 
@@ -2975,6 +3008,13 @@ jsi::Value NativeBlerivo::cpp_uniffi_blerivo_checksum_constructor_watchsession_z
 }
 jsi::Value NativeBlerivo::cpp_uniffi_blerivo_checksum_constructor_watchsession_zh_berry(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         auto value = uniffi_blerivo_checksum_constructor_watchsession_zh_berry(
+        );
+
+        
+        return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeBlerivo::cpp_uniffi_blerivo_checksum_constructor_watchsession_zh_berry_ring(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_blerivo_checksum_constructor_watchsession_zh_berry_ring(
         );
 
         
