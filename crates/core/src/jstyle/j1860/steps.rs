@@ -1,10 +1,15 @@
 use super::history::History;
 use super::samples::{minute_samples, minutes_from};
 use crate::jstyle::{Error, HistoryBatch, decode_history};
-use crate::readings::{InstantOutOfRange, Sample, StepSample};
-use crate::time::{LocalDateTime, UtcOffset};
+use crate::readings::{
+    InstantOutOfRange, Measurement, Sample, SlotReading, StepSample, divide_rounding_half_up,
+    slot_samples,
+};
+use crate::time::{LocalDateTime, LocalDay, MinuteOfDay, UtcOffset};
 
 const MINUTES_PER_RECORD: usize = 10;
+const RECORD_SLOT_MINUTES: u16 = 10;
+const CAL_PER_KILOCALORIE: u32 = 1_000;
 const STEPS_VALUES_LENGTH: usize = 16;
 const CAL_PER_HUNDREDTH_KCAL: u32 = 10;
 const METRES_PER_HUNDREDTH_KM: u32 = 10;
@@ -19,9 +24,31 @@ pub struct StepsRecord {
     pub minute_steps: [u8; MINUTES_PER_RECORD],
 }
 
+/// A total the watch gives for the whole ten minutes of its record.
+struct RecordTotal {
+    starts_at: MinuteOfDay,
+    measurement: Measurement,
+}
+
+impl SlotReading for RecordTotal {
+    fn starts_at(&self) -> MinuteOfDay {
+        self.starts_at
+    }
+
+    fn measurement(&self) -> Measurement {
+        self.measurement
+    }
+}
+
 impl StepsRecord {
-    /// One step count per minute, anchored on the record's minute.
+    /// One step count per minute, anchored on the record's minute, then the ten-minute distance and energy.
     pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let mut samples = self.minute_step_samples(offset)?;
+        samples.extend(self.total_samples(offset)?);
+        Ok(samples)
+    }
+
+    fn minute_step_samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
         let readings: Vec<StepSample> = minutes_from(self.starts_at)
             .zip(self.minute_steps)
             .map(|(starts_at, steps)| StepSample {
@@ -30,6 +57,27 @@ impl StepsRecord {
             })
             .collect();
         minute_samples(self.starts_at, offset, &readings)
+    }
+
+    fn total_samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let starts_at = self.starts_at.minute_of_day();
+        let totals = [
+            Measurement::Distance {
+                meters: self.distance_metres,
+            },
+            Measurement::ActiveEnergy {
+                kilocalories: divide_rounding_half_up(self.calories_cal, CAL_PER_KILOCALORIE),
+            },
+        ]
+        .map(|measurement| RecordTotal {
+            starts_at,
+            measurement,
+        });
+        let day = LocalDay {
+            date: self.starts_at.date(),
+            offset,
+        };
+        slot_samples(day, &totals, RECORD_SLOT_MINUTES)
     }
 }
 
@@ -65,7 +113,6 @@ fn steps_record(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::readings::Measurement;
     use crate::time::UnixSeconds;
 
     const STEPS_RECORD: [u8; 25] = [
@@ -104,13 +151,48 @@ mod tests {
                 .samples(india)
                 .map(|samples| (samples.len(), samples[7])),
             Ok((
-                10,
+                12,
                 Sample {
                     start: UnixSeconds(1_795_919_820),
                     end: UnixSeconds(1_795_919_880),
                     measurement: Measurement::StepCount(46),
                 }
             ))
+        );
+    }
+
+    fn total_samples_of(record: StepsRecord) -> Result<Vec<Sample>, InstantOutOfRange> {
+        record
+            .samples(UtcOffset { minutes: 330 })
+            .map(|samples| samples[MINUTES_PER_RECORD..].to_vec())
+    }
+
+    #[test]
+    fn spans_the_ten_minutes_with_the_distance_and_energy() {
+        let record = decode_steps(&STEPS_RECORD).unwrap().records[0];
+        let ten_minutes = |measurement| Sample {
+            start: UnixSeconds(1_795_919_400),
+            end: UnixSeconds(1_795_920_000),
+            measurement,
+        };
+
+        assert_eq!(
+            total_samples_of(record),
+            Ok(vec![
+                ten_minutes(Measurement::Distance { meters: 2_000 }),
+                ten_minutes(Measurement::ActiveEnergy { kilocalories: 12 }),
+            ])
+        );
+    }
+
+    #[test]
+    fn rounds_half_a_kilocalorie_up() {
+        let mut record = decode_steps(&STEPS_RECORD).unwrap().records[0];
+        record.calories_cal = 12_500;
+
+        assert_eq!(
+            total_samples_of(record).map(|samples| samples[1].measurement),
+            Ok(Measurement::ActiveEnergy { kilocalories: 13 })
         );
     }
 }

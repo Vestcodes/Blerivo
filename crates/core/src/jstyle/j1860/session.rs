@@ -350,6 +350,7 @@ mod tests {
     ];
     const STEPS_STARTED_AT: u32 = 1_795_919_400;
     const SECONDS_PER_MINUTE: u32 = 60;
+    const TEN_MINUTES: u32 = 10 * SECONDS_PER_MINUTE;
 
     fn conversation_events() -> Vec<(&'static str, Event)> {
         vec![
@@ -507,6 +508,16 @@ mod tests {
                 minute_steps(7, 46),
                 minute_steps(8, 0),
                 minute_steps(9, 0),
+                sample(
+                    STEPS_STARTED_AT,
+                    STEPS_STARTED_AT + TEN_MINUTES,
+                    Measurement::Distance { meters: 2_000 }
+                ),
+                sample(
+                    STEPS_STARTED_AT,
+                    STEPS_STARTED_AT + TEN_MINUTES,
+                    Measurement::ActiveEnergy { kilocalories: 12 }
+                ),
                 sample(1_795_887_000, 1_795_887_300, sleep(SleepStage::Deep)),
                 sample(1_795_887_300, 1_795_887_600, sleep(SleepStage::Rem)),
                 sample(1_795_887_600, 1_795_887_900, sleep(SleepStage::Awake)),
