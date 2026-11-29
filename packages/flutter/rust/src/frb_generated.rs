@@ -27,6 +27,7 @@
 
 // Section: imports
 
+use crate::api::session::*;
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, ReadBytesExt, WriteBytesExt};
 use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
 use flutter_rust_bridge::{Handler, IntoIntoDart};
@@ -39,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1442302623;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -942505692;
 
 // Section: executor
 
@@ -47,6 +48,85 @@ flutter_rust_bridge::frb_generated_default_handler!();
 
 // Section: wire_funcs
 
+fn wire__crate__api__session__WatchSession_handle_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "WatchSession_handle",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<WatchSession>,
+            >>::sse_decode(&mut deserializer);
+            let api_event = <crate::api::session::Event>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, crate::api::session::SessionError>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok =
+                    crate::api::session::WatchSession::handle(&*api_that_guard, api_event)?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__session__WatchSession_moyoung_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "WatchSession_moyoung",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_config = <crate::api::session::MoyoungConfig>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::session::WatchSession::moyoung(api_config))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__identify__identify_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -151,6 +231,48 @@ fn wire__crate__api__aggregate__merge_impl(
 
 #[allow(clippy::unnecessary_literal_unwrap)]
 const _: fn() = || {
+    {
+        let Characteristic = None::<crate::api::session::Characteristic>.unwrap();
+        let _: String = Characteristic.service;
+        let _: String = Characteristic.uuid;
+    }
+    match None::<crate::api::session::Event>.unwrap() {
+        crate::api::session::Event::Connected { characteristics } => {
+            let _: Vec<crate::api::session::Characteristic> = characteristics;
+        }
+        crate::api::session::Event::Subscribed { characteristic } => {
+            let _: crate::api::session::Characteristic = characteristic;
+        }
+        crate::api::session::Event::Read {
+            characteristic,
+            value,
+        } => {
+            let _: crate::api::session::Characteristic = characteristic;
+            let _: Vec<u8> = value;
+        }
+        crate::api::session::Event::Notified {
+            characteristic,
+            value,
+        } => {
+            let _: crate::api::session::Characteristic = characteristic;
+            let _: Vec<u8> = value;
+        }
+        crate::api::session::Event::Written { characteristic } => {
+            let _: crate::api::session::Characteristic = characteristic;
+        }
+        crate::api::session::Event::MtuChanged { mtu } => {
+            let _: u16 = mtu;
+        }
+    }
+    {
+        let LocalDateTime = None::<crate::api::session::LocalDateTime>.unwrap();
+        let _: u16 = LocalDateTime.year;
+        let _: u8 = LocalDateTime.month;
+        let _: u8 = LocalDateTime.day;
+        let _: u8 = LocalDateTime.hour;
+        let _: u8 = LocalDateTime.minute;
+        let _: u8 = LocalDateTime.second;
+    }
     match None::<crate::api::readings::Measurement>.unwrap() {
         crate::api::readings::Measurement::StepCount { steps } => {
             let _: u32 = steps;
@@ -192,6 +314,43 @@ const _: fn() = || {
         let _: crate::api::readings::Sample = MergedSample.sample;
     }
     {
+        let MoyoungConfig = None::<crate::api::session::MoyoungConfig>.unwrap();
+        let _: crate::api::session::LocalDateTime = MoyoungConfig.now;
+        let _: i16 = MoyoungConfig.utc_offset_minutes;
+        let _: Option<u64> = MoyoungConfig.bind_time_milliseconds;
+        let _: Option<u16> = MoyoungConfig.function_bits;
+        let _: u8 = MoyoungConfig.history_days;
+    }
+    {
+        let Progress = None::<crate::api::session::Progress>.unwrap();
+        let _: Vec<crate::api::session::Request> = Progress.requests;
+        let _: Vec<crate::api::readings::Sample> = Progress.samples;
+        let _: bool = Progress.finished;
+    }
+    match None::<crate::api::session::Request>.unwrap() {
+        crate::api::session::Request::Subscribe { characteristic } => {
+            let _: crate::api::session::Characteristic = characteristic;
+        }
+        crate::api::session::Request::Read { characteristic } => {
+            let _: crate::api::session::Characteristic = characteristic;
+        }
+        crate::api::session::Request::Write {
+            characteristic,
+            value,
+            with_response,
+        } => {
+            let _: crate::api::session::Characteristic = characteristic;
+            let _: Vec<u8> = value;
+            let _: bool = with_response;
+        }
+        crate::api::session::Request::RequestMtu { mtu } => {
+            let _: u16 = mtu;
+        }
+        crate::api::session::Request::Pause { milliseconds } => {
+            let _: u32 = milliseconds;
+        }
+    }
+    {
         let Sample = None::<crate::api::readings::Sample>.unwrap();
         let _: u32 = Sample.start_unix_seconds;
         let _: u32 = Sample.end_unix_seconds;
@@ -201,6 +360,15 @@ const _: fn() = || {
         let ServiceData = None::<crate::api::identify::ServiceData>.unwrap();
         let _: u16 = ServiceData.uuid;
         let _: Vec<u8> = ServiceData.data;
+    }
+    match None::<crate::api::session::SessionError>.unwrap() {
+        crate::api::session::SessionError::InvalidUuid { value } => {
+            let _: String = value;
+        }
+        crate::api::session::SessionError::Watch { message } => {
+            let _: String = message;
+        }
+        crate::api::session::SessionError::Interrupted => {}
     }
     match None::<crate::api::readings::SleepStage>.unwrap() {
         crate::api::readings::SleepStage::Awake => {}
@@ -218,7 +386,33 @@ const _: fn() = || {
     }
 };
 
+// Section: related_funcs
+
+flutter_rust_bridge::frb_generated_moi_arc_impl_value!(
+    flutter_rust_bridge::for_generated::RustAutoOpaqueInner<WatchSession>
+);
+
 // Section: dart2rust
+
+impl SseDecode for WatchSession {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <RustOpaqueMoi<
+            flutter_rust_bridge::for_generated::RustAutoOpaqueInner<WatchSession>,
+        >>::sse_decode(deserializer);
+        return flutter_rust_bridge::for_generated::rust_auto_opaque_decode_owned(inner);
+    }
+}
+
+impl SseDecode
+    for RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<WatchSession>>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <usize>::sse_decode(deserializer);
+        return decode_rust_opaque_moi(inner);
+    }
+}
 
 impl SseDecode for String {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -228,10 +422,105 @@ impl SseDecode for String {
     }
 }
 
+impl SseDecode for bool {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_u8().unwrap() != 0
+    }
+}
+
+impl SseDecode for crate::api::session::Characteristic {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_service = <String>::sse_decode(deserializer);
+        let mut var_uuid = <String>::sse_decode(deserializer);
+        return crate::api::session::Characteristic {
+            service: var_service,
+            uuid: var_uuid,
+        };
+    }
+}
+
+impl SseDecode for crate::api::session::Event {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut tag_ = <i32>::sse_decode(deserializer);
+        match tag_ {
+            0 => {
+                let mut var_characteristics =
+                    <Vec<crate::api::session::Characteristic>>::sse_decode(deserializer);
+                return crate::api::session::Event::Connected {
+                    characteristics: var_characteristics,
+                };
+            }
+            1 => {
+                let mut var_characteristic =
+                    <crate::api::session::Characteristic>::sse_decode(deserializer);
+                return crate::api::session::Event::Subscribed {
+                    characteristic: var_characteristic,
+                };
+            }
+            2 => {
+                let mut var_characteristic =
+                    <crate::api::session::Characteristic>::sse_decode(deserializer);
+                let mut var_value = <Vec<u8>>::sse_decode(deserializer);
+                return crate::api::session::Event::Read {
+                    characteristic: var_characteristic,
+                    value: var_value,
+                };
+            }
+            3 => {
+                let mut var_characteristic =
+                    <crate::api::session::Characteristic>::sse_decode(deserializer);
+                let mut var_value = <Vec<u8>>::sse_decode(deserializer);
+                return crate::api::session::Event::Notified {
+                    characteristic: var_characteristic,
+                    value: var_value,
+                };
+            }
+            4 => {
+                let mut var_characteristic =
+                    <crate::api::session::Characteristic>::sse_decode(deserializer);
+                return crate::api::session::Event::Written {
+                    characteristic: var_characteristic,
+                };
+            }
+            5 => {
+                let mut var_mtu = <u16>::sse_decode(deserializer);
+                return crate::api::session::Event::MtuChanged { mtu: var_mtu };
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+
+impl SseDecode for i16 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_i16::<NativeEndian>().unwrap()
+    }
+}
+
 impl SseDecode for i32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         deserializer.cursor.read_i32::<NativeEndian>().unwrap()
+    }
+}
+
+impl SseDecode for Vec<crate::api::session::Characteristic> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::session::Characteristic>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
     }
 }
 
@@ -256,6 +545,18 @@ impl SseDecode for Vec<u8> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<u8>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::session::Request> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::session::Request>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -298,6 +599,26 @@ impl SseDecode for Vec<crate::api::aggregate::SourceSamples> {
             ));
         }
         return ans_;
+    }
+}
+
+impl SseDecode for crate::api::session::LocalDateTime {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_year = <u16>::sse_decode(deserializer);
+        let mut var_month = <u8>::sse_decode(deserializer);
+        let mut var_day = <u8>::sse_decode(deserializer);
+        let mut var_hour = <u8>::sse_decode(deserializer);
+        let mut var_minute = <u8>::sse_decode(deserializer);
+        let mut var_second = <u8>::sse_decode(deserializer);
+        return crate::api::session::LocalDateTime {
+            year: var_year,
+            month: var_month,
+            day: var_day,
+            hour: var_hour,
+            minute: var_minute,
+            second: var_second,
+        };
     }
 }
 
@@ -379,6 +700,24 @@ impl SseDecode for crate::api::aggregate::MergedSample {
     }
 }
 
+impl SseDecode for crate::api::session::MoyoungConfig {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_now = <crate::api::session::LocalDateTime>::sse_decode(deserializer);
+        let mut var_utcOffsetMinutes = <i16>::sse_decode(deserializer);
+        let mut var_bindTimeMilliseconds = <Option<u64>>::sse_decode(deserializer);
+        let mut var_functionBits = <Option<u16>>::sse_decode(deserializer);
+        let mut var_historyDays = <u8>::sse_decode(deserializer);
+        return crate::api::session::MoyoungConfig {
+            now: var_now,
+            utc_offset_minutes: var_utcOffsetMinutes,
+            bind_time_milliseconds: var_bindTimeMilliseconds,
+            function_bits: var_functionBits,
+            history_days: var_historyDays,
+        };
+    }
+}
+
 impl SseDecode for Option<crate::api::identify::Protocol> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -387,6 +726,42 @@ impl SseDecode for Option<crate::api::identify::Protocol> {
         } else {
             return None;
         }
+    }
+}
+
+impl SseDecode for Option<u16> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<u16>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<u64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<u64>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for crate::api::session::Progress {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_requests = <Vec<crate::api::session::Request>>::sse_decode(deserializer);
+        let mut var_samples = <Vec<crate::api::readings::Sample>>::sse_decode(deserializer);
+        let mut var_finished = <bool>::sse_decode(deserializer);
+        return crate::api::session::Progress {
+            requests: var_requests,
+            samples: var_samples,
+            finished: var_finished,
+        };
     }
 }
 
@@ -400,6 +775,53 @@ impl SseDecode for crate::api::identify::Protocol {
             2 => crate::api::identify::Protocol::ZhBerry,
             _ => unreachable!("Invalid variant for Protocol: {}", inner),
         };
+    }
+}
+
+impl SseDecode for crate::api::session::Request {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut tag_ = <i32>::sse_decode(deserializer);
+        match tag_ {
+            0 => {
+                let mut var_characteristic =
+                    <crate::api::session::Characteristic>::sse_decode(deserializer);
+                return crate::api::session::Request::Subscribe {
+                    characteristic: var_characteristic,
+                };
+            }
+            1 => {
+                let mut var_characteristic =
+                    <crate::api::session::Characteristic>::sse_decode(deserializer);
+                return crate::api::session::Request::Read {
+                    characteristic: var_characteristic,
+                };
+            }
+            2 => {
+                let mut var_characteristic =
+                    <crate::api::session::Characteristic>::sse_decode(deserializer);
+                let mut var_value = <Vec<u8>>::sse_decode(deserializer);
+                let mut var_withResponse = <bool>::sse_decode(deserializer);
+                return crate::api::session::Request::Write {
+                    characteristic: var_characteristic,
+                    value: var_value,
+                    with_response: var_withResponse,
+                };
+            }
+            3 => {
+                let mut var_mtu = <u16>::sse_decode(deserializer);
+                return crate::api::session::Request::RequestMtu { mtu: var_mtu };
+            }
+            4 => {
+                let mut var_milliseconds = <u32>::sse_decode(deserializer);
+                return crate::api::session::Request::Pause {
+                    milliseconds: var_milliseconds,
+                };
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
     }
 }
 
@@ -426,6 +848,31 @@ impl SseDecode for crate::api::identify::ServiceData {
             uuid: var_uuid,
             data: var_data,
         };
+    }
+}
+
+impl SseDecode for crate::api::session::SessionError {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut tag_ = <i32>::sse_decode(deserializer);
+        match tag_ {
+            0 => {
+                let mut var_value = <String>::sse_decode(deserializer);
+                return crate::api::session::SessionError::InvalidUuid { value: var_value };
+            }
+            1 => {
+                let mut var_message = <String>::sse_decode(deserializer);
+                return crate::api::session::SessionError::Watch {
+                    message: var_message,
+                };
+            }
+            2 => {
+                return crate::api::session::SessionError::Interrupted;
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
     }
 }
 
@@ -483,6 +930,13 @@ impl SseDecode for u32 {
     }
 }
 
+impl SseDecode for u64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_u64::<NativeEndian>().unwrap()
+    }
+}
+
 impl SseDecode for u8 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -495,10 +949,10 @@ impl SseDecode for () {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {}
 }
 
-impl SseDecode for bool {
+impl SseDecode for usize {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        deserializer.cursor.read_u8().unwrap() != 0
+        deserializer.cursor.read_u64::<NativeEndian>().unwrap() as _
     }
 }
 
@@ -511,8 +965,8 @@ fn pde_ffi_dispatcher_primary_impl(
 ) {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        2 => wire__crate__api__init_app_impl(port, ptr, rust_vec_len, data_len),
-        3 => wire__crate__api__aggregate__merge_impl(port, ptr, rust_vec_len, data_len),
+        4 => wire__crate__api__init_app_impl(port, ptr, rust_vec_len, data_len),
+        5 => wire__crate__api__aggregate__merge_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -525,13 +979,127 @@ fn pde_ffi_dispatcher_sync_impl(
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        1 => wire__crate__api__identify__identify_impl(ptr, rust_vec_len, data_len),
+        1 => wire__crate__api__session__WatchSession_handle_impl(ptr, rust_vec_len, data_len),
+        2 => wire__crate__api__session__WatchSession_moyoung_impl(ptr, rust_vec_len, data_len),
+        3 => wire__crate__api__identify__identify_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
 
 // Section: rust2dart
 
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<WatchSession> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        flutter_rust_bridge::for_generated::rust_auto_opaque_encode::<_, MoiArc<_>>(self.0)
+            .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for FrbWrapper<WatchSession> {}
+
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<WatchSession>> for WatchSession {
+    fn into_into_dart(self) -> FrbWrapper<WatchSession> {
+        self.into()
+    }
+}
+
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::session::Characteristic> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.service.into_into_dart().into_dart(),
+            self.0.uuid.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::session::Characteristic>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::session::Characteristic>>
+    for crate::api::session::Characteristic
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::session::Characteristic> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::session::Event> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            crate::api::session::Event::Connected { characteristics } => {
+                [0.into_dart(), characteristics.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::session::Event::Subscribed { characteristic } => {
+                [1.into_dart(), characteristic.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::session::Event::Read {
+                characteristic,
+                value,
+            } => [
+                2.into_dart(),
+                characteristic.into_into_dart().into_dart(),
+                value.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
+            crate::api::session::Event::Notified {
+                characteristic,
+                value,
+            } => [
+                3.into_dart(),
+                characteristic.into_into_dart().into_dart(),
+                value.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
+            crate::api::session::Event::Written { characteristic } => {
+                [4.into_dart(), characteristic.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::session::Event::MtuChanged { mtu } => {
+                [5.into_dart(), mtu.into_into_dart().into_dart()].into_dart()
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::session::Event>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::session::Event>>
+    for crate::api::session::Event
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::session::Event> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::session::LocalDateTime> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.year.into_into_dart().into_dart(),
+            self.0.month.into_into_dart().into_dart(),
+            self.0.day.into_into_dart().into_dart(),
+            self.0.hour.into_into_dart().into_dart(),
+            self.0.minute.into_into_dart().into_dart(),
+            self.0.second.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::session::LocalDateTime>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::session::LocalDateTime>>
+    for crate::api::session::LocalDateTime
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::session::LocalDateTime> {
+        self.into()
+    }
+}
 // Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::readings::Measurement> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
@@ -631,6 +1199,52 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::aggregate::MergedS
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::session::MoyoungConfig> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.now.into_into_dart().into_dart(),
+            self.0.utc_offset_minutes.into_into_dart().into_dart(),
+            self.0.bind_time_milliseconds.into_into_dart().into_dart(),
+            self.0.function_bits.into_into_dart().into_dart(),
+            self.0.history_days.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::session::MoyoungConfig>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::session::MoyoungConfig>>
+    for crate::api::session::MoyoungConfig
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::session::MoyoungConfig> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::session::Progress> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.requests.into_into_dart().into_dart(),
+            self.0.samples.into_into_dart().into_dart(),
+            self.0.finished.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::session::Progress>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::session::Progress>>
+    for crate::api::session::Progress
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::session::Progress> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::identify::Protocol> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self.0 {
@@ -649,6 +1263,50 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::identify::Protocol
     for crate::api::identify::Protocol
 {
     fn into_into_dart(self) -> FrbWrapper<crate::api::identify::Protocol> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::session::Request> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            crate::api::session::Request::Subscribe { characteristic } => {
+                [0.into_dart(), characteristic.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::session::Request::Read { characteristic } => {
+                [1.into_dart(), characteristic.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::session::Request::Write {
+                characteristic,
+                value,
+                with_response,
+            } => [
+                2.into_dart(),
+                characteristic.into_into_dart().into_dart(),
+                value.into_into_dart().into_dart(),
+                with_response.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
+            crate::api::session::Request::RequestMtu { mtu } => {
+                [3.into_dart(), mtu.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::session::Request::Pause { milliseconds } => {
+                [4.into_dart(), milliseconds.into_into_dart().into_dart()].into_dart()
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::session::Request>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::session::Request>>
+    for crate::api::session::Request
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::session::Request> {
         self.into()
     }
 }
@@ -692,6 +1350,34 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::identify::ServiceD
     for crate::api::identify::ServiceData
 {
     fn into_into_dart(self) -> FrbWrapper<crate::api::identify::ServiceData> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::session::SessionError> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            crate::api::session::SessionError::InvalidUuid { value } => {
+                [0.into_dart(), value.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::session::SessionError::Watch { message } => {
+                [1.into_dart(), message.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::session::SessionError::Interrupted => [2.into_dart()].into_dart(),
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::session::SessionError>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::session::SessionError>>
+    for crate::api::session::SessionError
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::session::SessionError> {
         self.into()
     }
 }
@@ -745,6 +1431,24 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::aggregate::SourceS
     }
 }
 
+impl SseEncode for WatchSession {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<WatchSession>>>::sse_encode(flutter_rust_bridge::for_generated::rust_auto_opaque_encode::<_, MoiArc<_>>(self), serializer);
+    }
+}
+
+impl SseEncode
+    for RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<WatchSession>>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        let (ptr, size) = self.sse_encode_raw();
+        <usize>::sse_encode(ptr, serializer);
+        <i32>::sse_encode(size, serializer);
+    }
+}
+
 impl SseEncode for String {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -752,10 +1456,85 @@ impl SseEncode for String {
     }
 }
 
+impl SseEncode for bool {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_u8(self as _).unwrap();
+    }
+}
+
+impl SseEncode for crate::api::session::Characteristic {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.service, serializer);
+        <String>::sse_encode(self.uuid, serializer);
+    }
+}
+
+impl SseEncode for crate::api::session::Event {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        match self {
+            crate::api::session::Event::Connected { characteristics } => {
+                <i32>::sse_encode(0, serializer);
+                <Vec<crate::api::session::Characteristic>>::sse_encode(characteristics, serializer);
+            }
+            crate::api::session::Event::Subscribed { characteristic } => {
+                <i32>::sse_encode(1, serializer);
+                <crate::api::session::Characteristic>::sse_encode(characteristic, serializer);
+            }
+            crate::api::session::Event::Read {
+                characteristic,
+                value,
+            } => {
+                <i32>::sse_encode(2, serializer);
+                <crate::api::session::Characteristic>::sse_encode(characteristic, serializer);
+                <Vec<u8>>::sse_encode(value, serializer);
+            }
+            crate::api::session::Event::Notified {
+                characteristic,
+                value,
+            } => {
+                <i32>::sse_encode(3, serializer);
+                <crate::api::session::Characteristic>::sse_encode(characteristic, serializer);
+                <Vec<u8>>::sse_encode(value, serializer);
+            }
+            crate::api::session::Event::Written { characteristic } => {
+                <i32>::sse_encode(4, serializer);
+                <crate::api::session::Characteristic>::sse_encode(characteristic, serializer);
+            }
+            crate::api::session::Event::MtuChanged { mtu } => {
+                <i32>::sse_encode(5, serializer);
+                <u16>::sse_encode(mtu, serializer);
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+
+impl SseEncode for i16 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_i16::<NativeEndian>(self).unwrap();
+    }
+}
+
 impl SseEncode for i32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         serializer.cursor.write_i32::<NativeEndian>(self).unwrap();
+    }
+}
+
+impl SseEncode for Vec<crate::api::session::Characteristic> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::session::Characteristic>::sse_encode(item, serializer);
+        }
     }
 }
 
@@ -775,6 +1554,16 @@ impl SseEncode for Vec<u8> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <u8>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::session::Request> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::session::Request>::sse_encode(item, serializer);
         }
     }
 }
@@ -806,6 +1595,18 @@ impl SseEncode for Vec<crate::api::aggregate::SourceSamples> {
         for item in self {
             <crate::api::aggregate::SourceSamples>::sse_encode(item, serializer);
         }
+    }
+}
+
+impl SseEncode for crate::api::session::LocalDateTime {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u16>::sse_encode(self.year, serializer);
+        <u8>::sse_encode(self.month, serializer);
+        <u8>::sse_encode(self.day, serializer);
+        <u8>::sse_encode(self.hour, serializer);
+        <u8>::sse_encode(self.minute, serializer);
+        <u8>::sse_encode(self.second, serializer);
     }
 }
 
@@ -877,6 +1678,17 @@ impl SseEncode for crate::api::aggregate::MergedSample {
     }
 }
 
+impl SseEncode for crate::api::session::MoyoungConfig {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::session::LocalDateTime>::sse_encode(self.now, serializer);
+        <i16>::sse_encode(self.utc_offset_minutes, serializer);
+        <Option<u64>>::sse_encode(self.bind_time_milliseconds, serializer);
+        <Option<u16>>::sse_encode(self.function_bits, serializer);
+        <u8>::sse_encode(self.history_days, serializer);
+    }
+}
+
 impl SseEncode for Option<crate::api::identify::Protocol> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -884,6 +1696,35 @@ impl SseEncode for Option<crate::api::identify::Protocol> {
         if let Some(value) = self {
             <crate::api::identify::Protocol>::sse_encode(value, serializer);
         }
+    }
+}
+
+impl SseEncode for Option<u16> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <u16>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<u64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <u64>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for crate::api::session::Progress {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::session::Request>>::sse_encode(self.requests, serializer);
+        <Vec<crate::api::readings::Sample>>::sse_encode(self.samples, serializer);
+        <bool>::sse_encode(self.finished, serializer);
     }
 }
 
@@ -904,6 +1745,43 @@ impl SseEncode for crate::api::identify::Protocol {
     }
 }
 
+impl SseEncode for crate::api::session::Request {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        match self {
+            crate::api::session::Request::Subscribe { characteristic } => {
+                <i32>::sse_encode(0, serializer);
+                <crate::api::session::Characteristic>::sse_encode(characteristic, serializer);
+            }
+            crate::api::session::Request::Read { characteristic } => {
+                <i32>::sse_encode(1, serializer);
+                <crate::api::session::Characteristic>::sse_encode(characteristic, serializer);
+            }
+            crate::api::session::Request::Write {
+                characteristic,
+                value,
+                with_response,
+            } => {
+                <i32>::sse_encode(2, serializer);
+                <crate::api::session::Characteristic>::sse_encode(characteristic, serializer);
+                <Vec<u8>>::sse_encode(value, serializer);
+                <bool>::sse_encode(with_response, serializer);
+            }
+            crate::api::session::Request::RequestMtu { mtu } => {
+                <i32>::sse_encode(3, serializer);
+                <u16>::sse_encode(mtu, serializer);
+            }
+            crate::api::session::Request::Pause { milliseconds } => {
+                <i32>::sse_encode(4, serializer);
+                <u32>::sse_encode(milliseconds, serializer);
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+
 impl SseEncode for crate::api::readings::Sample {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -918,6 +1796,28 @@ impl SseEncode for crate::api::identify::ServiceData {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <u16>::sse_encode(self.uuid, serializer);
         <Vec<u8>>::sse_encode(self.data, serializer);
+    }
+}
+
+impl SseEncode for crate::api::session::SessionError {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        match self {
+            crate::api::session::SessionError::InvalidUuid { value } => {
+                <i32>::sse_encode(0, serializer);
+                <String>::sse_encode(value, serializer);
+            }
+            crate::api::session::SessionError::Watch { message } => {
+                <i32>::sse_encode(1, serializer);
+                <String>::sse_encode(message, serializer);
+            }
+            crate::api::session::SessionError::Interrupted => {
+                <i32>::sse_encode(2, serializer);
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
     }
 }
 
@@ -970,6 +1870,13 @@ impl SseEncode for u32 {
     }
 }
 
+impl SseEncode for u64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_u64::<NativeEndian>(self).unwrap();
+    }
+}
+
 impl SseEncode for u8 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -982,10 +1889,13 @@ impl SseEncode for () {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {}
 }
 
-impl SseEncode for bool {
+impl SseEncode for usize {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        serializer.cursor.write_u8(self as _).unwrap();
+        serializer
+            .cursor
+            .write_u64::<NativeEndian>(self as _)
+            .unwrap();
     }
 }
 
@@ -997,6 +1907,7 @@ mod io {
     // Section: imports
 
     use super::*;
+    use crate::api::session::*;
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
     };
@@ -1006,6 +1917,20 @@ mod io {
     // Section: boilerplate
 
     flutter_rust_bridge::frb_generated_boilerplate_io!();
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_blerivo_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession(
+        ptr: *const std::ffi::c_void,
+    ) {
+        MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<WatchSession>>::increment_strong_count(ptr as _);
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_blerivo_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession(
+        ptr: *const std::ffi::c_void,
+    ) {
+        MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<WatchSession>>::decrement_strong_count(ptr as _);
+    }
 }
 #[cfg(not(target_family = "wasm"))]
 pub use io::*;
@@ -1019,6 +1944,7 @@ mod web {
     // Section: imports
 
     use super::*;
+    use crate::api::session::*;
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
     };
@@ -1030,6 +1956,20 @@ mod web {
     // Section: boilerplate
 
     flutter_rust_bridge::frb_generated_boilerplate_web!();
+
+    #[wasm_bindgen]
+    pub fn rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession(
+        ptr: *const std::ffi::c_void,
+    ) {
+        MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<WatchSession>>::increment_strong_count(ptr as _);
+    }
+
+    #[wasm_bindgen]
+    pub fn rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession(
+        ptr: *const std::ffi::c_void,
+    ) {
+        MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<WatchSession>>::decrement_strong_count(ptr as _);
+    }
 }
 #[cfg(target_family = "wasm")]
 pub use web::*;

@@ -46,6 +46,39 @@ void main() {
     );
   });
 
+  test('starts a moyoung sync by subscribing to its replies', () {
+    final session = WatchSession.moyoung(
+      config: MoyoungConfig(
+        now: LocalDateTime(
+          year: 2026,
+          month: 11,
+          day: 29,
+          hour: 8,
+          minute: 0,
+          second: 0,
+        ),
+        utcOffsetMinutes: 330,
+        historyDays: 1,
+      ),
+    );
+    final connected = Event.connected(
+      characteristics: [
+        for (final uuid in ['FEE1', 'FEE2', 'FEE3'])
+          Characteristic(service: 'FEEA', uuid: uuid),
+      ],
+    );
+
+    expect(
+      session.handle(event: connected).requests.first,
+      Request.subscribe(
+        characteristic: Characteristic(
+          service: '0000feea-0000-1000-8000-00805f9b34fb',
+          uuid: '0000fee3-0000-1000-8000-00805f9b34fb',
+        ),
+      ),
+    );
+  });
+
   test('identifies a moyoung watch from its FEEA service data', () {
     final moyoung = ServiceData(
       uuid: 0xFEEA,
