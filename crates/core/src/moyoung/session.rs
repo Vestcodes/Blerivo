@@ -8,7 +8,9 @@ use super::ecg::EcgFrontEnd;
 use super::frame::{Frame, FrameAssembler};
 use super::link::Link;
 use super::sync::{HistoryDays, HistorySync, PhoneClock};
-use crate::session::{Characteristic, Event, Progress, Request, SavedState, Session, SessionError};
+use crate::session::{
+    Characteristic, Event, Progress, Request, SavedState, Session, SessionError, TimerId,
+};
 use crate::time::{LocalDateTime, UtcOffset};
 
 const SHORT_UUID_SHIFT: u32 = 96;
@@ -151,6 +153,9 @@ impl MoyoungSession {
                 history.take_ecg_samples(&value)?;
                 unchanged(Step::Syncing(link, history))
             }
+            (Step::Syncing(link, history), Event::TimerFired(timer)) => {
+                time_out(link, history, timer)
+            }
             (step, _) => unchanged(step),
         }
     }
@@ -210,7 +215,7 @@ impl MoyoungSession {
         );
         let mut requests = link.send(set_time_command(self.config.wall_clock()?)?);
         requests.extend(link.send(set_time_zone_command(self.config.offset)));
-        requests.extend(send_all(link, history.queries()));
+        requests.extend(ask(link, &history));
         Ok((Step::Syncing(link, history), requesting(requests)))
     }
 
@@ -269,7 +274,18 @@ impl Session for MoyoungSession {
 }
 
 fn take_history_reply(link: Link, mut history: HistorySync, frame: &Frame) -> Advance {
-    let Some(readings) = history.take(frame)? else {
+    let readings = history.take(frame)?;
+    continue_history(link, history, readings)
+}
+
+fn time_out(link: Link, mut history: HistorySync, timer: TimerId) -> Advance {
+    let readings = history.time_out(timer);
+    continue_history(link, history, readings)
+}
+
+/// Hands over what ended the current fetch with the next queries; with nothing ended, the step stays.
+fn continue_history(link: Link, history: HistorySync, readings: Option<Progress>) -> Advance {
+    let Some(readings) = readings else {
         return unchanged(Step::Syncing(link, history));
     };
     if history.is_done() {
@@ -280,10 +296,17 @@ fn take_history_reply(link: Link, mut history: HistorySync, frame: &Frame) -> Ad
         return Ok((Step::Finished, progress));
     }
     let progress = Progress {
-        requests: send_all(link, history.queries()),
+        requests: ask(link, &history),
         ..readings
     };
     Ok((Step::Syncing(link, history), progress))
+}
+
+/// The current queries, then any timer they start.
+fn ask(link: Link, history: &HistorySync) -> Vec<Request> {
+    let mut requests = send_all(link, history.queries());
+    requests.extend(history.timer());
+    requests
 }
 
 fn send_all(link: Link, frames: Vec<Vec<u8>>) -> Vec<Request> {
@@ -1080,14 +1103,83 @@ mod tests {
         vec![write(&[0xFE, 0xEA, 0x20, 0x06, 0x59, 0x00]), pause(200)]
     }
 
+    const STORED_ECG_TIMER: TimerId = TimerId(1);
+
     #[test]
-    fn asks_for_the_stored_ecg_after_the_ring_on_a_watch_with_fee8() {
+    fn asks_for_the_stored_ecg_after_the_ring_on_a_watch_with_fee8_and_starts_its_timer() {
         assert_eq!(
             requests_after_the_last_ring_part(TI_WATCH, stored_ecg_events()),
             Some(vec![
                 write(&[0xFE, 0xEA, 0x20, 0x06, 0x6F, 0x02]),
-                pause(200)
+                pause(200),
+                Request::StartTimer {
+                    id: STORED_ECG_TIMER,
+                    milliseconds: 5_000
+                },
             ])
+        );
+    }
+
+    /// The conversation of a watch with FEE8 that keeps no stored ECG: nothing answers until the timer fires.
+    fn empty_watch_events() -> Vec<(String, Event)> {
+        let mut events = stored_ecg_events();
+        events.retain(|(label, _)| !label.starts_with("ecg"));
+        let steps_at = events
+            .iter()
+            .position(|(label, _)| label == "steps 0")
+            .unwrap_or(events.len());
+        let timer = ("ecg timer".to_owned(), Event::TimerFired(STORED_ECG_TIMER));
+        events.insert(steps_at, timer);
+        events
+    }
+
+    fn progress_in(
+        transcript: Result<Vec<(String, Progress)>, String>,
+        label: &str,
+    ) -> Option<Progress> {
+        transcript
+            .ok()?
+            .into_iter()
+            .find(|(event, _)| event == label)
+            .map(|(_, progress)| progress)
+    }
+
+    #[test]
+    fn asks_for_the_half_hour_steps_when_an_empty_watch_lets_the_timer_fire() {
+        let transcript = converse_with(TI_WATCH, empty_watch_events());
+
+        assert_eq!(
+            progress_in(transcript, "ecg timer").map(|progress| progress.requests),
+            Some(half_hour_steps_query())
+        );
+    }
+
+    #[test]
+    fn finishes_the_sync_of_an_empty_watch() {
+        let transcript = converse_with(TI_WATCH, empty_watch_events());
+
+        assert_eq!(
+            progress_in(transcript, "scheduled temperature 0").map(|progress| progress.finished),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn ignores_the_stored_ecg_timer_once_the_recording_arrived() {
+        let mut events = stored_ecg_events();
+        let stored_at = events
+            .iter()
+            .position(|(label, _)| label == "ecg stored")
+            .unwrap_or(events.len());
+        let late_timer = (
+            "late ecg timer".to_owned(),
+            Event::TimerFired(STORED_ECG_TIMER),
+        );
+        events.insert(stored_at + 1, late_timer);
+
+        assert_eq!(
+            progress_in(converse_with(TI_WATCH, events), "late ecg timer"),
+            Some(Progress::default())
         );
     }
 

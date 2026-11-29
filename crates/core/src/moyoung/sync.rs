@@ -31,7 +31,7 @@ use super::vitals::{
     Vital, VitalRecord, decode_breath_rate_records, decode_stress_records, vital_records_request,
 };
 use crate::readings::{EcgRecording, InstantOutOfRange, Sample};
-use crate::session::{Progress, SessionError};
+use crate::session::{Progress, Request, SessionError, TimerId};
 use crate::time::{LocalDateTime, LocalDay, MinuteOfDay, UnixSeconds, UtcOffset};
 
 const TODAY: u8 = 0;
@@ -48,6 +48,9 @@ const RECORD_REQUESTS: [fn() -> Vec<u8>; 3] = [
     blood_pressure_records_request,
     spo2_records_request,
 ];
+/// The vendor queue's watchdog drops a frame left unanswered for 5 s; a watch with no stored ECG may never answer.
+const STORED_ECG_TIMEOUT_MS: u32 = 5_000;
+const STORED_ECG_TIMER: TimerId = TimerId(1);
 const DAY_IN_RANGE: &str = "history days stay within the seven the watch keeps";
 const PART_IN_RANGE: &str = "part indexes stay within their series";
 
@@ -213,6 +216,27 @@ impl HistorySync {
                 }))
             }
         }
+    }
+
+    /// The stored ECG request starts a timer, as nothing may answer it.
+    pub(super) fn timer(&self) -> Option<Request> {
+        matches!(self.fetch, Fetch::StoredEcg { .. }).then_some(Request::StartTimer {
+            id: STORED_ECG_TIMER,
+            milliseconds: STORED_ECG_TIMEOUT_MS,
+        })
+    }
+
+    /// Ends the stored ECG with no recording when its timer fires before any of its data; any other timer is stale.
+    pub(super) fn time_out(&mut self, timer: TimerId) -> Option<Progress> {
+        let is_unanswered_ecg = matches!(
+            &self.fetch,
+            Fetch::StoredEcg { raw_samples, .. } if raw_samples.is_empty()
+        );
+        if timer != STORED_ECG_TIMER || !is_unanswered_ecg {
+            return None;
+        }
+        self.fetch = after_stored_ecg();
+        Some(Progress::default())
     }
 
     /// Keeps the samples of an FEE7 or FEE8 notification while the stored ECG is on its way; drops them otherwise.
@@ -424,8 +448,12 @@ fn take_stored_ecg(
     };
     Ok(Taken::Recorded {
         ecg_recordings,
-        next: Fetch::HalfHourSteps(Vec::new()),
+        next: after_stored_ecg(),
     })
+}
+
+fn after_stored_ecg() -> Fetch {
+    Fetch::HalfHourSteps(Vec::new())
 }
 
 /// Parts 0 and 1 hold today's 30-minute steps and parts 2 and 3 yesterday's.
@@ -974,6 +1002,47 @@ mod tests {
                 record_length: 2
             })
         );
+    }
+
+    #[test]
+    fn starts_a_5_second_timer_with_the_stored_ecg_request() {
+        assert_eq!(
+            stored_ecg_on_its_way().timer(),
+            Some(Request::StartTimer {
+                id: TimerId(1),
+                milliseconds: 5_000,
+            })
+        );
+    }
+
+    #[test]
+    fn ends_the_stored_ecg_without_a_recording_when_its_timer_fires_first() {
+        let mut sync = stored_ecg_on_its_way();
+
+        assert_eq!(sync.time_out(TimerId(1)), Some(Progress::default()));
+    }
+
+    #[test]
+    fn asks_for_the_half_hour_steps_once_the_stored_ecg_times_out() {
+        let mut sync = stored_ecg_on_its_way();
+        let _ = sync.time_out(TimerId(1));
+
+        assert_eq!(sync.queries(), vec![HALF_HOUR_STEPS_QUERY.to_vec()]);
+    }
+
+    #[test]
+    fn keeps_waiting_for_the_0x6f_reply_once_ecg_samples_arrived() {
+        let mut sync = stored_ecg_on_its_way();
+        let _ = sync.take_ecg_samples(&[0xD4, 0xFE]);
+
+        assert_eq!(sync.time_out(TimerId(1)), None);
+    }
+
+    #[test]
+    fn ignores_a_timer_it_did_not_start() {
+        let mut sync = stored_ecg_on_its_way();
+
+        assert_eq!(sync.time_out(TimerId(2)), None);
     }
 
     #[test]
