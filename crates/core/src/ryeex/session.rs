@@ -867,11 +867,12 @@ mod tests {
     const HEARTBEAT_ANSWER: &str = "6bfc97351886338d7dec36d2f0199ea9165b";
     const HEALTH_QUERY: &str = "6bfc97431786a68e5de23fc3e00382a37cb2c42cbc";
     const HEALTH_REPLY: &str = concat!(
-        "6bfc97431786a686f8eb36d2f0199ea95c7cf4f76dd3982ee3330823273f06021d60a22906c75fd532",
-        "cd7f392e2a16fda64208602f659f5604e937daf75af17e4801c1d8415b9944cf031b474182fde1a7b5",
-        "8493af6ca2ff3c1c51b831f751ea6bdedca3f8a95b543a520a2aaba6521ee064d74ffbadbf5252ccdf",
-        "5336c302e7c5dde7d9b6f6e3b5e7fd917f240cf3ccd1d17c27ca4220d1dafaedbd7136c78c5760de9a",
-        "5aa328b62d4e25b8eacae6ef8fb22e439e0198d67f0ad9"
+        "6bfc97431786a6868feb36d2f0199ea95c15f4f76dd3982ee3330823273f06021d60a22906c75fd532",
+        "cd7f392e2a16fda64208602f659f5604e937daff52f97e4801c1d8415b9944cf031b474182fde1a7b5",
+        "8493af6ca2ff3c1c5152038f6992d3d7e40b13876131285f0363c88c471c8504fd5de6ad8a110f9086",
+        "0473932ad6d741d7c7cff799b48f139b5fc0dddae4df8b756770a96afbbbe8e0be0a570a401d1fb2e9",
+        "3a9541a4fd99149ab8e3d69fbe9a06a9b775cde646333925006677e30a3db33e0d8e8b2e1de3570eba",
+        "5daf2352748865f35db057ecbd0653e2b435f1f9c1e3bc"
     );
     const FINALIZE_QUERY: &str = "6bfc974f1886a98e59e23fc3e0038ea378d0f7957ad1bddd95";
     const FINALIZE_REPLY: &str = "6bfc974f1886a98651e23fc3e00186791d";
@@ -1067,6 +1068,17 @@ mod tests {
                 sample(MIDNIGHT_IN_INDIA, 300, Measurement::StepCount(0)),
                 sample(MIDNIGHT_IN_INDIA + 300, 300, Measurement::StepCount(100)),
                 sample(MIDNIGHT_IN_INDIA + 600, 300, Measurement::StepCount(50)),
+                sample(MIDNIGHT_IN_INDIA, 300, Measurement::Distance { meters: 0 }),
+                sample(
+                    MIDNIGHT_IN_INDIA + 300,
+                    300,
+                    Measurement::Distance { meters: 250 }
+                ),
+                sample(
+                    MIDNIGHT_IN_INDIA + 600,
+                    300,
+                    Measurement::Distance { meters: 40 }
+                ),
                 sample(
                     MIDNIGHT_IN_INDIA + 28_800,
                     300,

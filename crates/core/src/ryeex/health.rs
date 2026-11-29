@@ -63,7 +63,7 @@ pub enum HealthData {
     Steps(Series),
     /// In cal, 1000 to a kcal; the facts do not say whether active or total energy.
     Calories(Series),
-    /// Metres only by inference.
+    /// In metres.
     Distance(Series),
     HeartRate(HeartRate),
     BloodOxygen(Readings),
