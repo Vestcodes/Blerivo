@@ -18,6 +18,24 @@
 
   --blerivo-field-strong: #4a4a4a;
   --blerivo-field-soft: #2a2a2a;
+  --blerivo-hue: #fff;
+  --blerivo-hue-low: #141414;
+
+  --sl-color-blue: var(--blerivo-hue);
+  --sl-color-blue-low: var(--blerivo-hue-low);
+  --sl-color-blue-high: var(--blerivo-hue);
+  --sl-color-purple: var(--blerivo-hue);
+  --sl-color-purple-low: var(--blerivo-hue-low);
+  --sl-color-purple-high: var(--blerivo-hue);
+  --sl-color-orange: var(--blerivo-hue);
+  --sl-color-orange-low: var(--blerivo-hue-low);
+  --sl-color-orange-high: var(--blerivo-hue);
+  --sl-color-red: var(--blerivo-hue);
+  --sl-color-red-low: var(--blerivo-hue-low);
+  --sl-color-red-high: var(--blerivo-hue);
+  --sl-color-green: var(--blerivo-hue);
+  --sl-color-green-low: var(--blerivo-hue-low);
+  --sl-color-green-high: var(--blerivo-hue);
 }
 
 :root[data-theme='light'] {
@@ -38,6 +56,8 @@
 
   --blerivo-field-strong: #c4c4c4;
   --blerivo-field-soft: #e2e2e2;
+  --blerivo-hue: #000;
+  --blerivo-hue-low: #f2f2f2;
 }
 
 header.header {
@@ -54,24 +74,15 @@ header.header {
   isolation: isolate;
 }
 
-.hero::before,
-.hero::after {
+.hero::before {
   content: '';
   position: absolute;
+  inset: -4rem 0;
   z-index: -1;
-  border-radius: 50%;
   pointer-events: none;
-  filter: blur(72px);
-}
-
-.hero::before {
-  inset: -20% 10% 30% 35%;
-  background: var(--blerivo-field-strong);
-}
-
-.hero::after {
-  inset: 30% 45% -20% -5%;
-  background: var(--blerivo-field-soft);
+  background:
+    radial-gradient(38% 55% at 66% 32%, var(--blerivo-field-strong), transparent 72%),
+    radial-gradient(34% 45% at 24% 72%, var(--blerivo-field-soft), transparent 72%);
 }
 
 .sl-link-card {
