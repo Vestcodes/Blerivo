@@ -20,6 +20,8 @@ pub enum Error {
     MissingStartPacket,
     UnexpectedPayloadLength { length: usize, expected: usize },
     UnknownVital { code: u8 },
+    MissingCharacteristic { uuid: u16 },
+    BindRefused,
 }
 
 impl fmt::Display for Error {
@@ -82,6 +84,10 @@ impl fmt::Display for Error {
                 write!(formatter, "payload has {length} bytes, expected {expected}")
             }
             Error::UnknownVital { code } => write!(formatter, "vital {code} is not documented"),
+            Error::MissingCharacteristic { uuid } => {
+                write!(formatter, "watch has no {uuid:04X} characteristic")
+            }
+            Error::BindRefused => write!(formatter, "watch refused the bind"),
         }
     }
 }
