@@ -28,6 +28,14 @@ impl Packet {
     }
 }
 
+/// A decoder's reading of a packet that may answer another request: `None` when the packet is not the decoder's.
+pub(super) fn answer<T>(decoded: Result<T, Error>) -> Result<Option<T>, Error> {
+    match decoded {
+        Err(Error::UnexpectedPacket { .. }) => Ok(None),
+        decoded => decoded.map(Some),
+    }
+}
+
 /// `[command][version 00][key][value length u16 BE][value]`; the phone sends one key per packet.
 pub fn encode_packet(command: u8, key: u8, value: &[u8]) -> Result<Vec<u8>, Error> {
     let length = u16::try_from(value.len()).map_err(|_| Error::PayloadTooLong {
@@ -122,6 +130,23 @@ mod tests {
                 key: 0x1C
             })
         );
+    }
+
+    #[test]
+    fn reads_a_packet_for_another_request_as_no_answer() {
+        let decoded: Result<(), Error> = Err(Error::UnexpectedPacket {
+            command: 0x02,
+            key: 0x1C,
+        });
+
+        assert_eq!(answer(decoded), Ok(None));
+    }
+
+    #[test]
+    fn keeps_a_decoding_error_of_the_expected_packet() {
+        let decoded: Result<(), Error> = Err(Error::Rejected { status: 1 });
+
+        assert_eq!(answer(decoded), Err(Error::Rejected { status: 1 }));
     }
 
     #[test]
