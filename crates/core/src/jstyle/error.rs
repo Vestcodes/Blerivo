@@ -5,6 +5,9 @@ pub enum Error {
     PayloadTooLong { length: usize },
     UnexpectedCommand { expected: u8, actual: u8 },
     ReplyTooShort { length: usize, minimum: usize },
+    InvalidBcd { byte: u8 },
+    YearOutOfRange { year: u16 },
+    UtcOffsetOutOfRange { minutes: i16 },
 }
 
 impl fmt::Display for Error {
@@ -21,6 +24,16 @@ impl fmt::Display for Error {
                 write!(
                     formatter,
                     "reply of {length} bytes is shorter than {minimum}"
+                )
+            }
+            Error::InvalidBcd { byte } => write!(formatter, "{byte:#04x} is not two BCD digits"),
+            Error::YearOutOfRange { year } => {
+                write!(formatter, "year {year} is outside 2000 to 2099")
+            }
+            Error::UtcOffsetOutOfRange { minutes } => {
+                write!(
+                    formatter,
+                    "UTC offset of {minutes} minutes does not fit 15 bits"
                 )
             }
         }
