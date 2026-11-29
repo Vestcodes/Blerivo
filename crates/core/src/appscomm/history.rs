@@ -1,6 +1,6 @@
 use super::fields::{has_field, require_exact_length, require_length, u16_le, u32_le};
 use super::{Error, Request, encode_frame};
-use crate::readings::SleepStage;
+use crate::readings::{Measurement, Sample, SleepStage};
 use crate::time::UnixSeconds;
 
 const DATA_COUNTS: u8 = 0x52;
@@ -226,6 +226,59 @@ pub fn decode_stress_record(payload: &[u8]) -> Result<StressRecord, Error> {
 
 pub(super) fn record_time(payload: &[u8]) -> UnixSeconds {
     UnixSeconds(u32_le(payload, 2))
+}
+
+impl SportRecord {
+    /// The record's time marks its end and its start is not documented, so its steps fall at that instant.
+    pub fn sample(&self) -> Sample {
+        instant(self.at, Measurement::StepCount(self.steps))
+    }
+}
+
+impl HeartRateRecord {
+    pub fn sample(&self) -> Sample {
+        instant(self.at, Measurement::HeartRate { bpm: self.bpm })
+    }
+}
+
+impl StressRecord {
+    /// Fatigue has no documented scale; a stress score wider than a byte is off the 1 to 99 scale and dropped.
+    pub fn samples(&self) -> Vec<Sample> {
+        let stress = self
+            .stress
+            .and_then(|score| u8::try_from(score).ok())
+            .map(|score| Measurement::Stress { score });
+        let spo2 = self
+            .spo2_percent
+            .map(|percent| Measurement::OxygenSaturation { percent });
+        [stress, spo2]
+            .into_iter()
+            .flatten()
+            .map(|measurement| instant(self.at, measurement))
+            .collect()
+    }
+}
+
+impl SleepRecord {
+    /// A stage lasts until the next record; start and end marks carry no stage.
+    pub fn sample_until(&self, next: UnixSeconds) -> Option<Sample> {
+        let SleepMark::Stage(stage) = self.mark else {
+            return None;
+        };
+        (next > self.at).then_some(Sample {
+            start: self.at,
+            end: next,
+            measurement: Measurement::Sleep(stage),
+        })
+    }
+}
+
+fn instant(at: UnixSeconds, measurement: Measurement) -> Sample {
+    Sample {
+        start: at,
+        end: at,
+        measurement,
+    }
 }
 
 #[cfg(test)]
@@ -509,5 +562,122 @@ mod tests {
                 minimum: 10
             })
         );
+    }
+
+    #[test]
+    fn places_a_sport_record_s_steps_at_its_time() {
+        let record = SportRecord {
+            index: 1,
+            at: NOVEMBER_29_2026_08_00,
+            steps: 1_234,
+            calories: 56_000,
+            distance_metres: 890,
+            sport_minutes: None,
+            average_heart_rate: None,
+            sport_type: None,
+        };
+
+        assert_eq!(
+            record.sample(),
+            Sample {
+                start: NOVEMBER_29_2026_08_00,
+                end: NOVEMBER_29_2026_08_00,
+                measurement: Measurement::StepCount(1_234)
+            }
+        );
+    }
+
+    #[test]
+    fn places_a_heart_rate_record_at_its_time() {
+        let record = HeartRateRecord {
+            index: 3,
+            at: NOVEMBER_29_2026_08_00,
+            bpm: 72,
+        };
+
+        assert_eq!(
+            record.sample(),
+            Sample {
+                start: NOVEMBER_29_2026_08_00,
+                end: NOVEMBER_29_2026_08_00,
+                measurement: Measurement::HeartRate { bpm: 72 }
+            }
+        );
+    }
+
+    #[test]
+    fn turns_a_stress_record_into_its_score_and_spo2() {
+        let record = StressRecord {
+            index: 4,
+            at: NOVEMBER_29_2026_08_00,
+            fatigue: 300,
+            stress: Some(45),
+            spo2_percent: Some(97),
+        };
+
+        assert_eq!(
+            record
+                .samples()
+                .into_iter()
+                .map(|sample| sample.measurement)
+                .collect::<Vec<_>>(),
+            vec![
+                Measurement::Stress { score: 45 },
+                Measurement::OxygenSaturation { percent: 97 }
+            ]
+        );
+    }
+
+    #[test]
+    fn drops_a_stress_score_wider_than_a_byte() {
+        let record = StressRecord {
+            index: 4,
+            at: NOVEMBER_29_2026_08_00,
+            fatigue: 300,
+            stress: Some(256),
+            spo2_percent: None,
+        };
+
+        assert_eq!(record.samples(), Vec::new());
+    }
+
+    #[test]
+    fn lasts_a_sleep_stage_until_the_next_record() {
+        let record = SleepRecord {
+            index: 2,
+            at: NOVEMBER_29_2026_08_00,
+            mark: SleepMark::Stage(SleepStage::Deep),
+        };
+
+        assert_eq!(
+            record.sample_until(UnixSeconds(1_795_941_000)),
+            Some(Sample {
+                start: NOVEMBER_29_2026_08_00,
+                end: UnixSeconds(1_795_941_000),
+                measurement: Measurement::Sleep(SleepStage::Deep)
+            })
+        );
+    }
+
+    #[test]
+    fn gives_a_sleep_start_mark_no_sample() {
+        let record = SleepRecord {
+            index: 1,
+            at: NOVEMBER_29_2026_08_00,
+            mark: SleepMark::Start,
+        };
+
+        assert_eq!(record.sample_until(UnixSeconds(1_795_941_000)), None);
+    }
+
+    #[test]
+    fn gives_a_stage_whose_next_record_is_not_later_no_sample() {
+        let record = SleepRecord {
+            index: 2,
+            at: NOVEMBER_29_2026_08_00,
+            mark: SleepMark::Stage(SleepStage::Light),
+        };
+
+        assert_eq!(record.sample_until(NOVEMBER_29_2026_08_00), None);
     }
 }
