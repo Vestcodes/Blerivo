@@ -1,4 +1,4 @@
-use super::{Error, KeyFlag, request_frame};
+use super::{Error, Frame, KeyFlag, request_frame};
 use crate::time::{LocalDateTime, UtcOffset};
 
 const SETTING_COMMAND: u8 = 0x02;
@@ -6,25 +6,88 @@ const CONNECT_COMMAND: u8 = 0x03;
 const TIME_KEY: u8 = 0x01;
 const TIME_ZONE_KEY: u8 = 0x02;
 const BATTERY_KEY: u8 = 0x03;
+const REAL_TIME_HEART_RATE_KEY: u8 = 0x24;
 const IDENTITY_KEY: u8 = 0x01;
 const SESSION_KEY: u8 = 0x02;
 const DEVICE_YEAR_EPOCH: u16 = 2000;
 const MINUTES_PER_QUARTER_HOUR: i16 = 15;
 const ACCEPTED: u8 = 0x00;
+const STATUS_LENGTH: usize = 1;
+const DEVICE_ID_LENGTH: usize = 4;
+const DATA_KEY_LIST_END: u8 = 0x00;
+const ACKNOWLEDGED_PUSHES: [(u8, u8); 4] = [
+    (CONNECT_COMMAND, IDENTITY_KEY),
+    (SETTING_COMMAND, TIME_KEY),
+    (SETTING_COMMAND, BATTERY_KEY),
+    (SETTING_COMMAND, REAL_TIME_HEART_RATE_KEY),
+];
+
+/// The id a bind registers and every later login repeats; the watch takes it as a signed 32-bit value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeviceId(pub u32);
+
+/// What a completed bind returns: the id to log in with and the 05xx data keys of the histories the watch keeps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoundWatch {
+    pub device_id: DeviceId,
+    pub data_keys: Vec<u16>,
+}
 
 /// Binds a watch the first time: the watch remembers `device_id` and answers with its device info.
-pub fn identity_create_request(device_id: u32) -> Result<Vec<u8>, Error> {
+pub fn identity_create_request(device_id: DeviceId) -> Result<Vec<u8>, Error> {
     connect_request(IDENTITY_KEY, device_id)
 }
 
 /// Logs in on every later connect with the id the watch was bound with.
-pub fn session_create_request(device_id: u32) -> Result<Vec<u8>, Error> {
+pub fn session_create_request(device_id: DeviceId) -> Result<Vec<u8>, Error> {
     connect_request(SESSION_KEY, device_id)
 }
 
-fn connect_request(key: u8, device_id: u32) -> Result<Vec<u8>, Error> {
+fn connect_request(key: u8, DeviceId(device_id): DeviceId) -> Result<Vec<u8>, Error> {
     let id = i32::try_from(device_id).map_err(|_| Error::DeviceIdOutOfRange { device_id })?;
     request_frame(CONNECT_COMMAND, key, KeyFlag::Create, &id.to_be_bytes())
+}
+
+/// The IDENTITY UPDATE the watch pushes to complete a bind.
+pub fn is_device_info(frame: &Frame) -> bool {
+    !frame.is_reply
+        && frame.command == CONNECT_COMMAND
+        && frame.key == IDENTITY_KEY
+        && frame.key_flag == KeyFlag::Update as u8
+}
+
+/// Reads the status, the device id and the data keys up to their 00 end; the rest of the device info is not read.
+pub fn decode_bound_watch(payload: &[u8]) -> Result<BoundWatch, Error> {
+    decode_status(payload)?;
+    let truncated = Error::TruncatedDeviceInfo {
+        length: payload.len(),
+    };
+    let (device_id, rest) = payload[STATUS_LENGTH..]
+        .split_first_chunk::<DEVICE_ID_LENGTH>()
+        .ok_or(truncated.clone())?;
+    Ok(BoundWatch {
+        device_id: DeviceId(u32::from_be_bytes(*device_id)),
+        data_keys: decode_data_keys(rest).ok_or(truncated)?,
+    })
+}
+
+fn decode_data_keys(mut bytes: &[u8]) -> Option<Vec<u16>> {
+    let mut keys = Vec::new();
+    loop {
+        match bytes {
+            [DATA_KEY_LIST_END, ..] => return Some(keys),
+            [high, low, rest @ ..] => {
+                keys.push(u16::from_be_bytes([*high, *low]));
+                bytes = rest;
+            }
+            _ => return None,
+        }
+    }
+}
+
+/// The watch pushes these without the reply bit and the vendor answers each with an empty frame.
+pub fn is_acknowledged_push(frame: &Frame) -> bool {
+    !frame.is_reply && ACKNOWLEDGED_PUSHES.contains(&(frame.command, frame.key))
 }
 
 /// Bind and login replies: status 00 means accepted.
@@ -86,11 +149,22 @@ pub fn decode_battery(payload: &[u8]) -> Result<u8, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sma::decode_frame;
+
+    const BOUND_DEVICE_INFO: [u8; 15] = [
+        0x00, 0x00, 0x00, 0x00, 0x01, 0x05, 0x02, 0x05, 0x03, 0x05, 0x09, 0x00, 0x52, 0x39, 0x00,
+    ];
+
+    fn frame(flags: u8, command: u8, key: u8, key_flag: KeyFlag) -> Frame {
+        let mut bytes = request_frame(command, key, key_flag, &[]).unwrap();
+        bytes[1] = flags;
+        decode_frame(&bytes).unwrap()
+    }
 
     #[test]
     fn builds_the_documented_bind_request_for_id_1() {
         assert_eq!(
-            identity_create_request(1),
+            identity_create_request(DeviceId(1)),
             Ok(vec![
                 0xAB, 0x01, 0x00, 0x07, 0xD6, 0x72, 0x03, 0x01, 0x20, 0x00, 0x00, 0x00, 0x01
             ])
@@ -100,7 +174,7 @@ mod tests {
     #[test]
     fn builds_the_documented_login_request_for_id_1() {
         assert_eq!(
-            session_create_request(1),
+            session_create_request(DeviceId(1)),
             Ok(vec![
                 0xAB, 0x01, 0x00, 0x07, 0xE5, 0x72, 0x03, 0x02, 0x20, 0x00, 0x00, 0x00, 0x01
             ])
@@ -110,7 +184,7 @@ mod tests {
     #[test]
     fn rejects_a_device_id_beyond_a_signed_32_bit_value() {
         assert_eq!(
-            identity_create_request(u32::MAX),
+            identity_create_request(DeviceId(u32::MAX)),
             Err(Error::DeviceIdOutOfRange {
                 device_id: u32::MAX
             })
@@ -203,5 +277,70 @@ mod tests {
     #[test]
     fn reads_the_battery_percentage() {
         assert_eq!(decode_battery(&[0x55]), Ok(85));
+    }
+
+    #[test]
+    fn reads_the_device_id_and_data_keys_of_a_completed_bind() {
+        assert_eq!(
+            decode_bound_watch(&BOUND_DEVICE_INFO),
+            Ok(BoundWatch {
+                device_id: DeviceId(1),
+                data_keys: vec![0x0502, 0x0503, 0x0509],
+            })
+        );
+    }
+
+    #[test]
+    fn fails_a_bind_whose_device_info_carries_a_refusal() {
+        assert_eq!(
+            decode_bound_watch(&[0x01]),
+            Err(Error::Rejected { status: 1 })
+        );
+    }
+
+    #[test]
+    fn rejects_device_info_too_short_for_the_device_id() {
+        assert_eq!(
+            decode_bound_watch(&BOUND_DEVICE_INFO[..3]),
+            Err(Error::TruncatedDeviceInfo { length: 3 })
+        );
+    }
+
+    #[test]
+    fn rejects_data_keys_without_their_00_end() {
+        assert_eq!(
+            decode_bound_watch(&BOUND_DEVICE_INFO[..7]),
+            Err(Error::TruncatedDeviceInfo { length: 7 })
+        );
+    }
+
+    #[test]
+    fn recognises_the_device_info_push() {
+        assert!(is_device_info(&frame(0x01, 0x03, 0x01, KeyFlag::Update)));
+    }
+
+    #[test]
+    fn does_not_take_a_watch_reset_for_device_info() {
+        assert!(!is_device_info(&frame(0x01, 0x03, 0x01, KeyFlag::Delete)));
+    }
+
+    #[test]
+    fn acknowledges_a_battery_push() {
+        assert!(is_acknowledged_push(&frame(
+            0x01,
+            0x02,
+            0x03,
+            KeyFlag::Update
+        )));
+    }
+
+    #[test]
+    fn does_not_acknowledge_a_reply() {
+        assert!(!is_acknowledged_push(&frame(
+            0x11,
+            0x02,
+            0x03,
+            KeyFlag::Read
+        )));
     }
 }

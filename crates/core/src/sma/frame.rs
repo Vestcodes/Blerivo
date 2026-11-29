@@ -4,6 +4,7 @@ use crate::crc::crc16_arc;
 const HEADER: u8 = 0xAB;
 const HEADER_LENGTH: usize = 9;
 const CHECKSUMMED_FROM: usize = 6;
+const COMMAND_OFFSET: usize = 6;
 const LENGTH_OVERHEAD: usize = 6;
 const KEY_BYTES: usize = 3;
 const REQUEST_FLAGS: u8 = 0x01;
@@ -30,6 +31,14 @@ pub struct Frame {
     pub is_reply: bool,
     pub is_nack: bool,
     pub payload: Vec<u8>,
+}
+
+impl Frame {
+    /// A reply repeats the command, key and key flag of the request it answers.
+    pub fn answers(&self, request: &[u8]) -> bool {
+        let key = [self.command, self.key, self.key_flag];
+        self.is_reply && request.get(COMMAND_OFFSET..HEADER_LENGTH) == Some(key.as_slice())
+    }
 }
 
 /// `[AB][flags][length u16 BE][CRC-16/ARC u16 BE][command][key][key flag][payload]`.
@@ -254,5 +263,34 @@ mod tests {
             assembler.push(&BATTERY_READ[5..]),
             Err(Error::ContinuationWithoutStart)
         );
+    }
+
+    #[test]
+    fn answers_the_request_it_repeats() {
+        let mut reply = BATTERY_READ;
+        reply[1] = 0x11;
+
+        assert!(decode_frame(&reply).unwrap().answers(&BATTERY_READ));
+    }
+
+    #[test]
+    fn does_not_take_a_push_for_an_answer() {
+        assert!(!decode_frame(&BATTERY_READ).unwrap().answers(&BATTERY_READ));
+    }
+
+    #[test]
+    fn tells_a_delete_reply_from_a_read_reply() {
+        let mut delete_reply = request_frame(0x02, 0x03, KeyFlag::Delete, &[]).unwrap();
+        delete_reply[1] = 0x11;
+
+        assert!(!decode_frame(&delete_reply).unwrap().answers(&BATTERY_READ));
+    }
+
+    #[test]
+    fn tells_replies_to_different_keys_apart() {
+        let mut version_reply = request_frame(0x02, 0x04, KeyFlag::Read, &[]).unwrap();
+        version_reply[1] = 0x11;
+
+        assert!(!decode_frame(&version_reply).unwrap().answers(&BATTERY_READ));
     }
 }

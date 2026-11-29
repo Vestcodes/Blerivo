@@ -14,6 +14,7 @@ pub enum Error {
     UtcOffsetOutOfRange { minutes: i16 },
     YearOutOfRange { year: u16 },
     InvalidRecordLength { length: usize, record_length: usize },
+    TruncatedDeviceInfo { length: usize },
 }
 
 impl fmt::Display for Error {
@@ -65,6 +66,12 @@ impl fmt::Display for Error {
                 write!(
                     formatter,
                     "{length} bytes are not whole {record_length}-byte records"
+                )
+            }
+            Error::TruncatedDeviceInfo { length } => {
+                write!(
+                    formatter,
+                    "device info of {length} bytes ends before its data keys do"
                 )
             }
         }
