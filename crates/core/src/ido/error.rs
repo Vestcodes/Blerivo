@@ -13,6 +13,7 @@ pub enum Error {
     MissingCharacteristic { uuid: u16 },
     BindFailed,
     AlreadyBound,
+    InvalidSavedState,
     BindCodeRequired { digits: u8 },
     BindRefused,
     HealthReplyOutOfStep,
@@ -67,6 +68,7 @@ impl fmt::Display for Error {
             }
             Error::BindFailed => write!(formatter, "watch failed the bind"),
             Error::AlreadyBound => write!(formatter, "watch is already bound"),
+            Error::InvalidSavedState => write!(formatter, "saved state is not an ido pairing"),
             Error::BindCodeRequired { digits } => write!(
                 formatter,
                 "watch wants the {digits}-digit code it shows typed in, which a session cannot ask for"
