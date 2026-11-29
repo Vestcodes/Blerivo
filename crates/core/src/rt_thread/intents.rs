@@ -119,9 +119,8 @@ impl AppMessage {
     }
 }
 
-/// The message as `msg_recv_ubjson` calls, cut into `slice_size`-byte slices (block size less 196).
-pub fn app_message_requests(
-    first_packet_id: u8,
+/// The message text cut into `slice_size`-byte slices (block size less 196), each the input of one call.
+pub fn app_message_slices(
     message: &AppMessage,
     slice_size: usize,
     sent_at_ms: u64,
@@ -134,8 +133,7 @@ pub fn app_message_requests(
     let total = text.len();
     let mut sent = 0;
     text.chunks(slice_size.max(1))
-        .zip(0u8..)
-        .map(|(slice, offset)| {
+        .map(|slice| {
             sent += slice.len();
             let content = Ubjson::object(vec![
                 ("app", Ubjson::String(message.app.id().to_owned())),
@@ -158,13 +156,14 @@ pub fn app_message_requests(
                     ]),
                 ),
             ]);
-            encode_request(
-                first_packet_id.wrapping_add(offset),
-                MESSAGE_TO_WATCH,
-                &encode_ubjson(&envelope),
-            )
+            encode_ubjson(&envelope)
         })
         .collect()
+}
+
+/// One slice as a `msg_recv_ubjson` call; the phone sends the next slice once the watch keeps this one.
+pub fn app_message_request(packet_id: u8, slice: &[u8]) -> Vec<u8> {
+    encode_request(packet_id, MESSAGE_TO_WATCH, slice)
 }
 
 fn integer(count: usize) -> Ubjson {
@@ -356,10 +355,8 @@ fn json_member(value: &Value, name: &'static str) -> Result<i64, Error> {
 mod tests {
     use super::*;
 
-    const INPUT_START: usize = 5 + MESSAGE_TO_WATCH.len() + 2;
-
-    fn envelope(request: &[u8]) -> Ubjson {
-        decode_ubjson(&request[INPUT_START..]).expect("valid UBJSON")
+    fn envelope(slice: &[u8]) -> Ubjson {
+        decode_ubjson(slice).expect("valid UBJSON")
     }
 
     fn incoming(slice: &[u8], index: i64, total: i64) -> Vec<u8> {
@@ -390,9 +387,8 @@ mod tests {
 
     #[test]
     fn wraps_the_account_id_for_the_settings_app() {
-        let requests =
-            app_message_requests(0x10, &AppMessage::set_account_id("u-42", 7), 4_000, 1_000);
-        let content = envelope(&requests[0])
+        let slices = app_message_slices(&AppMessage::set_account_id("u-42", 7), 4_000, 1_000);
+        let content = envelope(&slices[0])
             .get("body")
             .and_then(|body| body.get("content"))
             .cloned();
@@ -417,8 +413,8 @@ mod tests {
 
     #[test]
     fn addresses_the_envelope_from_the_phone_to_the_app() {
-        let requests = app_message_requests(0x10, &AppMessage::battery_query(1), 4_000, 0);
-        let envelope = envelope(&requests[0]);
+        let slices = app_message_slices(&AppMessage::battery_query(1), 4_000, 0);
+        let envelope = envelope(&slices[0]);
 
         assert_eq!(
             (
@@ -435,24 +431,30 @@ mod tests {
 
     #[test]
     fn cuts_a_long_message_into_numbered_slices() {
-        let requests = app_message_requests(0xFF, &AppMessage::fitness_sync(3), 20, 0);
-        let indexes: Vec<_> = requests
+        let slices = app_message_slices(&AppMessage::fitness_sync(3), 20, 0);
+        let indexes: Vec<_> = slices
             .iter()
-            .map(|request| {
-                (
-                    request[3],
-                    envelope(request)
-                        .get("body")
-                        .and_then(|body| body.get("content"))
-                        .and_then(|content| content.get("index"))
-                        .and_then(Ubjson::as_i64),
-                )
+            .map(|slice| {
+                envelope(slice)
+                    .get("body")
+                    .and_then(|body| body.get("content"))
+                    .and_then(|content| content.get("index"))
+                    .and_then(Ubjson::as_i64)
             })
             .collect();
 
+        assert_eq!(indexes, vec![Some(20), Some(40), Some(42)]);
+    }
+
+    #[test]
+    fn sends_a_slice_as_a_msg_recv_ubjson_call() {
         assert_eq!(
-            indexes,
-            vec![(0xFF, Some(20)), (0x00, Some(40)), (0x01, Some(42))]
+            app_message_request(0xFF, b"{}"),
+            [
+                &[0x01, 0x00, 0x01, 0xFF, 0x10][..],
+                b"msg_recv_ubjson\x00\x01{}"
+            ]
+            .concat()
         );
     }
 
