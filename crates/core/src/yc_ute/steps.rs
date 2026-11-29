@@ -4,7 +4,8 @@ use super::features::{EB_STEPS_AND_EC_SLEEP, STEP_RUN_WALK};
 use super::frame::{date_at, u16_at, u24_at, unexpected};
 use super::history::{history_request, midnight};
 use super::{Command, Error, FeatureBits};
-use crate::time::LocalDate;
+use crate::readings::{InstantOutOfRange, Sample, StepSample, slot_samples};
+use crate::time::{LocalDate, LocalDay, MinuteOfDay, UtcOffset};
 
 const B2_STEPS: u8 = 0xB2;
 const EB_STEPS: u8 = 0xEB;
@@ -24,6 +25,7 @@ const EB_HOUR_OFFSET: usize = 6;
 const EB_STEPS_OFFSET: usize = 7;
 const EB_DISTANCE_OFFSET: usize = 9;
 const EB_CALORIES_OFFSET: usize = 11;
+const MINUTES_PER_HOUR: u16 = 60;
 /// The vendor skips B2 records whose year renders as 000x, an unset date.
 const FIRST_SET_YEAR: u16 = 10;
 
@@ -146,6 +148,28 @@ impl StepSync {
         }
         Ok(None)
     }
+}
+
+/// Each hour becomes one 60-minute step sample.
+pub fn step_samples(
+    hours: &[HourSteps],
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    hours
+        .iter()
+        .map(|hour| {
+            let local_day = LocalDay {
+                date: hour.date,
+                offset,
+            };
+            let slot = StepSample {
+                starts_at: MinuteOfDay::at(u16::from(hour.hour), 0),
+                steps: hour.steps,
+            };
+            slot_samples(local_day, &[slot], MINUTES_PER_HOUR)
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(|samples| samples.concat())
 }
 
 fn b2_record(frame: &[u8], detail: StepDetail) -> Option<HourSteps> {
@@ -317,6 +341,25 @@ mod tests {
             Err(Error::UnexpectedFrame {
                 frame: B2_RECORD.to_vec()
             })
+        );
+    }
+
+    #[test]
+    fn turns_each_hour_into_a_one_hour_step_sample() {
+        let hour = HourSteps {
+            date: NOVEMBER_29_2026,
+            hour: 8,
+            steps: 1_234,
+            detail: StepDetail::StepsOnly,
+        };
+
+        assert_eq!(
+            step_samples(&[hour], UtcOffset { minutes: 330 }),
+            Ok(vec![Sample {
+                start: crate::time::UnixSeconds(1_795_919_400),
+                end: crate::time::UnixSeconds(1_795_923_000),
+                measurement: crate::readings::Measurement::StepCount(1_234),
+            }])
         );
     }
 }

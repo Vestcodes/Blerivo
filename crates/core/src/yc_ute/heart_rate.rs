@@ -3,10 +3,10 @@ use std::ops::RangeInclusive;
 
 use super::features::{F7_HEART_RATE, FIVE_MINUTE_VITAL_BLOCKS, PER_MINUTE_VITALS};
 use super::frame::{date_at, unexpected};
-use super::history::{BlockEnd, BlockStep, history_request};
+use super::history::{BlockEnd, BlockStep, block_samples, history_request};
 use super::{Command, Error, FeatureBits};
-use crate::readings::HeartRateSample;
-use crate::time::{LocalDate, LocalDateTime, MinuteOfDay};
+use crate::readings::{HeartRateSample, InstantOutOfRange, Measurement, Sample};
+use crate::time::{LocalDate, LocalDateTime, MinuteOfDay, UtcOffset};
 
 const E6_HEART_RATE: u8 = 0xE6;
 const F7_HEART_RATE_COMMAND: u8 = 0xF7;
@@ -153,6 +153,24 @@ impl HeartRateBlockSync {
             _ => Err(unexpected(frame)),
         }
     }
+}
+
+/// e6 records carry no slot length, so only blocks become samples.
+pub fn heart_rate_block_samples(
+    blocks: &[HeartRateBlock],
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    blocks
+        .iter()
+        .map(|block| {
+            let measurements = block
+                .bpm
+                .iter()
+                .map(|bpm| bpm.map(|bpm| Measurement::HeartRate { bpm }));
+            block_samples(block.end, block.step, measurements, offset)
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(|samples| samples.concat())
 }
 
 pub(super) fn valid_bpm(bpm: u8) -> Option<u8> {
@@ -323,6 +341,29 @@ mod tests {
             Err(Error::UnexpectedFrame {
                 frame: vec![0xE6, 0x11]
             })
+        );
+    }
+
+    #[test]
+    fn turns_block_readings_into_heart_rate_samples_one_step_long() {
+        let mut bpm = vec![None; 11];
+        bpm.push(Some(80));
+        let block = HeartRateBlock {
+            end: BlockEnd {
+                date: NOVEMBER_29_2026,
+                hour: 10,
+            },
+            step: BlockStep::TenMinutes,
+            bpm,
+        };
+
+        assert_eq!(
+            heart_rate_block_samples(&[block], UtcOffset { minutes: 330 }),
+            Ok(vec![Sample {
+                start: crate::time::UnixSeconds(1_795_926_600),
+                end: crate::time::UnixSeconds(1_795_927_200),
+                measurement: Measurement::HeartRate { bpm: 80 },
+            }])
         );
     }
 }

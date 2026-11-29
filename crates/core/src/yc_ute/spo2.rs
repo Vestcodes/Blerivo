@@ -2,9 +2,10 @@ use std::mem::take;
 
 use super::features::{FIVE_MINUTE_VITAL_BLOCKS, PER_MINUTE_VITALS};
 use super::frame::unexpected;
-use super::history::{BlockEnd, BlockStep, XorCheck, history_request};
+use super::history::{BlockEnd, BlockStep, XorCheck, block_samples, history_request};
 use super::{Command, Error, FeatureBits};
-use crate::time::LocalDateTime;
+use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use crate::time::{LocalDateTime, UtcOffset};
 
 const SPO2: u8 = 0x34;
 const BLOCKS: u8 = 0xFA;
@@ -91,6 +92,24 @@ impl Spo2BlockSync {
             _ => Err(unexpected(frame)),
         }
     }
+}
+
+/// Raw percentages, one step long each.
+pub fn spo2_block_samples(
+    blocks: &[Spo2Block],
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    blocks
+        .iter()
+        .map(|block| {
+            let measurements = block
+                .percent
+                .iter()
+                .map(|percent| percent.map(|percent| Measurement::OxygenSaturation { percent }));
+            block_samples(block.end, block.step, measurements, offset)
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(|samples| samples.concat())
 }
 
 /// 0 and ff mean no reading.
@@ -203,6 +222,30 @@ mod tests {
             Err(Error::UnexpectedFrame {
                 frame: BLOCK[..19].to_vec()
             })
+        );
+    }
+
+    #[test]
+    fn turns_block_readings_into_oxygen_saturation_samples() {
+        let mut percent = vec![None; 11];
+        percent.push(Some(97));
+        let block = Spo2Block {
+            end: BlockEnd {
+                date: LocalDate {
+                    year: 2026,
+                    month: 11,
+                    day: 29,
+                },
+                hour: 10,
+            },
+            step: BlockStep::TenMinutes,
+            percent,
+        };
+        let samples = spo2_block_samples(&[block], UtcOffset { minutes: 330 }).unwrap();
+
+        assert_eq!(
+            samples[0].measurement,
+            Measurement::OxygenSaturation { percent: 97 }
         );
     }
 }

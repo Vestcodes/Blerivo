@@ -6,8 +6,10 @@ use super::frame::{DATE_LENGTH, date_at, require_length, unexpected};
 use super::heart_rate::valid_bpm;
 use super::history::XorCheck;
 use super::spo2::present_percent;
-use crate::readings::{HeartRateSample, Spo2Sample};
-use crate::time::{LocalDate, MinuteOfDay};
+use crate::readings::{
+    HeartRateSample, InstantOutOfRange, Sample, SlotReading, Spo2Sample, slot_samples,
+};
+use crate::time::{LocalDate, LocalDay, MinuteOfDay, UtcOffset};
 
 const HEART_RATE: u8 = 0xF7;
 const SPO2: u8 = 0x34;
@@ -17,6 +19,7 @@ const DAY_INDEX_LOW_OFFSET: usize = 3;
 const PACKET_INDEX_LOW_OFFSET: usize = 5;
 const PAYLOAD_OFFSET: usize = 6;
 const FIRST_INDEX: u8 = 0x01;
+const MINUTE_SLOT: u16 = 1;
 
 /// A per-minute reading and the command its packets arrive under.
 pub trait MinuteReading: Sized {
@@ -108,6 +111,23 @@ impl<R: MinuteReading> MinuteSync<R> {
         }
         self.days.push(Vec::new());
     }
+}
+
+/// Each reading covers its own minute.
+pub fn minute_samples<R: SlotReading>(
+    days: &[MinuteDay<R>],
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    days.iter()
+        .map(|day| {
+            let local_day = LocalDay {
+                date: day.date,
+                offset,
+            };
+            slot_samples(local_day, &day.readings, MINUTE_SLOT)
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(|samples| samples.concat())
 }
 
 fn minute_day<R: MinuteReading>(block: &[u8]) -> Result<MinuteDay<R>, Error> {
@@ -262,6 +282,27 @@ mod tests {
             Err(Error::UnexpectedFrame {
                 frame: vec![0x34, 0xED, 0x00]
             })
+        );
+    }
+
+    #[test]
+    fn anchors_each_minute_on_its_local_day() {
+        let day = MinuteDay {
+            date: LocalDate {
+                year: 2026,
+                month: 11,
+                day: 29,
+            },
+            readings: vec![heart_rate(1, 72)],
+        };
+
+        assert_eq!(
+            minute_samples(&[day], UtcOffset { minutes: 330 }),
+            Ok(vec![Sample {
+                start: crate::time::UnixSeconds(1_795_890_660),
+                end: crate::time::UnixSeconds(1_795_890_720),
+                measurement: crate::readings::Measurement::HeartRate { bpm: 72 },
+            }])
         );
     }
 }
