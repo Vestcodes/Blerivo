@@ -80,6 +80,22 @@ pub fn encode_varint_field(number: u32, value: u64, out: &mut Vec<u8>) {
     encode_varint(value, out);
 }
 
+/// `sint32` uses zig-zag encoding so small negative numbers stay short.
+pub fn encode_sint32_field(number: u32, value: i32, out: &mut Vec<u8>) {
+    let zigzag = ((value << 1) ^ (value >> 31)) as u32;
+    encode_varint_field(number, u64::from(zigzag), out);
+}
+
+pub fn find_all_bytes<'a>(fields: &[Field<'a>], number: u32) -> Vec<&'a [u8]> {
+    fields
+        .iter()
+        .filter_map(|field| match field.value {
+            WireValue::LengthDelimited(bytes) if field.number == number => Some(bytes),
+            _ => None,
+        })
+        .collect()
+}
+
 pub fn encode_bytes_field(number: u32, bytes: &[u8], out: &mut Vec<u8>) {
     encode_varint(
         u64::from(number) << WIRE_TYPE_BITS | u64::from(LENGTH_DELIMITED),
@@ -154,6 +170,21 @@ mod tests {
         encode_bytes_field(3, &[0x08, 0x01], &mut out);
 
         assert_eq!(out, vec![0x1A, 0x02, 0x08, 0x01]);
+    }
+
+    #[test]
+    fn zigzag_encodes_a_negative_sint32() {
+        let mut out = Vec::new();
+        encode_sint32_field(2, -14, &mut out);
+
+        assert_eq!(out, vec![0x10, 0x1B]);
+    }
+
+    #[test]
+    fn finds_every_repeated_bytes_field_in_order() {
+        let fields = decode_fields(&[0x0A, 0x01, 0xAA, 0x10, 0x01, 0x0A, 0x01, 0xBB]).unwrap();
+
+        assert_eq!(find_all_bytes(&fields, 1), vec![&[0xAA][..], &[0xBB][..]]);
     }
 
     #[test]
