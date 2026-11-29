@@ -8,6 +8,12 @@ pub enum Error {
     ValueLengthMismatch { declared: usize, actual: usize },
     ChecksumMismatch { declared: u32, computed: u32 },
     ContinuationWithoutStart,
+    UnknownChecksumMode { mode: u8 },
+    YearOutOfRange { year: u16 },
+    UtcOffsetOutOfRange { minutes: i16 },
+    ValueTooShort { length: usize, minimum: usize },
+    UnknownBindAnswer { kind: u8, result: u8 },
+    UnsupportedReport { command: u8, key: u8 },
 }
 
 impl fmt::Display for Error {
@@ -35,6 +41,33 @@ impl fmt::Display for Error {
             ),
             Error::ContinuationWithoutStart => {
                 write!(formatter, "continuation chunk arrived before a frame start")
+            }
+            Error::UnknownChecksumMode { mode } => {
+                write!(formatter, "checksum mode {mode} is not 0 or 1")
+            }
+            Error::YearOutOfRange { year } => {
+                write!(formatter, "year {year} is outside 2000 to 2063")
+            }
+            Error::UtcOffsetOutOfRange { minutes } => {
+                write!(
+                    formatter,
+                    "UTC offset of {minutes} minutes does not fit a signed byte of quarter hours"
+                )
+            }
+            Error::ValueTooShort { length, minimum } => {
+                write!(
+                    formatter,
+                    "value of {length} bytes is shorter than {minimum}"
+                )
+            }
+            Error::UnknownBindAnswer { kind, result } => {
+                write!(
+                    formatter,
+                    "bind answer type {kind} result {result} is not documented"
+                )
+            }
+            Error::UnsupportedReport { command, key } => {
+                write!(formatter, "report {command:#04x}/{key:#04x} is not decoded")
             }
         }
     }
