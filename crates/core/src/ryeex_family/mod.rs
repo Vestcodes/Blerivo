@@ -28,7 +28,7 @@ pub(crate) use brief::block_key_query;
 pub(crate) use fields::{bytes, int32, narrow, number, numbers, text};
 pub(crate) use packet::{ACK_PACKET, COMMAND_PACKET, control_header};
 pub(crate) use samples::{
-    heart_rate_measurement, oxygen_measurement, reading_samples, series_samples, sleep_samples,
-    step_samples, stress_samples,
+    energy_samples, heart_rate_measurement, oxygen_measurement, reading_samples, series_samples,
+    sleep_samples, step_samples, stress_samples,
 };
 pub(crate) use transfer::packet_numbers;

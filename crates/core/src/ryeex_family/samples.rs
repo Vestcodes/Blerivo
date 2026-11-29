@@ -1,5 +1,5 @@
 use super::{Readings, Series, Sleep};
-use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use crate::readings::{InstantOutOfRange, Measurement, Sample, joules_from_calories};
 use crate::time::UnixSeconds;
 
 const LOWEST_STRESS_SCORE: u32 = 1;
@@ -27,6 +27,24 @@ pub(crate) fn series_samples(
         .zip(&series.items)
         .map(|(index, &value)| span(midnight + index * interval, interval, measurement(value)))
         .collect()
+}
+
+/// Calories per interval as energy of unstated kind; an interval with none burned gives no sample.
+pub(crate) fn energy_samples(
+    series: &Series,
+    midnight: i64,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    let samples = series_samples(series, midnight, energy_burned)?;
+    Ok(samples
+        .into_iter()
+        .filter(|sample| sample.measurement != energy_burned(0))
+        .collect())
+}
+
+fn energy_burned(calories: u32) -> Measurement {
+    Measurement::EnergyBurned {
+        joules: joules_from_calories(calories),
+    }
 }
 
 /// Each reading lasts one interval from its offset; a value above 255 yields no sample.
@@ -114,6 +132,44 @@ mod tests {
     use super::*;
 
     const MIDNIGHT_IN_INDIA: i64 = 1_795_890_600;
+
+    #[test]
+    fn gives_each_nonzero_calorie_item_as_joules_over_its_interval() {
+        let calories = Series {
+            interval_seconds: 300,
+            total: 7_500,
+            items: vec![0, 1_000, 2_150, 500],
+        };
+
+        assert_eq!(
+            energy_samples(&calories, MIDNIGHT_IN_INDIA),
+            Ok(vec![
+                energy(MIDNIGHT_IN_INDIA + 300, 4_184),
+                energy(MIDNIGHT_IN_INDIA + 600, 8_996),
+                energy(MIDNIGHT_IN_INDIA + 900, 2_092),
+            ])
+        );
+    }
+
+    #[test]
+    fn gives_calories_without_an_interval_no_time() {
+        let calories = Series {
+            interval_seconds: 0,
+            total: 10,
+            items: vec![10],
+        };
+
+        assert_eq!(energy_samples(&calories, MIDNIGHT_IN_INDIA), Ok(vec![]));
+    }
+
+    fn energy(start: i64, joules: u32) -> Sample {
+        let start = u32::try_from(start).unwrap_or(0);
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(start + 300),
+            measurement: Measurement::EnergyBurned { joules },
+        }
+    }
 
     #[test]
     fn gives_steps_without_an_interval_no_time() {

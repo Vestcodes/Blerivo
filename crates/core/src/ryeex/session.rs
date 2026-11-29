@@ -867,12 +867,13 @@ mod tests {
     const HEARTBEAT_ANSWER: &str = "6bfc97351886338d7dec36d2f0199ea9165b";
     const HEALTH_QUERY: &str = "6bfc97431786a68e5de23fc3e00382a37cb2c42cbc";
     const HEALTH_REPLY: &str = concat!(
-        "6bfc97431786a6868feb36d2f0199ea95c15f4f76dd3982ee3330823273f06021d60a22906c75fd532",
+        "6bfc97431786a686d6e836d2f0199ea95c22f4f76dd3982ee3330823273f06021d60a22906c75fd532",
         "cd7f392e2a16fda64208602f659f5604e937daff52f97e4801c1d8415b9944cf031b474182fde1a7b5",
-        "8493af6ca2ff3c1c5152038f6992d3d7e40b13876131285f0363c88c471c8504fd5de6ad8a110f9086",
-        "0473932ad6d741d7c7cff799b48f139b5fc0dddae4df8b756770a96afbbbe8e0be0a570a401d1fb2e9",
-        "3a9541a4fd99149ab8e3d69fbe9a06a9b775cde646333925006677e30a3db33e0d8e8b2e1de3570eba",
-        "5daf2352748865f35db057ecbd0653e2b435f1f9c1e3bc"
+        "8493af6ca2ff3c1c5152038f6992d3d7e40b138f5139285f0363c88c471c8504fd5de6ad8a110f9086",
+        "0473932ad6d741d7c749dfe389c7b994b15036f4deba99786e39ca40eeb98d8094184a0a755e42eeb0",
+        "6dd0118ccc8b88aaa69ad7e5bff2e8a397911ccf6e3d632c40dc9ca9205ca1330ef5eae3d1a92862c9",
+        "3d994a40a45f54d10f99679c8c2e7b089d41a4c9f8a49da7822770b807f328ce8c31c64cba2da418c1",
+        "803393ed4f729694dcd9017e31fbe916fcee4cdb19a729"
     );
     const FINALIZE_QUERY: &str = "6bfc974f1886a98e59e23fc3e0038ea378d0f7957ad1bddd95";
     const FINALIZE_REPLY: &str = "6bfc974f1886a98651e23fc3e00186791d";
@@ -1078,6 +1079,16 @@ mod tests {
                     MIDNIGHT_IN_INDIA + 600,
                     300,
                     Measurement::Distance { meters: 40 }
+                ),
+                sample(
+                    MIDNIGHT_IN_INDIA + 300,
+                    300,
+                    Measurement::EnergyBurned { joules: 4184 }
+                ),
+                sample(
+                    MIDNIGHT_IN_INDIA + 600,
+                    300,
+                    Measurement::EnergyBurned { joules: 8996 }
                 ),
                 sample(
                     MIDNIGHT_IN_INDIA + 28_800,
