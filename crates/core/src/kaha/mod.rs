@@ -7,6 +7,7 @@ mod history;
 mod session;
 mod sleep;
 mod steps;
+mod sync;
 mod system;
 mod vitals;
 
@@ -19,6 +20,7 @@ pub use steps::{
     TodaySteps, decode_five_minute_steps, decode_today_steps, five_minute_steps_request,
     today_steps_request,
 };
+pub use sync::{History, HistoryDays};
 pub use system::{
     decode_device_time, get_device_time_command, set_device_time_command, set_phone_type_command,
 };
