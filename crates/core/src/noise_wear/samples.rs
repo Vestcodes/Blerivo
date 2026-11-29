@@ -1,5 +1,8 @@
-use super::{Activity, ActivityData, Readings, Series, Sleep};
-use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use super::{Activity, ActivityData};
+use crate::readings::{InstantOutOfRange, Sample};
+use crate::ryeex_family::{
+    heart_rate_measurement, oxygen_measurement, reading_samples, sleep_samples, step_samples,
+};
 use crate::time::{UnixSeconds, UtcOffset};
 
 const SECONDS_PER_DAY: i64 = 86_400;
@@ -26,95 +29,20 @@ pub fn activity_samples(
     }
 }
 
-/// Item `i` covers `[i × interval, (i + 1) × interval)`; without an interval the items have no time.
-fn step_samples(series: &Series, midnight: i64) -> Result<Vec<Sample>, InstantOutOfRange> {
-    let interval = i64::from(series.interval_seconds);
-    if interval == 0 {
-        return Ok(Vec::new());
-    }
-    (0..)
-        .zip(&series.items)
-        .map(|(index, &steps)| {
-            span(
-                midnight + index * interval,
-                interval,
-                Measurement::StepCount(steps),
-            )
-        })
-        .collect()
-}
-
-/// Each reading lasts one interval from its offset; a value above 255 yields no sample.
-fn reading_samples(
-    readings: &Readings,
-    midnight: i64,
-    measurement: fn(u8) -> Measurement,
-) -> Result<Vec<Sample>, InstantOutOfRange> {
-    let interval = i64::from(readings.summary.interval_seconds);
-    readings
-        .items
-        .iter()
-        .filter_map(|reading| {
-            u8::try_from(reading.value).ok().map(|value| {
-                span(
-                    midnight + i64::from(reading.offset_seconds),
-                    interval,
-                    measurement(value),
-                )
-            })
-        })
-        .collect()
-}
-
-fn heart_rate_measurement(bpm: u8) -> Measurement {
-    Measurement::HeartRate { bpm }
-}
-
-fn oxygen_measurement(percent: u8) -> Measurement {
-    Measurement::OxygenSaturation { percent }
-}
-
-/// Segments follow each other from the sleep's start; an empty segment yields no sample.
-fn sleep_samples(sleep: &Sleep) -> Result<Vec<Sample>, InstantOutOfRange> {
-    let mut start = i64::from(sleep.start.0);
-    let mut samples = Vec::new();
-    for segment in sleep.segments.iter() {
-        let duration = i64::from(segment.duration_seconds);
-        if duration > 0 {
-            samples.push(span(start, duration, Measurement::Sleep(segment.stage))?);
-        }
-        start += duration;
-    }
-    Ok(samples)
-}
-
 fn local_midnight(at: UnixSeconds, offset: UtcOffset) -> i64 {
     let offset_seconds = i64::from(offset.minutes) * SECONDS_PER_MINUTE;
     let local = i64::from(at.0) + offset_seconds;
     local - local.rem_euclid(SECONDS_PER_DAY) - offset_seconds
 }
 
-fn span(start: i64, length: i64, measurement: Measurement) -> Result<Sample, InstantOutOfRange> {
-    Ok(Sample {
-        start: instant(start)?,
-        end: instant(start + length)?,
-        measurement,
-    })
-}
-
-fn instant(seconds: i64) -> Result<UnixSeconds, InstantOutOfRange> {
-    u32::try_from(seconds)
-        .map(UnixSeconds)
-        .map_err(|_| InstantOutOfRange)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::noise_wear::{
-        Reading, SleepDurations, SleepSegment, Summary, Temperature, TimeZone,
+        Reading, Readings, Series, Sleep, SleepDurations, SleepSegment, Summary, Temperature,
+        TimeZone,
     };
-    use crate::readings::SleepStage;
+    use crate::readings::{Measurement, SleepStage};
 
     const INDIA: UtcOffset = UtcOffset { minutes: 330 };
     const MIDNIGHT_IN_INDIA: u32 = 1_795_890_600;
@@ -222,13 +150,6 @@ mod tests {
     }
 
     #[test]
-    fn gives_steps_without_an_interval_no_time() {
-        let steps = activity(EIGHT_IN_INDIA, steps(0, vec![10]));
-
-        assert_eq!(activity_samples(&steps, INDIA), Ok(vec![]));
-    }
-
-    #[test]
     fn places_heart_rate_readings_at_their_offset_into_the_day() {
         let heart_rate = activity(
             EIGHT_IN_INDIA,
@@ -310,18 +231,5 @@ mod tests {
         );
 
         assert_eq!(activity_samples(&temperature, INDIA), Ok(vec![]));
-    }
-
-    #[test]
-    fn rejects_a_reading_past_2106() {
-        let late = activity(
-            u32::MAX,
-            ActivityData::BloodOxygen(readings(&[(86_399, 97)])),
-        );
-
-        assert_eq!(
-            activity_samples(&late, UtcOffset { minutes: 0 }),
-            Err(InstantOutOfRange)
-        );
     }
 }

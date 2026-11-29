@@ -1,7 +1,9 @@
 use super::clock::decode_time_zone;
 use super::{Error, TimeZone};
 use crate::protobuf::{Field, decode_fields, find_all_bytes, find_bytes, find_fixed32};
-use crate::ryeex_family::{int32, number, numbers};
+use crate::ryeex_family::{
+    CurvePoint, SportCurve, SportHeartRate, SportPace, SportTotals, int32, number, numbers,
+};
 use crate::time::UnixSeconds;
 
 const RECORD_FIELD: u32 = 1;
@@ -28,61 +30,7 @@ const PACE_KM_FIELD: u32 = 20;
 const ITEM_HEART_RATE_FIELD: u32 = 1;
 const ITEM_PACE_FIELD: u32 = 2;
 
-/// One workout; `sport_type` is the vendor's code (1 outdoor run, 2 outdoor walk, ...).
-#[derive(Debug, Clone, PartialEq)]
-pub struct SportRecord {
-    pub session_id: u32,
-    pub sport_type: u32,
-    pub zone: TimeZone,
-    pub start: UnixSeconds,
-    pub end: UnixSeconds,
-    pub duration_seconds: u32,
-    pub totals: SportTotals,
-    pub heart_rate: SportHeartRate,
-    pub pace: SportPace,
-    pub curve: SportCurve,
-}
-
-/// Calories in cal (1000 to a kcal); distance in metres only by inference.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SportTotals {
-    pub calories_cal: u32,
-    pub distance_m: u32,
-    pub steps: u32,
-}
-
-/// Six zone durations; the vendor app adds the first two as warm-up, then fat burn, aerobic, anaerobic, extreme.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SportHeartRate {
-    pub max_bpm: u32,
-    pub min_bpm: u32,
-    pub average_bpm: u32,
-    pub zone_seconds: Vec<u32>,
-}
-
-/// Values whose units the facts do not state.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SportPace {
-    pub step_frequency: u32,
-    pub stride: u32,
-    pub average_speed: f32,
-    pub average_pace: u32,
-    pub per_km: Vec<u32>,
-}
-
-/// Points `interval` apart, a unit the facts do not state.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SportCurve {
-    pub interval: u32,
-    pub points: Vec<CurvePoint>,
-}
-
-/// A heart rate of 0 means no value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CurvePoint {
-    pub heart_rate_bpm: i32,
-    pub pace: i32,
-}
+pub type SportRecord = crate::ryeex_family::SportRecord<TimeZone>;
 
 /// The value of a FETCH_SPORT_DATA response or a MONITOR_SPORT_RECORD request.
 pub fn decode_sport_result(value: &[u8]) -> Result<SportRecord, Error> {
@@ -102,20 +50,6 @@ pub fn decode_sport_result(value: &[u8]) -> Result<SportRecord, Error> {
         pace: decode_pace(&fields)?,
         curve: decode_curve(&fields)?,
     })
-}
-
-/// A result with the session id of the record before it only adds curve points to that record.
-pub fn merge_sport_records(records: Vec<SportRecord>) -> Vec<SportRecord> {
-    let mut merged: Vec<SportRecord> = Vec::new();
-    for record in records {
-        match merged.last_mut() {
-            Some(previous) if previous.session_id == record.session_id => {
-                previous.curve.points.extend(record.curve.points);
-            }
-            _ => merged.push(record),
-        }
-    }
-    merged
 }
 
 fn decode_totals(fields: &[Field<'_>]) -> Result<SportTotals, Error> {
@@ -172,7 +106,6 @@ mod tests {
         "a10f40882748f02e50a001585f60aa01685a708c01783c787878ac0278d80478f40378dc0180013c8a0105",
         "087810e8028a010d080010ffffffffffffffffff019501000028419801d702a20104d402d902"
     );
-    const CONTINUATION: &str = "0a0b10078a010608820110de02";
 
     fn hex(text: &str) -> Vec<u8> {
         (0..text.len())
@@ -239,27 +172,5 @@ mod tests {
             decode_sport_result(&[]),
             Err(Error::MissingField { field: "record" })
         );
-    }
-
-    #[test]
-    fn adds_a_continuation_to_the_record_before_it() {
-        let continuation = decode_sport_result(&hex(CONTINUATION)).unwrap();
-        let merged = merge_sport_records(vec![run(), continuation]);
-
-        assert_eq!(
-            merged
-                .iter()
-                .map(|record| record.curve.points.clone())
-                .collect::<Vec<_>>(),
-            vec![vec![point(120, 360), point(0, -1), point(130, 350)]]
-        );
-    }
-
-    #[test]
-    fn keeps_records_of_other_sessions_apart() {
-        let mut other = run();
-        other.session_id = 8;
-
-        assert_eq!(merge_sport_records(vec![run(), other]).len(), 2);
     }
 }

@@ -23,10 +23,7 @@ pub use bind::{
 pub use cipher::{AppKeyPair, PairingKey};
 pub use clock::{ClockTime, HourFormat, TimeZone, set_clock_time, sync_runtime};
 pub use error::Error;
-pub use health::{
-    Activity, ActivityData, Energy, HeartRate, Reading, Readings, Series, Sleep, SleepDurations,
-    SleepSegment, Stress, Summary, Temperature, decode_health_result,
-};
+pub use health::{Activity, ActivityData, Energy, decode_health_result};
 pub use history::{delete_fitness_data, fetch_fitness_brief, fetch_health_data, fetch_sport_data};
 pub use message::{
     Cmd, Message, MessageKind, MessageSession, Request, ResponseCode, decode_message, join_parts,
@@ -43,10 +40,11 @@ pub use properties::{
     set_user_profile,
 };
 pub use samples::activity_samples;
-pub use sport::{
-    CurvePoint, SportCurve, SportHeartRate, SportPace, SportRecord, SportTotals,
-    decode_sport_result, merge_sport_records,
-};
+pub use sport::{SportRecord, decode_sport_result};
 pub use transfer::{ChunkSize, IncomingTransfer, OutgoingTransfer};
 
-pub use crate::ryeex_family::{BlockKey, Brief, DataPacket, NextWrites, decode_brief};
+pub use crate::ryeex_family::{
+    BlockKey, Brief, CurvePoint, DataPacket, HeartRate, NextWrites, Reading, Readings, Series,
+    Sleep, SleepDurations, SleepSegment, SportCurve, SportHeartRate, SportPace, SportTotals,
+    Stress, Summary, Temperature, decode_brief, merge_sport_records,
+};

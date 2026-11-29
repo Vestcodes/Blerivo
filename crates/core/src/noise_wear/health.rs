@@ -2,7 +2,10 @@ use super::clock::decode_time_zone;
 use super::{Error, TimeZone};
 use crate::protobuf::{Field, decode_fields, find_all_bytes, find_bytes};
 use crate::readings::SleepStage;
-use crate::ryeex_family::{number, numbers};
+use crate::ryeex_family::{
+    HeartRate, Reading, Readings, Series, Sleep, SleepDurations, SleepSegment, Stress, Summary,
+    Temperature, number, numbers,
+};
 use crate::time::UnixSeconds;
 
 const ACTIVITY_FIELD: u32 = 1;
@@ -68,87 +71,11 @@ pub enum ActivityData {
     NotDecoded,
 }
 
-/// Per-interval amounts; the vendor app adds `3600 / interval` items to each hour of the record date.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Series {
-    pub interval_seconds: u32,
-    pub total: u32,
-    pub items: Vec<u32>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Summary {
-    pub interval_seconds: u32,
-    pub max: u32,
-    pub min: u32,
-    pub avg: u32,
-}
-
-/// `kind` is the item's type field, whose meaning the facts leave open.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Reading {
-    pub offset_seconds: u32,
-    pub value: u32,
-    pub kind: u32,
-}
-
-/// Readings whose offsets count seconds into the day of the activity's timestamp.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Readings {
-    pub summary: Summary,
-    pub items: Vec<Reading>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HeartRate {
-    pub readings: Readings,
-    pub resting_bpm: u32,
-    pub resting_offset_seconds: u32,
-}
-
-/// Stress has no unit in the facts; the vendor app ignores the level ratios.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Stress {
-    pub readings: Readings,
-    pub level_ratios: Vec<u32>,
-}
-
 /// Its items and levels are left out: the facts do not give their field numbers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Energy {
     pub charge: u32,
     pub consume: u32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SleepDurations {
-    pub total_seconds: u32,
-    pub deep_seconds: u32,
-    pub light_seconds: u32,
-    pub awake_seconds: u32,
-    pub rem_seconds: u32,
-}
-
-/// Segments follow each other from `start`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SleepSegment {
-    pub duration_seconds: u32,
-    pub stage: SleepStage,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Sleep {
-    pub start: UnixSeconds,
-    pub end: UnixSeconds,
-    pub durations: SleepDurations,
-    pub segments: Vec<SleepSegment>,
-}
-
-/// Raw values: the facts give neither the scale nor whether skin or body temperature.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Temperature {
-    pub summary: Summary,
-    pub items: Vec<u32>,
 }
 
 /// The value of a FETCH_HEALTH_DATA response or a MONITOR_HEALTH_ACTIVITIES request.
