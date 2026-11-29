@@ -1,0 +1,31 @@
+---
+title: QC ring
+description: Syncs steps, sleep, heart rate, temperature and SpO2.
+type: reference
+---
+
+Found in the boAt Smart Ring Active and other QRing rings. Brand names describe compatibility only.
+
+## What it syncs
+
+- Steps
+- Sleep
+- Heart rate
+- Temperature
+- SpO2
+
+## How a sync runs
+
+Subscribe, send the bind-success frame, set the clock, then pull the history.
+
+## Constructor
+
+```rust
+WatchSession::qc_ring(settings, saved_state)
+```
+
+It takes only `settings` and `saved_state`.
+
+## Limits
+
+No platform limits are documented yet.

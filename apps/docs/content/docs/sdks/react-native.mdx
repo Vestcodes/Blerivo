@@ -1,0 +1,44 @@
+---
+title: React Native
+description: Use Blerivo from React Native.
+type: guide
+---
+
+<Callout type="warn" title="Not published yet">
+`react-native-blerivo` is not on npm yet. Use it from the repository, in `packages/react-native`.
+</Callout>
+
+The React Native turbo module's TypeScript and C++ bindings come from
+[uniffi-bindgen-react-native](https://github.com/jhugman/uniffi-bindgen-react-native) over `blerivo-ffi`. The Rust
+library ships prebuilt inside the package.
+
+## Regenerate the bindings [Terminal]
+
+```bash title="Terminal"
+pnpm --filter react-native-blerivo run generate
+```
+
+## Build the native libraries [Terminal]
+
+iOS needs Xcode and the iOS Rust targets; Android needs the NDK. From `packages/react-native`:
+
+```bash title="Terminal"
+pnpm exec ubrn build ios --config ubrn.config.yaml --release
+pnpm exec ubrn build android --config ubrn.config.yaml --release
+```
+
+## The API
+
+`WatchSession` has one constructor per protocol plus `handle(event)` and `saved_state()`, named in TypeScript style.
+See [Sessions](/concepts/sessions) and [Protocols](/protocols).
+
+<Callout type="info" title="Stub">
+A guide that wires the session to a React Native Bluetooth library is still to be written.
+</Callout>
+
+
+## See also
+
+- [Build Blerivo from source](/get-started/build-from-source)
+- [Sessions](/concepts/sessions)
+- [Protocols](/protocols)
