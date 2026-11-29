@@ -1,0 +1,6 @@
+rust:
+  directory: ../..
+  manifestPath: crates/ffi/Cargo.toml
+bindings:
+  cpp: cpp/generated
+  ts: src/generated
