@@ -43,6 +43,14 @@ sealed class Measurement with _$Measurement {
   /// Active energy burned over the sample's interval, in kilocalories.
   const factory Measurement.activeEnergy({required int kilocalories}) =
       Measurement_ActiveEnergy;
+
+  /// Breaths per minute.
+  const factory Measurement.respiratoryRate({required int breathsPerMinute}) =
+      Measurement_RespiratoryRate;
+
+  /// Heart rate at rest, as the vendor works it out over the day.
+  const factory Measurement.restingHeartRate({required int bpm}) =
+      Measurement_RestingHeartRate;
 }
 
 /// One reading over `[start, end)` in seconds since 1970; a reading at one instant has `start == end`.

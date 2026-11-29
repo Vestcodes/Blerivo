@@ -48,6 +48,14 @@ pub enum Measurement {
     ActiveEnergy {
         kilocalories: u32,
     },
+    /// Breaths per minute.
+    RespiratoryRate {
+        breaths_per_minute: u8,
+    },
+    /// Heart rate at rest, as the vendor works it out over the day.
+    RestingHeartRate {
+        bpm: u8,
+    },
 }
 
 /// One reading over `[start, end)` in seconds since 1970; a reading at one instant has `start == end`.
@@ -111,6 +119,10 @@ impl From<core::Measurement> for Measurement {
             core::Measurement::ActiveEnergy { kilocalories } => {
                 Measurement::ActiveEnergy { kilocalories }
             }
+            core::Measurement::RespiratoryRate { breaths_per_minute } => {
+                Measurement::RespiratoryRate { breaths_per_minute }
+            }
+            core::Measurement::RestingHeartRate { bpm } => Measurement::RestingHeartRate { bpm },
         }
     }
 }
@@ -142,6 +154,10 @@ impl From<Measurement> for core::Measurement {
             Measurement::ActiveEnergy { kilocalories } => {
                 core::Measurement::ActiveEnergy { kilocalories }
             }
+            Measurement::RespiratoryRate { breaths_per_minute } => {
+                core::Measurement::RespiratoryRate { breaths_per_minute }
+            }
+            Measurement::RestingHeartRate { bpm } => core::Measurement::RestingHeartRate { bpm },
         }
     }
 }
@@ -200,6 +216,22 @@ mod tests {
         let energy = Measurement::ActiveEnergy { kilocalories: 85 };
 
         assert_eq!(round_trip(energy), energy);
+    }
+
+    #[test]
+    fn keeps_a_respiratory_rate_both_ways() {
+        let breathing = Measurement::RespiratoryRate {
+            breaths_per_minute: 14,
+        };
+
+        assert_eq!(round_trip(breathing), breathing);
+    }
+
+    #[test]
+    fn keeps_a_resting_heart_rate_both_ways() {
+        let resting = Measurement::RestingHeartRate { bpm: 58 };
+
+        assert_eq!(round_trip(resting), resting);
     }
 
     #[test]
