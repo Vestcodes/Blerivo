@@ -20,7 +20,7 @@ pub use commands::{
 };
 pub use device::{
     BatteryStatus, DeviceInfo, Feature, battery_request, config_request, decode_battery,
-    decode_battery_message, decode_device_info, extra_firmware_request,
+    decode_battery_message, decode_device_info, extra_firmware_request, is_extra_firmware_reply,
 };
 pub use error::Error;
 pub use frame::{
@@ -28,9 +28,10 @@ pub use frame::{
     error_ack_frame, frame_writes,
 };
 pub use history::{
-    HistoryReceiver, SyncType, TodayTotals, decode_heart_rate_list, decode_sync_size,
-    decode_today_totals, exit_sleep_request, heart_rate_list_request, sync_accepted_request,
-    sync_rejected_request, sync_request, sync_size_request, today_totals_request,
+    HistoryReceiver, SyncType, TodayTotals, decode_heart_rate_list, decode_sync_check,
+    decode_sync_size, decode_today_totals, exit_sleep_request, heart_rate_list_request,
+    sync_accepted_request, sync_check_request, sync_rejected_request, sync_request,
+    sync_size_request, today_totals_request,
 };
 pub use live::{
     HealthTypes, LiveReading, decode_live_reading, live_measurement_request,

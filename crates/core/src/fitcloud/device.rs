@@ -10,6 +10,7 @@ const CONFIG_KEY: u8 = 0x20;
 const CONFIG_REPLY_KEY: u8 = 0x21;
 const DEVICE_MESSAGE_KEY: u8 = 0xCA;
 const EXTRA_FIRMWARE_KEY: u8 = 0xE7;
+const EXTRA_FIRMWARE_REPLY_KEY: u8 = 0xE8;
 const BATTERY_MESSAGE: u8 = 0x01;
 const BATTERY_MESSAGE_SKIPPED_BYTES: usize = 2;
 const CHARGING: u8 = 0x01;
@@ -89,6 +90,11 @@ pub fn extra_firmware_request() -> Vec<u8> {
         .expect("an empty value always fits a packet")
 }
 
+/// The 02/E8 reply to [`extra_firmware_request`], which the session awaits but does not read.
+pub fn is_extra_firmware_reply(packet: &Packet) -> bool {
+    packet.is(SETTINGS_COMMAND, EXTRA_FIRMWARE_REPLY_KEY)
+}
+
 /// A numbered capability bit; the device info decides every optional message and record size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Feature(pub u16);
@@ -96,11 +102,13 @@ pub struct Feature(pub u16);
 impl Feature {
     pub const HEART_RATE_HISTORY: Feature = Feature(0);
     pub const SPO2_HISTORY: Feature = Feature(1);
+    pub const ECG: Feature = Feature(5);
     pub const MEASURED_HISTORY: Feature = Feature(22);
     pub const STEP_DISTANCE_AND_CALORIES: Feature = Feature(259);
     pub const TIMED_SLEEP: Feature = Feature(268);
     pub const STEP_ACTIVE_MINUTES: Feature = Feature(539);
     pub const HEART_RATE_LIST: Feature = Feature(540);
+    pub const EXTRA_FIRMWARE: Feature = Feature(552);
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -305,6 +313,15 @@ mod tests {
         assert_eq!(
             [config_request(), extra_firmware_request()],
             [hex("0200200000"), hex("0200e70000")]
+        );
+    }
+
+    #[test]
+    fn spots_only_the_extra_firmware_reply() {
+        assert_eq!(
+            [EXTRA_FIRMWARE_REPLY_KEY, EXTRA_FIRMWARE_KEY]
+                .map(|key| is_extra_firmware_reply(&settings(key, &[]))),
+            [true, false]
         );
     }
 

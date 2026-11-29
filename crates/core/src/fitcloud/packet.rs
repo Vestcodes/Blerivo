@@ -14,13 +14,17 @@ pub struct Packet {
 impl Packet {
     /// The value, once the packet is known to be `command`/`key`.
     pub(super) fn value_of(&self, command: u8, key: u8) -> Result<&[u8], Error> {
-        if (self.command, self.key) != (command, key) {
+        if !self.is(command, key) {
             return Err(Error::UnexpectedPacket {
                 command: self.command,
                 key: self.key,
             });
         }
         Ok(&self.value)
+    }
+
+    pub(super) fn is(&self, command: u8, key: u8) -> bool {
+        (self.command, self.key) == (command, key)
     }
 }
 
