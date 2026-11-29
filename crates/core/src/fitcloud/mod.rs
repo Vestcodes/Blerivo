@@ -42,4 +42,7 @@ pub use records::{
     decode_heart_rate_history, decode_measured_history, decode_sleep_history, decode_spo2_history,
     decode_step_history, decode_timed_sleep_history,
 };
-pub use samples::{sleep_change_samples, sleep_slot_samples};
+pub use samples::{
+    heart_rate_samples, measured_heart_rate_samples, measured_spo2_samples, sleep_change_samples,
+    sleep_slot_samples, spo2_samples, step_samples,
+};
