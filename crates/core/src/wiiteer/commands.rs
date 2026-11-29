@@ -7,7 +7,9 @@ const GET_REALTIME_ACTIVITY: u8 = 0x11;
 const GET_BATTERY: u8 = 0x12;
 const GET_DEVICE_INFO: u8 = 0x18;
 const SET_PHONE_OS: u8 = 0x20;
+const GET_BAND_INFO: u8 = 0x21;
 const SET_USER_INFO: u8 = 0x22;
+const GET_SLEEP_TOKEN: u8 = 0x30;
 const GET_HEALTH_SUMMARY: u8 = 0x37;
 const QUERY: u8 = 0x00;
 const ANDROID: u8 = 0x00;
@@ -18,6 +20,7 @@ const NO_HEART_RATE: u8 = 0;
 const ACTIVITY_LENGTH: usize = 12;
 const SUMMARY_LENGTH: usize = 13;
 const SUMMARY_WITH_TOTALS_LENGTH: usize = 21;
+const SEND_TIME_AGAIN_STATUSES: [u8; 2] = [1, 2];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HourFormat {
@@ -47,6 +50,14 @@ pub struct Activity {
     pub distance_metres: u32,
 }
 
+/// The watch's answer to a clock frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimeAck {
+    Accepted,
+    /// Status 1 or 2, whose meaning the facts leave open; the vendor app sends the clock again.
+    SendAgain,
+}
+
 /// Today's summary from C16_T watches; distance and calories come only in longer replies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HealthSummary {
@@ -71,6 +82,16 @@ pub fn device_info_request() -> Vec<u8> {
 
 pub fn battery_request() -> Vec<u8> {
     query(GET_BATTERY, QUERY)
+}
+
+/// Opens every vendor sync; no parser reads the 0x21 reply, so its content is unknown.
+pub fn band_info_request() -> Vec<u8> {
+    query(GET_BAND_INFO, QUERY)
+}
+
+/// Sent in every vendor sync; only the legacy type-1 parser reads the reply.
+pub fn sleep_token_request() -> Vec<u8> {
+    query(GET_SLEEP_TOKEN, QUERY)
 }
 
 pub fn realtime_activity_request() -> Vec<u8> {
@@ -132,6 +153,14 @@ pub fn set_user_info_command(profile: UserProfile) -> Vec<u8> {
     encode_frame(SET_USER_INFO, &payload).expect("a four-byte payload always fits a frame")
 }
 
+pub fn decode_time_ack(payload: &[u8]) -> Result<TimeAck, Error> {
+    require_length(payload, 1)?;
+    if SEND_TIME_AGAIN_STATUSES.contains(&payload[0]) {
+        return Ok(TimeAck::SendAgain);
+    }
+    Ok(TimeAck::Accepted)
+}
+
 /// Battery percent; the app ignores levels outside 1 to 100.
 pub fn decode_battery(payload: &[u8]) -> Result<Option<u8>, Error> {
     require_length(payload, 1)?;
@@ -185,6 +214,8 @@ mod tests {
             battery_request(),
             realtime_activity_request(),
             health_summary_request(),
+            band_info_request(),
+            sleep_token_request(),
         ];
 
         assert_eq!(
@@ -195,6 +226,8 @@ mod tests {
                 vec![0x00, 0x02, 0x12, 0x00, 0xBF, 0x37],
                 vec![0x00, 0x02, 0x11, 0x00, 0xE3, 0xC2],
                 vec![0x00, 0x02, 0x37, 0x00, 0x16, 0xE8],
+                vec![0x00, 0x02, 0x21, 0x00, 0x89, 0x62],
+                vec![0x00, 0x02, 0x30, 0x00, 0x9B, 0x51],
             ]
         );
     }
@@ -259,6 +292,30 @@ mod tests {
         assert_eq!(
             set_user_info_command(profile),
             vec![0x00, 0x05, 0x22, 0xAF, 0x3C, 0x01, 0x19, 0x32, 0x94]
+        );
+    }
+
+    #[test]
+    fn asks_for_the_time_again_only_on_status_1_or_2() {
+        assert_eq!(
+            [0, 1, 2, 3].map(|status| decode_time_ack(&[status])),
+            [
+                Ok(TimeAck::Accepted),
+                Ok(TimeAck::SendAgain),
+                Ok(TimeAck::SendAgain),
+                Ok(TimeAck::Accepted)
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_an_empty_time_ack() {
+        assert_eq!(
+            decode_time_ack(&[]),
+            Err(Error::PayloadTooShort {
+                length: 0,
+                minimum: 1
+            })
         );
     }
 
