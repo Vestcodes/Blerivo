@@ -16,6 +16,7 @@ pub mod protobuf;
 pub mod qc_ring;
 pub mod readings;
 pub mod rt_thread;
+pub mod ryeex;
 pub mod ryeex_family;
 pub mod sma;
 pub mod time;
