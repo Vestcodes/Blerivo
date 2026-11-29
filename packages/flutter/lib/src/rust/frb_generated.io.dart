@@ -6,6 +6,7 @@
 import 'api/aggregate.dart';
 import 'api/identify.dart';
 import 'api/readings.dart';
+import 'api/session.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
@@ -20,8 +21,42 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     required super.portManager,
   });
 
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_WatchSessionPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSessionPtr;
+
+  @protected
+  WatchSession
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession(
+    dynamic raw,
+  );
+
+  @protected
+  WatchSession
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession(
+    dynamic raw,
+  );
+
+  @protected
+  WatchSession
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession(
+    dynamic raw,
+  );
+
   @protected
   String dco_decode_String(dynamic raw);
+
+  @protected
+  bool dco_decode_bool(dynamic raw);
+
+  @protected
+  Characteristic dco_decode_box_autoadd_characteristic(dynamic raw);
+
+  @protected
+  Event dco_decode_box_autoadd_event(dynamic raw);
+
+  @protected
+  MoyoungConfig dco_decode_box_autoadd_moyoung_config(dynamic raw);
 
   @protected
   Protocol dco_decode_box_autoadd_protocol(dynamic raw);
@@ -30,13 +65,34 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SleepStage dco_decode_box_autoadd_sleep_stage(dynamic raw);
 
   @protected
+  int dco_decode_box_autoadd_u_16(dynamic raw);
+
+  @protected
+  BigInt dco_decode_box_autoadd_u_64(dynamic raw);
+
+  @protected
+  Characteristic dco_decode_characteristic(dynamic raw);
+
+  @protected
+  Event dco_decode_event(dynamic raw);
+
+  @protected
+  int dco_decode_i_16(dynamic raw);
+
+  @protected
   int dco_decode_i_32(dynamic raw);
+
+  @protected
+  List<Characteristic> dco_decode_list_characteristic(dynamic raw);
 
   @protected
   List<MergedSample> dco_decode_list_merged_sample(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  List<Request> dco_decode_list_request(dynamic raw);
 
   @protected
   List<Sample> dco_decode_list_sample(dynamic raw);
@@ -48,6 +104,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SourceSamples> dco_decode_list_source_samples(dynamic raw);
 
   @protected
+  LocalDateTime dco_decode_local_date_time(dynamic raw);
+
+  @protected
   Measurement dco_decode_measurement(dynamic raw);
 
   @protected
@@ -57,16 +116,34 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MergedSample dco_decode_merged_sample(dynamic raw);
 
   @protected
+  MoyoungConfig dco_decode_moyoung_config(dynamic raw);
+
+  @protected
   Protocol? dco_decode_opt_box_autoadd_protocol(dynamic raw);
 
   @protected
+  int? dco_decode_opt_box_autoadd_u_16(dynamic raw);
+
+  @protected
+  BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
+
+  @protected
+  Progress dco_decode_progress(dynamic raw);
+
+  @protected
   Protocol dco_decode_protocol(dynamic raw);
+
+  @protected
+  Request dco_decode_request(dynamic raw);
 
   @protected
   Sample dco_decode_sample(dynamic raw);
 
   @protected
   ServiceData dco_decode_service_data(dynamic raw);
+
+  @protected
+  SessionError dco_decode_session_error(dynamic raw);
 
   @protected
   SleepStage dco_decode_sleep_stage(dynamic raw);
@@ -81,13 +158,53 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_u_32(dynamic raw);
 
   @protected
+  BigInt dco_decode_u_64(dynamic raw);
+
+  @protected
   int dco_decode_u_8(dynamic raw);
 
   @protected
   void dco_decode_unit(dynamic raw);
 
   @protected
+  BigInt dco_decode_usize(dynamic raw);
+
+  @protected
+  WatchSession
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  WatchSession
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  WatchSession
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   String sse_decode_String(SseDeserializer deserializer);
+
+  @protected
+  bool sse_decode_bool(SseDeserializer deserializer);
+
+  @protected
+  Characteristic sse_decode_box_autoadd_characteristic(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Event sse_decode_box_autoadd_event(SseDeserializer deserializer);
+
+  @protected
+  MoyoungConfig sse_decode_box_autoadd_moyoung_config(
+    SseDeserializer deserializer,
+  );
 
   @protected
   Protocol sse_decode_box_autoadd_protocol(SseDeserializer deserializer);
@@ -96,7 +213,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SleepStage sse_decode_box_autoadd_sleep_stage(SseDeserializer deserializer);
 
   @protected
+  int sse_decode_box_autoadd_u_16(SseDeserializer deserializer);
+
+  @protected
+  BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
+  Characteristic sse_decode_characteristic(SseDeserializer deserializer);
+
+  @protected
+  Event sse_decode_event(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_i_16(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_i_32(SseDeserializer deserializer);
+
+  @protected
+  List<Characteristic> sse_decode_list_characteristic(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<MergedSample> sse_decode_list_merged_sample(
@@ -105,6 +242,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  List<Request> sse_decode_list_request(SseDeserializer deserializer);
 
   @protected
   List<Sample> sse_decode_list_sample(SseDeserializer deserializer);
@@ -118,6 +258,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  LocalDateTime sse_decode_local_date_time(SseDeserializer deserializer);
+
+  @protected
   Measurement sse_decode_measurement(SseDeserializer deserializer);
 
   @protected
@@ -127,16 +270,34 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MergedSample sse_decode_merged_sample(SseDeserializer deserializer);
 
   @protected
+  MoyoungConfig sse_decode_moyoung_config(SseDeserializer deserializer);
+
+  @protected
   Protocol? sse_decode_opt_box_autoadd_protocol(SseDeserializer deserializer);
 
   @protected
+  int? sse_decode_opt_box_autoadd_u_16(SseDeserializer deserializer);
+
+  @protected
+  BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
+  Progress sse_decode_progress(SseDeserializer deserializer);
+
+  @protected
   Protocol sse_decode_protocol(SseDeserializer deserializer);
+
+  @protected
+  Request sse_decode_request(SseDeserializer deserializer);
 
   @protected
   Sample sse_decode_sample(SseDeserializer deserializer);
 
   @protected
   ServiceData sse_decode_service_data(SseDeserializer deserializer);
+
+  @protected
+  SessionError sse_decode_session_error(SseDeserializer deserializer);
 
   @protected
   SleepStage sse_decode_sleep_stage(SseDeserializer deserializer);
@@ -151,16 +312,58 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_u_32(SseDeserializer deserializer);
 
   @protected
+  BigInt sse_decode_u_64(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_u_8(SseDeserializer deserializer);
 
   @protected
   void sse_decode_unit(SseDeserializer deserializer);
 
   @protected
-  bool sse_decode_bool(SseDeserializer deserializer);
+  BigInt sse_decode_usize(SseDeserializer deserializer);
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession(
+    WatchSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession(
+    WatchSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession(
+    WatchSession self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_String(String self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_characteristic(
+    Characteristic self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_event(Event self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_moyoung_config(
+    MoyoungConfig self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_protocol(Protocol self, SseSerializer serializer);
@@ -172,7 +375,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_u_16(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_characteristic(Characteristic self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_event(Event self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_i_16(int self, SseSerializer serializer);
+
+  @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_characteristic(
+    List<Characteristic> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_merged_sample(
@@ -185,6 +409,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     Uint8List self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_request(List<Request> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_sample(List<Sample> self, SseSerializer serializer);
@@ -202,6 +429,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_local_date_time(LocalDateTime self, SseSerializer serializer);
+
+  @protected
   void sse_encode_measurement(Measurement self, SseSerializer serializer);
 
   @protected
@@ -211,19 +441,37 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_merged_sample(MergedSample self, SseSerializer serializer);
 
   @protected
+  void sse_encode_moyoung_config(MoyoungConfig self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_protocol(
     Protocol? self,
     SseSerializer serializer,
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_u_16(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_progress(Progress self, SseSerializer serializer);
+
+  @protected
   void sse_encode_protocol(Protocol self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_request(Request self, SseSerializer serializer);
 
   @protected
   void sse_encode_sample(Sample self, SseSerializer serializer);
 
   @protected
   void sse_encode_service_data(ServiceData self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_session_error(SessionError self, SseSerializer serializer);
 
   @protected
   void sse_encode_sleep_stage(SleepStage self, SseSerializer serializer);
@@ -238,13 +486,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_u_32(int self, SseSerializer serializer);
 
   @protected
+  void sse_encode_u_64(BigInt self, SseSerializer serializer);
+
+  @protected
   void sse_encode_u_8(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
 
   @protected
-  void sse_encode_bool(bool self, SseSerializer serializer);
+  void sse_encode_usize(BigInt self, SseSerializer serializer);
 }
 
 // Section: wire_class
@@ -260,4 +511,38 @@ class RustLibWire implements BaseWire {
   /// The symbols are looked up in [dynamicLibrary].
   RustLibWire(ffi.DynamicLibrary dynamicLibrary)
     : _lookup = dynamicLibrary.lookup;
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSessionPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_blerivo_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSessionPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSessionPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_blerivo_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSessionPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 }
