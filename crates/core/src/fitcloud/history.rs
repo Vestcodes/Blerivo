@@ -12,11 +12,15 @@ const SYNC_RESULT_KEY: u8 = 0x20;
 const TODAY_TOTALS_KEY: u8 = 0x21;
 const TODAY_TOTALS_REPLY_KEY: u8 = 0x22;
 const SYNC_DATA_KEY: u8 = 0x30;
+const SYNC_CHECK_KEY: u8 = 0x37;
+const SYNC_CHECK_REPLY_KEY: u8 = 0x38;
 const EXIT_SLEEP_KEY: u8 = 0x39;
 const HEART_RATE_LIST_KEY: u8 = 0xE1;
 const HEART_RATE_LIST_REPLY_KEY: u8 = 0xE2;
 const LENGTH_MATCHED: u8 = 0x00;
 const LENGTH_MISMATCHED: u8 = 0x01;
+const SYNC_ALLOWED: u8 = 0x00;
+const SYNC_CHECK_LENGTH: usize = 4;
 const U32_LENGTH: usize = 4;
 const TODAY_TOTALS_LENGTH: usize = 30;
 const STEPS_OFFSET: usize = 0;
@@ -48,6 +52,25 @@ pub fn sync_size_request() -> Vec<u8> {
 /// Bytes of history pending; at 0 only the heart-rate list and today's totals are worth reading.
 pub fn decode_sync_size(packet: &Packet) -> Result<u32, Error> {
     u32_at(packet.value_of(DATA_COMMAND, SYNC_SIZE_REPLY_KEY)?, 0)
+}
+
+/// Asked before the transfers on watches with ECG (feature 5) when history is pending.
+pub fn sync_check_request() -> Vec<u8> {
+    encode_packet(SETTINGS_COMMAND, SYNC_CHECK_KEY, &[])
+        .expect("an empty value always fits a packet")
+}
+
+/// Status 0 lets the sync start; the watch refuses with 1, 2 or others, reasons the facts do not name.
+pub fn decode_sync_check(packet: &Packet) -> Result<(), Error> {
+    let value = packet.value_of(SETTINGS_COMMAND, SYNC_CHECK_REPLY_KEY)?;
+    match value {
+        [SYNC_ALLOWED, _, _, _, ..] => Ok(()),
+        [status, _, _, _, ..] => Err(Error::Rejected { status: *status }),
+        _ => Err(Error::ValueTooShort {
+            length: value.len(),
+            minimum: SYNC_CHECK_LENGTH,
+        }),
+    }
 }
 
 pub fn sync_request(sync_type: SyncType) -> Vec<u8> {
@@ -200,6 +223,7 @@ mod tests {
             [
                 exit_sleep_request(),
                 sync_size_request(),
+                sync_check_request(),
                 sync_request(SyncType::MeasuredSpo2),
                 sync_accepted_request(),
                 sync_rejected_request(),
@@ -209,12 +233,45 @@ mod tests {
             [
                 hex("0200390000"),
                 hex("0500050000"),
+                hex("0200370000"),
                 hex("050001000184"),
                 hex("050020000100"),
                 hex("050020000101"),
                 hex("0200e10000"),
                 hex("0500210000"),
             ]
+        );
+    }
+
+    fn sync_check(value: &[u8]) -> Packet {
+        Packet {
+            command: SETTINGS_COMMAND,
+            key: SYNC_CHECK_REPLY_KEY,
+            value: value.to_vec(),
+        }
+    }
+
+    #[test]
+    fn lets_the_sync_start_on_a_check_of_zero() {
+        assert_eq!(decode_sync_check(&sync_check(&[0, 0, 0, 0])), Ok(()));
+    }
+
+    #[test]
+    fn surfaces_a_refused_sync_check() {
+        assert_eq!(
+            decode_sync_check(&sync_check(&[2, 0, 0, 0])),
+            Err(Error::Rejected { status: 2 })
+        );
+    }
+
+    #[test]
+    fn rejects_a_sync_check_shorter_than_four_bytes() {
+        assert_eq!(
+            decode_sync_check(&sync_check(&[0, 0, 0])),
+            Err(Error::ValueTooShort {
+                length: 3,
+                minimum: 4
+            })
         );
     }
 
