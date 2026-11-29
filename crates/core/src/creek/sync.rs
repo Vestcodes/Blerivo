@@ -2,7 +2,9 @@ use super::records::{
     decode_activity_head, decode_activity_items, decode_heart_rate_head, decode_offset_values,
     decode_series_head,
 };
-use super::samples::{DayRun, activity_samples, heart_rate_samples, stress_samples};
+use super::samples::{
+    DayRun, activity_samples, heart_rate_samples, resting_heart_rate_sample, stress_samples,
+};
 use super::{DayHead, Error, Record, RecordKey, SyncChunk, SyncOffset, SyncType};
 use crate::readings::Sample;
 use crate::session::SessionError;
@@ -23,11 +25,13 @@ enum Series {
     Activity,
 }
 
-/// A day head's date and whether its items start at 00:00 or continue the day already running.
+/// A day head's date and whether its items start at 00:00 or continue the day already running; a heart-rate head
+/// also carries the day's resting rate.
 #[derive(Debug, Clone, Copy)]
 struct Head {
     date: LocalDate,
     starts_day: bool,
+    resting_bpm: Option<u8>,
 }
 
 /// Reads one history after another, each from START_SYNC until a chunk without more data, then END_SYNC.
@@ -105,12 +109,28 @@ impl HealthSync {
         let mut samples = Vec::new();
         for record in records {
             match record.key {
-                RecordKey::Head => self.begin_day(self.series.head(&record.data)?),
+                RecordKey::Head => {
+                    let head = self.series.head(&record.data)?;
+                    samples.extend(self.resting_sample(&head)?);
+                    self.begin_day(head);
+                }
                 RecordKey::Items => samples.extend(self.items(&record.data)?),
                 RecordKey::LowHeartRate | RecordKey::Other(_) => {}
             }
         }
         Ok(samples)
+    }
+
+    fn resting_sample(&self, head: &Head) -> Result<Option<Sample>, SessionError> {
+        let day = LocalDay {
+            date: head.date,
+            offset: self.offset,
+        };
+        let sample = head
+            .resting_bpm
+            .and_then(|bpm| resting_heart_rate_sample(day, bpm))
+            .transpose()?;
+        Ok(sample)
     }
 
     /// A head that continues its day appends to the day already running; without one the base is unknown, so its
@@ -155,11 +175,15 @@ impl Series {
     /// A heart-rate or stress head starts its day when its start time is zero; activity items always count from 00:00.
     fn head(self, data: &[u8]) -> Result<Head, Error> {
         match self {
-            Series::HeartRate => Ok(Head::of(decode_heart_rate_head(data)?.day)),
-            Series::Stress => Ok(Head::of(decode_series_head(data)?.day)),
+            Series::HeartRate => {
+                let head = decode_heart_rate_head(data)?;
+                Ok(Head::of(head.day, Some(head.resting_bpm)))
+            }
+            Series::Stress => Ok(Head::of(decode_series_head(data)?.day, None)),
             Series::Activity => Ok(Head {
                 date: decode_activity_head(data)?.date,
                 starts_day: true,
+                resting_bpm: None,
             }),
         }
     }
@@ -175,10 +199,11 @@ impl Series {
 }
 
 impl Head {
-    fn of(day: DayHead) -> Self {
+    fn of(day: DayHead, resting_bpm: Option<u8>) -> Self {
         Head {
             date: day.date,
             starts_day: day.start_time == STARTS_THE_DAY,
+            resting_bpm,
         }
     }
 }
@@ -235,6 +260,22 @@ mod tests {
         ]);
         sync.take(&first).ok()?;
         sync.take(&second).ok()?
+    }
+
+    #[test]
+    fn emits_the_resting_rate_of_a_heart_rate_head_over_its_day() {
+        let mut head = heart_rate_head(NOVEMBER_29, START_TIME_ZERO);
+        head.data[8] = 58;
+        let mut sync = heart_rate_sync().unwrap();
+
+        assert_eq!(
+            sync.take(&chunk(vec![head])).ok().flatten(),
+            Some(Taken::Waiting(vec![Sample {
+                start: UnixSeconds(1_795_890_600),
+                end: UnixSeconds(1_795_977_000),
+                measurement: Measurement::RestingHeartRate { bpm: 58 }
+            }]))
+        );
     }
 
     #[test]
