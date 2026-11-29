@@ -1,10 +1,17 @@
+use std::ops::{RangeFrom, RangeInclusive};
+
 use super::Error;
-use super::records::{DailyActivity, SpotSpo2};
+use super::records::{DailyActivity, HeartRateDay, Spo2Day, SpotSpo2, StressDay};
 use crate::readings::{InstantOutOfRange, Measurement, Sample, StepSample, slot_samples};
 use crate::time::{LocalDay, MinuteOfDay, UtcOffset};
+use crate::zh_common::DaySlots;
 
 const MINUTES_PER_HOUR: u16 = 60;
 const NO_STEPS: u16 = 0;
+/// 0 and 255 mean the slot holds no heart rate.
+const HEART_RATE_READINGS: RangeInclusive<u8> = 1..=254;
+/// 0 means the slot holds no reading.
+const READINGS: RangeFrom<u8> = 1..;
 
 impl DailyActivity {
     /// One step count per hour of the record's local day; hours without steps are left out.
@@ -22,6 +29,39 @@ impl DailyActivity {
             })
             .collect();
         slot_samples(day, &hours, MINUTES_PER_HOUR)
+    }
+}
+
+impl HeartRateDay {
+    pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let slots = DaySlots::of_minutes(self.recorded_at, offset, u32::from(self.frequency));
+        slots.samples(self.bpm.iter().map(|&bpm| {
+            HEART_RATE_READINGS
+                .contains(&bpm)
+                .then_some(Measurement::HeartRate { bpm })
+        }))
+    }
+}
+
+impl Spo2Day {
+    pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let slots = DaySlots::of_minutes(self.recorded_at, offset, u32::from(self.frequency));
+        slots.samples(self.percent.iter().map(|&percent| {
+            READINGS
+                .contains(&percent)
+                .then_some(Measurement::OxygenSaturation { percent })
+        }))
+    }
+}
+
+impl StressDay {
+    pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let slots = DaySlots::of_minutes(self.recorded_at, offset, u32::from(self.frequency));
+        slots.samples(self.values.iter().map(|&score| {
+            READINGS
+                .contains(&score)
+                .then_some(Measurement::Stress { score })
+        }))
     }
 }
 
@@ -96,6 +136,112 @@ mod tests {
                     measurement: Measurement::StepCount(250),
                 },
             ])
+        );
+    }
+
+    /// Recorded mid-morning, to show only the record date places the slots.
+    const NOVEMBER_29_2026_AT_9: LocalDateTime = LocalDateTime {
+        year: 2026,
+        month: 11,
+        day: 29,
+        hour: 9,
+        minute: 30,
+        second: 0,
+    };
+
+    fn sample(start: u32, end: u32, measurement: Measurement) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement,
+        }
+    }
+
+    #[test]
+    fn turns_each_five_minute_heart_rate_slot_with_a_reading_into_a_sample() {
+        let mut bpm = [0; 288];
+        bpm[0] = 72;
+        bpm[2] = 255;
+        bpm[287] = 75;
+        let day = HeartRateDay {
+            recorded_at: NOVEMBER_29_2026_AT_9,
+            bpm,
+            max_bpm: 0,
+            min_bpm: 0,
+            frequency: 5,
+            resting_bpm: 0,
+            hourly_max_bpm: [0; 24],
+            hourly_min_bpm: [0; 24],
+        };
+
+        assert_eq!(
+            day.samples(INDIA),
+            Ok(vec![
+                sample(
+                    1_795_890_600,
+                    1_795_890_900,
+                    Measurement::HeartRate { bpm: 72 }
+                ),
+                sample(
+                    1_795_976_700,
+                    1_795_977_000,
+                    Measurement::HeartRate { bpm: 75 }
+                ),
+            ])
+        );
+    }
+
+    #[test]
+    fn turns_each_ten_minute_spo2_slot_with_a_reading_into_a_sample() {
+        let mut percent = [0; 144];
+        percent[0] = 97;
+        percent[143] = 98;
+        let day = Spo2Day {
+            recorded_at: NOVEMBER_29_2026_AT_9,
+            percent,
+            hourly_max_percent: [0; 24],
+            hourly_min_percent: [0; 24],
+            max_percent: 0,
+            min_percent: 0,
+            frequency: 10,
+        };
+
+        assert_eq!(
+            day.samples(INDIA),
+            Ok(vec![
+                sample(
+                    1_795_890_600,
+                    1_795_891_200,
+                    Measurement::OxygenSaturation { percent: 97 }
+                ),
+                sample(
+                    1_795_976_400,
+                    1_795_977_000,
+                    Measurement::OxygenSaturation { percent: 98 }
+                ),
+            ])
+        );
+    }
+
+    #[test]
+    fn turns_each_ten_minute_stress_slot_with_a_score_into_a_sample() {
+        let mut values = [0; 144];
+        values[5] = 40;
+        let day = StressDay {
+            recorded_at: NOVEMBER_29_2026_AT_9,
+            values,
+            max: 0,
+            min: 0,
+            frequency: 10,
+        };
+
+        assert_eq!(
+            day.samples(INDIA),
+            Ok(vec![sample(
+                1_795_893_600,
+                1_795_894_200,
+                Measurement::Stress { score: 40 }
+            )])
         );
     }
 

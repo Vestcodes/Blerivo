@@ -714,7 +714,7 @@ mod tests {
     }
 
     /// The listed records in order: steps at 07:00 and 08:00, a night of sleep, a spot SpO2,
-    /// a heart rate day and an offline heart rate record the vendor cannot parse.
+    /// heart rates in the day's first two 5-minute slots and an offline heart rate record the vendor cannot parse.
     fn daily_file() -> Vec<u8> {
         [
             record(
@@ -742,7 +742,7 @@ mod tests {
             record(
                 [0xEA, 0x07, 0x0B, 0x1D, 0x00, 0x00, 0x00, 0x02, 0x01],
                 350,
-                &[(9, &[0x48, 0x4B])],
+                &[(9, &[0x48, 0x4B]), (299, &[0x05, 0x00])],
             ),
             record(
                 [0xEA, 0x07, 0x0B, 0x1D, 0x09, 0x00, 0x00, 0x03, 0x01],
@@ -867,7 +867,7 @@ mod tests {
     }
 
     #[test]
-    fn conversation_turns_steps_sleep_and_spot_spo2_into_samples() {
+    fn conversation_turns_steps_sleep_spo2_and_heart_rate_into_samples() {
         let samples = converse().map(|transcript| {
             transcript
                 .into_iter()
@@ -899,6 +899,16 @@ mod tests {
                     1_795_919_400,
                     1_795_919_400,
                     Measurement::OxygenSaturation { percent: 97 }
+                ),
+                sample(
+                    1_795_890_600,
+                    1_795_890_900,
+                    Measurement::HeartRate { bpm: 72 }
+                ),
+                sample(
+                    1_795_890_900,
+                    1_795_891_200,
+                    Measurement::HeartRate { bpm: 75 }
                 ),
             ])
         );
