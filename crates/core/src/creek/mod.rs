@@ -35,9 +35,9 @@ pub use live::{
 };
 pub use records::{
     ActivityHead, ActivityItem, DayHead, HeartRateHead, HeartRateZone, HrvHead, LowHeartRate,
-    OffsetValue, SeriesHead, SleepHead, SleepItem, Spo2Head, Spo2PulseItem, decode_activity_head,
-    decode_activity_items, decode_heart_rate_head, decode_hrv_head, decode_low_heart_rates,
-    decode_offset_values, decode_series_head, decode_sleep_head, decode_sleep_items,
-    decode_spo2_head, decode_spo2_pulse_items,
+    OffsetValue, SeriesHead, SleepHead, SleepItem, Spo2Head, Spo2ItemForm, Spo2PulseItem,
+    decode_activity_head, decode_activity_items, decode_heart_rate_head, decode_hrv_head,
+    decode_low_heart_rates, decode_offset_values, decode_series_head, decode_sleep_head,
+    decode_sleep_items, decode_spo2_head, decode_spo2_pulse_items,
 };
 pub use session::{CreekSession, SessionConfig, UserId};
