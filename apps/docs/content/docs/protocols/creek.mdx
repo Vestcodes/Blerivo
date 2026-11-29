@@ -34,5 +34,7 @@ Besides `settings` and `saved_state`:
 - Distance and active energy come from each 15-minute activity item, in metres and joules. The day totals are not emitted, as the items already sum to them.
 - The resting heart rate is the one in each heart rate day head and covers that whole day. A value of 0 is read as none.
 - Each sync reads the whole stored history again, so merge the samples to drop repeats.
+- Sleep stages are not synced: the vendor app does not map the stage codes, and the duration’s unit is not shown.
+- Blood pressure is not synced: the facts only infer the time base of the stored records, and the vendor app never reads them.
 - SpO2 is not read yet: the facts leave its item size open.
 - Pairing finishes on SUCCESS or BOUND and fails on FAILED or NEED_CHARGING.
