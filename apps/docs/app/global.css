@@ -1,0 +1,78 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/black.css';
+@import 'fumadocs-ui/css/preset.css';
+
+@theme {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+:root {
+  --dot-color: rgb(0 0 0 / 0.14);
+  --color-fd-info: var(--color-fd-foreground);
+  --color-fd-warning: var(--color-fd-foreground);
+  --color-fd-error: var(--color-fd-foreground);
+  --color-fd-success: var(--color-fd-foreground);
+}
+
+.dark {
+  --dot-color: rgb(255 255 255 / 0.12);
+}
+
+#nd-nav,
+#nd-subnav {
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+.prose a:not([data-card]) {
+  text-decoration-color: color-mix(in oklab, var(--color-fd-foreground) 45%, transparent);
+  text-underline-offset: 0.22em;
+}
+
+#nd-sidebar p {
+  color: var(--color-fd-foreground);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+[data-side-label]::after {
+  content: attr(data-side-label);
+  margin-inline-start: 0.35rem;
+  padding: 0.1rem 0.45rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 999px;
+  background: var(--color-fd-muted);
+  color: var(--color-fd-muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 500;
+  vertical-align: middle;
+}
+
+.dot-field {
+  background-image: radial-gradient(var(--dot-color) 1px, transparent 1px);
+  background-size: 18px 18px;
+  mask-image: linear-gradient(to right, #000 0%, #000 35%, transparent 80%);
+}
+
+.terminal-line {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .terminal-line {
+    animation: terminal-line-in 420ms cubic-bezier(0, 0, 0.2, 1) both;
+    animation-delay: calc(var(--line) * 380ms + 300ms);
+  }
+}
+
+@keyframes terminal-line-in {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+    transform: translateY(3px);
+  }
+}
