@@ -2,6 +2,9 @@ use super::{Readings, Series, Sleep};
 use crate::readings::{InstantOutOfRange, Measurement, Sample};
 use crate::time::UnixSeconds;
 
+const LOWEST_STRESS_SCORE: u32 = 1;
+const HIGHEST_STRESS_SCORE: u32 = 100;
+
 /// Item `i` covers `[i × interval, (i + 1) × interval)`; without an interval the items have no time.
 pub(crate) fn step_samples(
     series: &Series,
@@ -46,6 +49,28 @@ pub(crate) fn reading_samples(
             })
         })
         .collect()
+}
+
+/// A score outside 1 to 100 is not a score; 0 means no reading.
+pub(crate) fn stress_samples(
+    readings: &Readings,
+    midnight: i64,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    let is_score = |value: u32| (LOWEST_STRESS_SCORE..=HIGHEST_STRESS_SCORE).contains(&value);
+    let scored = Readings {
+        summary: readings.summary,
+        items: readings
+            .items
+            .iter()
+            .filter(|reading| is_score(reading.value))
+            .copied()
+            .collect(),
+    };
+    reading_samples(&scored, midnight, stress_measurement)
+}
+
+fn stress_measurement(score: u8) -> Measurement {
+    Measurement::Stress { score }
 }
 
 pub(crate) fn heart_rate_measurement(bpm: u8) -> Measurement {
