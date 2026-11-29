@@ -4,6 +4,7 @@ mod commands;
 mod heart_rate;
 mod history;
 mod samples;
+mod session;
 mod sleep;
 mod steps;
 mod vitals;
@@ -21,6 +22,7 @@ pub use history::{
     History, gps_track_continue_command, gps_track_delete_command, gps_track_start_command,
     history_continue_command, history_delete_command, history_start_command,
 };
+pub use session::{J1860Session, SessionConfig};
 pub use sleep::{SleepRecord, decode_sleep};
 pub use steps::{StepsRecord, decode_steps};
 pub use vitals::{Spo2Record, VitalsRecord, decode_spo2, decode_vitals};

@@ -11,6 +11,7 @@ pub enum Error {
     TruncatedRecord { length: usize, record_length: usize },
     SleepSampleCountOutOfRange { count: u8 },
     DeleteNotDocumented { command: u8 },
+    MissingCharacteristic { uuid: u16 },
 }
 
 impl fmt::Display for Error {
@@ -54,6 +55,9 @@ impl fmt::Display for Error {
                     formatter,
                     "no delete is documented for history {command:#04x}"
                 )
+            }
+            Error::MissingCharacteristic { uuid } => {
+                write!(formatter, "watch has no {uuid:04X} characteristic")
             }
         }
     }
