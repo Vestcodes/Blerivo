@@ -70,6 +70,9 @@ pub enum KahaHistory {
     HeartRate,
     SkinTemperature,
     Spo2,
+    Stress,
+    Distance,
+    Calories,
 }
 
 impl From<KahaHistory> for kaha::History {
@@ -80,6 +83,9 @@ impl From<KahaHistory> for kaha::History {
             KahaHistory::HeartRate => kaha::History::HeartRate,
             KahaHistory::SkinTemperature => kaha::History::SkinTemperature,
             KahaHistory::Spo2 => kaha::History::Spo2,
+            KahaHistory::Stress => kaha::History::Stress,
+            KahaHistory::Distance => kaha::History::Distance,
+            KahaHistory::Calories => kaha::History::Calories,
         }
     }
 }

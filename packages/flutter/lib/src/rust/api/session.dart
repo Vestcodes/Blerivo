@@ -296,7 +296,16 @@ enum FitCloudAuth { bind, login }
 enum HourFormat { twelveHour, twentyFourHour }
 
 /// A history a KaHa watch keeps by day; which ones it keeps follows from its watch type.
-enum KahaHistory { steps, sleep, heartRate, skinTemperature, spo2 }
+enum KahaHistory {
+  steps,
+  sleep,
+  heartRate,
+  skinTemperature,
+  spo2,
+  stress,
+  distance,
+  calories,
+}
 
 /// Whether the KaHa watch type takes the phone-type command after the clock.
 enum KahaPhoneTypeCommand { supported, unsupported }

@@ -1317,6 +1317,9 @@ impl SseDecode for crate::api::session::KahaHistory {
             2 => crate::api::session::KahaHistory::HeartRate,
             3 => crate::api::session::KahaHistory::SkinTemperature,
             4 => crate::api::session::KahaHistory::Spo2,
+            5 => crate::api::session::KahaHistory::Stress,
+            6 => crate::api::session::KahaHistory::Distance,
+            7 => crate::api::session::KahaHistory::Calories,
             _ => unreachable!("Invalid variant for KahaHistory: {}", inner),
         };
     }
@@ -2074,6 +2077,9 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::session::KahaHisto
             crate::api::session::KahaHistory::HeartRate => 2.into_dart(),
             crate::api::session::KahaHistory::SkinTemperature => 3.into_dart(),
             crate::api::session::KahaHistory::Spo2 => 4.into_dart(),
+            crate::api::session::KahaHistory::Stress => 5.into_dart(),
+            crate::api::session::KahaHistory::Distance => 6.into_dart(),
+            crate::api::session::KahaHistory::Calories => 7.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -2713,6 +2719,9 @@ impl SseEncode for crate::api::session::KahaHistory {
                 crate::api::session::KahaHistory::HeartRate => 2,
                 crate::api::session::KahaHistory::SkinTemperature => 3,
                 crate::api::session::KahaHistory::Spo2 => 4,
+                crate::api::session::KahaHistory::Stress => 5,
+                crate::api::session::KahaHistory::Distance => 6,
+                crate::api::session::KahaHistory::Calories => 7,
                 _ => {
                     unimplemented!("");
                 }

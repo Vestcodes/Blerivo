@@ -2240,7 +2240,10 @@ export enum KahaHistory {
     Sleep,
     HeartRate,
     SkinTemperature,
-    Spo2
+    Spo2,
+    Stress,
+    Distance,
+    Calories
 }
 
 const FfiConverterTypeKahaHistory = (() => {
@@ -2253,6 +2256,9 @@ const FfiConverterTypeKahaHistory = (() => {
                 case 3: return KahaHistory.HeartRate;
                 case 4: return KahaHistory.SkinTemperature;
                 case 5: return KahaHistory.Spo2;
+                case 6: return KahaHistory.Stress;
+                case 7: return KahaHistory.Distance;
+                case 8: return KahaHistory.Calories;
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
@@ -2263,6 +2269,9 @@ const FfiConverterTypeKahaHistory = (() => {
                 case KahaHistory.HeartRate: return c.writeI32(3);
                 case KahaHistory.SkinTemperature: return c.writeI32(4);
                 case KahaHistory.Spo2: return c.writeI32(5);
+                case KahaHistory.Stress: return c.writeI32(6);
+                case KahaHistory.Distance: return c.writeI32(7);
+                case KahaHistory.Calories: return c.writeI32(8);
             }
         }
         allocationSize(value: TypeName): number {
