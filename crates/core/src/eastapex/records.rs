@@ -1,0 +1,387 @@
+use std::ops::Range;
+
+use super::message::number;
+use super::workouts::{WorkoutRecord, workout_record};
+use super::{Error, Frame};
+use crate::protobuf::{Field, decode_fields, find_all_bytes, find_varint};
+use crate::time::UnixSeconds;
+
+const ACTIVITY_DATA: u16 = 3001;
+const SLEEP_DATA: u16 = 3002;
+const HEART_RATE_DATA: u16 = 3003;
+const WORKOUT_DATA: u16 = 3005;
+const SPO2_DATA: u16 = 3006;
+const STRESS_DATA: u16 = 3007;
+const RECORD_FIELD: u32 = 2;
+const TIME_FIELD: u32 = 1;
+const VALUE_FIELD: u32 = 2;
+const ACTIVITY_STEPS_FIELD: u32 = 2;
+const ACTIVITY_CALORIES_FIELD: u32 = 3;
+const ACTIVITY_DISTANCE_FIELD: u32 = 4;
+const ACTIVITY_DURATION_FIELD: u32 = 5;
+const ACTIVITY_HEART_RATE_FIELD: u32 = 6;
+const SLEEP_NODE_FIELD: u32 = 2;
+const STRESS_LEVEL_FIELD: u32 = 3;
+/// The time a record carries when the watch marks it bad.
+const BAD_RECORD_TIME: u32 = u32::MAX;
+/// Heart rate, SpO2 and stress readings the vendor SDK keeps.
+const VALID_READING: Range<u32> = 1..65_535;
+
+/// The records of one 8803 frame; ack every frame with `history_ack`, decoded or not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum History {
+    Activity(Vec<ActivityRecord>),
+    Sleep(Vec<SleepRecord>),
+    HeartRate(Vec<HeartRateRecord>),
+    Workouts(Vec<WorkoutRecord>),
+    Spo2(Vec<Spo2Record>),
+    Stress(Vec<StressRecord>),
+    /// GPS, cadence, pace, resting heart rate, sleep score and workout heart rate.
+    NotDecoded {
+        command: u16,
+    },
+}
+
+/// The vendor app files each record under its minute and adds them up per hour.
+/// Calories are in cal (1000 to a kcal); the duration is in seconds, inferred.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActivityRecord {
+    pub at: UnixSeconds,
+    pub steps: u32,
+    pub calories_cal: u32,
+    pub distance_cm: u32,
+    pub duration: u32,
+    pub average_bpm: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SleepNode {
+    Activity,
+    Enter,
+    Wake,
+    Rem,
+    Light,
+    Deep,
+    Quit,
+    Unknown,
+    Summary,
+    Other(u64),
+}
+
+impl From<u64> for SleepNode {
+    fn from(code: u64) -> Self {
+        match code {
+            0 => SleepNode::Activity,
+            1 => SleepNode::Enter,
+            2 => SleepNode::Wake,
+            3 => SleepNode::Rem,
+            4 => SleepNode::Light,
+            5 => SleepNode::Deep,
+            6 => SleepNode::Quit,
+            7 => SleepNode::Unknown,
+            8 => SleepNode::Summary,
+            other => SleepNode::Other(other),
+        }
+    }
+}
+
+/// A node that starts at `at` and lasts until the next record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SleepRecord {
+    pub at: UnixSeconds,
+    pub node: SleepNode,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeartRateRecord {
+    pub at: UnixSeconds,
+    pub bpm: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spo2Record {
+    pub at: UnixSeconds,
+    pub percent: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StressLevel {
+    Unknown,
+    Relaxed,
+    Normal,
+    Medium,
+    High,
+    Other(u64),
+}
+
+impl From<u64> for StressLevel {
+    fn from(code: u64) -> Self {
+        match code {
+            0 => StressLevel::Unknown,
+            1 => StressLevel::Relaxed,
+            2 => StressLevel::Normal,
+            3 => StressLevel::Medium,
+            4 => StressLevel::High,
+            other => StressLevel::Other(other),
+        }
+    }
+}
+
+/// The vendor does not document the scale of `value`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StressRecord {
+    pub at: UnixSeconds,
+    pub value: u32,
+    pub level: StressLevel,
+}
+
+/// Drops the records the watch marks bad and the readings the vendor SDK drops.
+pub fn decode_history(frame: &Frame) -> Result<History, Error> {
+    let fields = decode_fields(&frame.payload)?;
+    let records = find_all_bytes(&fields, RECORD_FIELD);
+    match frame.command {
+        ACTIVITY_DATA => decode_records(&records, activity_record).map(History::Activity),
+        SLEEP_DATA => decode_records(&records, sleep_record).map(History::Sleep),
+        HEART_RATE_DATA => decode_records(&records, heart_rate_record).map(History::HeartRate),
+        WORKOUT_DATA => decode_records(&records, workout_record).map(History::Workouts),
+        SPO2_DATA => decode_records(&records, spo2_record).map(History::Spo2),
+        STRESS_DATA => decode_records(&records, stress_record).map(History::Stress),
+        command => Ok(History::NotDecoded { command }),
+    }
+}
+
+fn decode_records<T>(
+    records: &[&[u8]],
+    decode: fn(&[Field<'_>]) -> Result<Option<T>, Error>,
+) -> Result<Vec<T>, Error> {
+    records
+        .iter()
+        .filter_map(|bytes| match decode_fields(bytes) {
+            Ok(fields) => decode(&fields).transpose(),
+            Err(error) => Some(Err(error.into())),
+        })
+        .collect()
+}
+
+fn activity_record(fields: &[Field<'_>]) -> Result<Option<ActivityRecord>, Error> {
+    let Some(at) = record_time(fields, TIME_FIELD, "time_stamp")? else {
+        return Ok(None);
+    };
+    Ok(Some(ActivityRecord {
+        at,
+        steps: number(fields, ACTIVITY_STEPS_FIELD, "steps")?,
+        calories_cal: number(fields, ACTIVITY_CALORIES_FIELD, "calorie")?,
+        distance_cm: number(fields, ACTIVITY_DISTANCE_FIELD, "distance")?,
+        duration: number(fields, ACTIVITY_DURATION_FIELD, "duration")?,
+        average_bpm: number(fields, ACTIVITY_HEART_RATE_FIELD, "average_heart_rate")?,
+    }))
+}
+
+fn sleep_record(fields: &[Field<'_>]) -> Result<Option<SleepRecord>, Error> {
+    let node = SleepNode::from(find_varint(fields, SLEEP_NODE_FIELD).unwrap_or(0));
+    Ok(record_time(fields, TIME_FIELD, "time_stamp")?.map(|at| SleepRecord { at, node }))
+}
+
+fn heart_rate_record(fields: &[Field<'_>]) -> Result<Option<HeartRateRecord>, Error> {
+    Ok(timed_reading(fields)?.map(|(at, bpm)| HeartRateRecord { at, bpm }))
+}
+
+fn spo2_record(fields: &[Field<'_>]) -> Result<Option<Spo2Record>, Error> {
+    Ok(timed_reading(fields)?.map(|(at, percent)| Spo2Record { at, percent }))
+}
+
+fn stress_record(fields: &[Field<'_>]) -> Result<Option<StressRecord>, Error> {
+    let level = StressLevel::from(find_varint(fields, STRESS_LEVEL_FIELD).unwrap_or(0));
+    Ok(timed_reading(fields)?.map(|(at, value)| StressRecord { at, value, level }))
+}
+
+/// A time and a value in fields 1 and 2, unless the record is bad or the value is out of range.
+fn timed_reading(fields: &[Field<'_>]) -> Result<Option<(UnixSeconds, u32)>, Error> {
+    let at = record_time(fields, TIME_FIELD, "time_stamp")?;
+    let value = number(fields, VALUE_FIELD, "value")?;
+    Ok(at
+        .filter(|_| VALID_READING.contains(&value))
+        .map(|at| (at, value)))
+}
+
+/// Unix seconds, or `None` for the time that marks a bad record.
+pub(super) fn record_time(
+    fields: &[Field<'_>],
+    field_number: u32,
+    name: &'static str,
+) -> Result<Option<UnixSeconds>, Error> {
+    let seconds = number(fields, field_number, name)?;
+    Ok((seconds != BAD_RECORD_TIME).then_some(UnixSeconds(seconds)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EIGHT_AM_IN_INDIA: UnixSeconds = UnixSeconds(1_795_919_400);
+
+    fn history(command: u16, payload: &[u8]) -> Result<History, Error> {
+        decode_history(&Frame {
+            command,
+            payload: payload.to_vec(),
+        })
+    }
+
+    #[test]
+    fn decodes_an_activity_record() {
+        let payload = [
+            0x08, 0x02, 0x12, 0x12, 0x08, 0xA8, 0x9C, 0xAE, 0xD8, 0x06, 0x10, 0x78, 0x18, 0x94,
+            0x23, 0x20, 0xA8, 0x46, 0x28, 0x3C, 0x30, 0x5C,
+        ];
+
+        assert_eq!(
+            history(3001, &payload),
+            Ok(History::Activity(vec![ActivityRecord {
+                at: EIGHT_AM_IN_INDIA,
+                steps: 120,
+                calories_cal: 4_500,
+                distance_cm: 9_000,
+                duration: 60,
+                average_bpm: 92,
+            }]))
+        );
+    }
+
+    #[test]
+    fn decodes_sleep_nodes_in_order() {
+        let payload = [
+            0x08, 0x03, 0x12, 0x08, 0x08, 0xA8, 0x9C, 0xAE, 0xD8, 0x06, 0x10, 0x04, 0x12, 0x08,
+            0x08, 0xB0, 0xAA, 0xAE, 0xD8, 0x06, 0x10, 0x05,
+        ];
+
+        assert_eq!(
+            history(3002, &payload),
+            Ok(History::Sleep(vec![
+                SleepRecord {
+                    at: EIGHT_AM_IN_INDIA,
+                    node: SleepNode::Light
+                },
+                SleepRecord {
+                    at: UnixSeconds(1_795_921_200),
+                    node: SleepNode::Deep
+                },
+            ]))
+        );
+    }
+
+    #[test]
+    fn maps_every_sleep_node_code() {
+        let nodes: Vec<SleepNode> = (0..=9).map(SleepNode::from).collect();
+
+        assert_eq!(
+            nodes,
+            vec![
+                SleepNode::Activity,
+                SleepNode::Enter,
+                SleepNode::Wake,
+                SleepNode::Rem,
+                SleepNode::Light,
+                SleepNode::Deep,
+                SleepNode::Quit,
+                SleepNode::Unknown,
+                SleepNode::Summary,
+                SleepNode::Other(9),
+            ]
+        );
+    }
+
+    #[test]
+    fn drops_a_record_marked_with_the_bad_time() {
+        let payload = [
+            0x08, 0x01, 0x12, 0x08, 0x08, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F, 0x10, 0x46, 0x12, 0x08,
+            0x08, 0xA8, 0x9C, 0xAE, 0xD8, 0x06, 0x10, 0x48,
+        ];
+
+        assert_eq!(
+            history(3003, &payload),
+            Ok(History::HeartRate(vec![HeartRateRecord {
+                at: EIGHT_AM_IN_INDIA,
+                bpm: 72
+            }]))
+        );
+    }
+
+    #[test]
+    fn keeps_only_readings_from_1_to_65534() {
+        let payload = [
+            0x12, 0x06, 0x08, 0xA8, 0x9C, 0xAE, 0xD8, 0x06, 0x12, 0x0A, 0x08, 0xA8, 0x9C, 0xAE,
+            0xD8, 0x06, 0x10, 0xFE, 0xFF, 0x03, 0x12, 0x0A, 0x08, 0xA8, 0x9C, 0xAE, 0xD8, 0x06,
+            0x10, 0xFF, 0xFF, 0x03,
+        ];
+
+        assert_eq!(
+            history(3003, &payload),
+            Ok(History::HeartRate(vec![HeartRateRecord {
+                at: EIGHT_AM_IN_INDIA,
+                bpm: 65_534
+            }]))
+        );
+    }
+
+    #[test]
+    fn decodes_an_spo2_reading() {
+        let payload = [0x12, 0x08, 0x08, 0xA8, 0x9C, 0xAE, 0xD8, 0x06, 0x10, 0x61];
+
+        assert_eq!(
+            history(3006, &payload),
+            Ok(History::Spo2(vec![Spo2Record {
+                at: EIGHT_AM_IN_INDIA,
+                percent: 97
+            }]))
+        );
+    }
+
+    #[test]
+    fn decodes_a_stress_reading_with_its_level() {
+        let payload = [
+            0x12, 0x0A, 0x08, 0xA8, 0x9C, 0xAE, 0xD8, 0x06, 0x10, 0x2A, 0x18, 0x02,
+        ];
+
+        assert_eq!(
+            history(3007, &payload),
+            Ok(History::Stress(vec![StressRecord {
+                at: EIGHT_AM_IN_INDIA,
+                value: 42,
+                level: StressLevel::Normal
+            }]))
+        );
+    }
+
+    #[test]
+    fn maps_every_stress_level_code() {
+        let levels: Vec<StressLevel> = (0..=5).map(StressLevel::from).collect();
+
+        assert_eq!(
+            levels,
+            vec![
+                StressLevel::Unknown,
+                StressLevel::Relaxed,
+                StressLevel::Normal,
+                StressLevel::Medium,
+                StressLevel::High,
+                StressLevel::Other(5),
+            ]
+        );
+    }
+
+    #[test]
+    fn leaves_gps_and_other_types_undecoded() {
+        assert_eq!(
+            history(3004, &[0x08, 0x02]),
+            Ok(History::NotDecoded { command: 3004 })
+        );
+    }
+
+    #[test]
+    fn reports_a_malformed_record() {
+        assert_eq!(
+            history(3003, &[0x12, 0x01, 0x08]),
+            Err(Error::Protobuf(crate::protobuf::Error::Truncated))
+        );
+    }
+}
