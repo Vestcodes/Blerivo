@@ -1,15 +1,15 @@
 use super::{HealthData, HealthRecord};
 use crate::readings::{InstantOutOfRange, Measurement, Sample, day_long_sample};
 use crate::ryeex_family::{
-    heart_rate_measurement, oxygen_measurement, reading_samples, sleep_samples, step_samples,
-    stress_samples,
+    heart_rate_measurement, oxygen_measurement, reading_samples, series_samples, sleep_samples,
+    step_samples, stress_samples,
 };
 use crate::time::{LocalDay, UtcOffset};
 
 const NO_RESTING_RATE: u8 = 0;
 
-/// Steps, heart rate with its resting rate, SpO2, stress and sleep as samples; the other kinds lack a documented
-/// unit, time base or meaning: calories and distance are left out.
+/// Steps, distance, heart rate with its resting rate, SpO2, stress and sleep as samples; the other kinds lack a
+/// documented unit, time base or meaning: calories (active or total is not stated) and temperature are left out.
 /// `offset` is the phone zone's UTC offset on the record's date, the zone the vendor app reads it in.
 pub fn health_samples(
     record: &HealthRecord,
@@ -22,6 +22,7 @@ pub fn health_samples(
     let midnight = i64::from(day.instant(0).ok_or(InstantOutOfRange)?.0);
     match &record.data {
         HealthData::Steps(series) => step_samples(series, midnight),
+        HealthData::Distance(series) => series_samples(series, midnight, meters),
         HealthData::HeartRate(heart_rate) => {
             let mut samples =
                 reading_samples(&heart_rate.readings, midnight, heart_rate_measurement)?;
@@ -35,6 +36,10 @@ pub fn health_samples(
         HealthData::Sleep(sleep) => sleep_samples(sleep),
         _ => Ok(Vec::new()),
     }
+}
+
+fn meters(meters: u32) -> Measurement {
+    Measurement::Distance { meters }
 }
 
 /// The resting rate covers the record's whole day: the watch gives no time for it. An absent rate reads as 0.
@@ -123,6 +128,35 @@ mod tests {
                 ),
             ])
         );
+    }
+
+    #[test]
+    fn lays_distance_items_in_metres_like_the_steps() {
+        let distance = record(HealthData::Distance(Series {
+            interval_seconds: 300,
+            total: 12,
+            items: vec![0, 12],
+        }));
+
+        assert_eq!(
+            health_samples(&distance, INDIA).map(|samples| samples[1]),
+            Ok(sample(
+                MIDNIGHT_IN_INDIA + 300,
+                MIDNIGHT_IN_INDIA + 600,
+                Measurement::Distance { meters: 12 }
+            ))
+        );
+    }
+
+    #[test]
+    fn leaves_calories_out_because_active_or_total_is_not_stated() {
+        let calories = record(HealthData::Calories(Series {
+            interval_seconds: 300,
+            total: 5_000,
+            items: vec![5_000],
+        }));
+
+        assert_eq!(health_samples(&calories, INDIA), Ok(vec![]));
     }
 
     #[test]
