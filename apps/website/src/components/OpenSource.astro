@@ -1,0 +1,211 @@
+---
+import Icon, { type IconName } from './Icon.astro';
+import SectionHead from './SectionHead.astro';
+
+interface Principle {
+  icon: IconName;
+  title: string;
+  text: string;
+  caption: string;
+  rows: { label: string; allowed: boolean }[];
+}
+
+const principles: Principle[] = [
+  {
+    icon: 'scale',
+    title: 'Apache-2.0',
+    text: 'Use it inside commercial products, fork it and ship it. The licence comes with an explicit patent grant.',
+    caption: 'licence: Apache-2.0',
+    rows: [
+      { label: 'Commercial use', allowed: true },
+      { label: 'Modify', allowed: true },
+      { label: 'Distribute', allowed: true },
+    ],
+  },
+  {
+    icon: 'shield',
+    title: 'Clean-room',
+    text: 'Protocols are written from protocol descriptions, traffic recorded on our own devices and published specifications.',
+    caption: 'sources',
+    rows: [
+      { label: 'Protocol descriptions', allowed: true },
+      { label: 'Own captures', allowed: true },
+      { label: 'Published specs', allowed: true },
+    ],
+  },
+  {
+    icon: 'ban',
+    title: 'No vendor code',
+    text: 'Nothing from vendor apps, vendor SDKs or decompiled sources, and no code under GPL or AGPL licences.',
+    caption: 'never in the repo',
+    rows: [
+      { label: 'Vendor SDKs', allowed: false },
+      { label: 'Decompiled code', allowed: false },
+      { label: 'GPL or AGPL code', allowed: false },
+    ],
+  },
+  {
+    icon: 'lock',
+    title: 'No personal data',
+    text: 'Byte fixtures and captures in the repository never hold anyone’s personal or health data.',
+    caption: 'fixtures',
+    rows: [
+      { label: 'Synthetic bytes', allowed: true },
+      { label: 'Personal data', allowed: false },
+      { label: 'Health records', allowed: false },
+    ],
+  },
+];
+---
+
+<section class="rail" id="open-source">
+  <div class="hatch frame"></div>
+  <div class="frame ticks">
+    <SectionHead
+      tagline="Why open source"
+      title="A connectivity layer you can read before you trust it"
+      text="Wearable protocols are usually locked inside vendor apps. Blerivo keeps every decoder in the open under rules that make it safe to use and redistribute."
+      layout="split"
+    />
+  </div>
+  <div class="frame ticks">
+    <ul class="grid">
+      {
+        principles.map((principle) => (
+          <li>
+            <div class="copy">
+              <h3 class="name">
+                <span class="icon-tile">
+                  <Icon name={principle.icon} />
+                </span>
+                {principle.title}
+              </h3>
+              <p class="muted text-small">{principle.text}</p>
+            </div>
+            <div class="panel ink-panel">
+              <p class="glass-pill">{principle.caption}</p>
+              <ul class="ui-card rules">
+                {principle.rows.map((row) => (
+                  <li>
+                    {row.label}
+                    <span class:list={['mark', { denied: !row.allowed }]}>
+                      <Icon name={row.allowed ? 'check' : 'cross'} />
+                      <span class="visually-hidden">{row.allowed ? 'yes' : 'no'}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+  <div class="hatch frame"></div>
+</section>
+
+<style>
+  .grid {
+    display: grid;
+  }
+
+  .grid > li {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--line);
+  }
+
+  .copy {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1.5rem var(--pad) 2rem;
+    flex: 1;
+  }
+
+  .name {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.125rem;
+    font-weight: 500;
+  }
+
+  .panel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    min-height: 13rem;
+    margin: 0 1rem 1rem;
+    padding: 1.5rem;
+  }
+
+  .panel .glass-pill {
+    background: rgb(255 255 255 / 0.16);
+  }
+
+  .rules {
+    display: grid;
+    gap: 2px;
+    width: 100%;
+    max-width: 14rem;
+    padding: 8px 14px;
+    box-shadow: 0 0 0 6px rgb(255 255 255 / 0.14);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+  }
+
+  .rules li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-block: 6px;
+  }
+
+  .rules li + li {
+    border-top: 1px dashed var(--line);
+  }
+
+  .mark {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: var(--radius-sm);
+    background: var(--ink-1);
+    color: var(--ink-inverted);
+  }
+
+  .mark.denied {
+    background: var(--surface-3);
+    color: var(--ink-1);
+  }
+
+  .mark :global(svg) {
+    width: 12px;
+    height: 12px;
+  }
+
+  @media (width >= 48rem) {
+    .grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .grid > li:nth-child(even) {
+      border-left: 1px solid var(--line);
+    }
+  }
+
+  @media (width >= 64rem) {
+    .grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .grid > li + li {
+      border-left: 1px solid var(--line);
+    }
+  }
+</style>

@@ -1,0 +1,151 @@
+---
+import { links } from '../links';
+import { platforms } from '../platforms';
+import Icon from './Icon.astro';
+import SectionHead from './SectionHead.astro';
+
+
+---
+
+<section class="rail tone-muted" id="platforms">
+  <div class="frame ticks">
+    <SectionHead
+      tagline="Platforms"
+      title="The OEM platforms behind a big share of India’s wrists"
+      text={`Noise, boAt and Fire-Boltt together shipped about half of India’s smartwatches in 2025, according to IDC. Many of their watches run on a handful of OEM platforms, and Blerivo decodes ${platforms.length} of them.`}
+      action={{ href: links.requestWatch, label: 'Ask for a watch' }}
+    />
+  </div>
+  <div class="frame ticks">
+    <ul class="grid">
+      {
+        platforms.map((platform) => (
+          <li>
+            <div class="copy">
+              <div class="title">
+                <h3 class="name">{platform.name}</h3>
+                <span class="tag">In development</span>
+              </div>
+              <p class="muted text-small">Found in {platform.foundIn}</p>
+            </div>
+            <div class="panel cloud">
+              <div class="ui-card decodes">
+                <p class="caption">Decoded in the core</p>
+                <ul>
+                  {platform.decodes.map((item) => (
+                    <li>
+                      <Icon name="check" />
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </li>
+        ))
+      }
+    </ul>
+    <div class="notes">
+      <p class="text-small muted">
+        Every decoder is tested against byte fixtures. None is verified on real hardware yet, and which models work
+        depends on the platform and firmware. More platforms are in progress.
+      </p>
+      <p class="text-small faint">
+        Brand and platform names describe compatibility only. Blerivo is an independent open-source project, not
+        affiliated with, sponsored by or endorsed by any of these companies.
+      </p>
+    </div>
+  </div>
+</section>
+
+<style>
+  .grid {
+    display: grid;
+    gap: 1rem;
+    padding: 1rem;
+  }
+
+  .grid > li {
+    display: flex;
+    flex-direction: column;
+    background: var(--surface-1);
+  }
+
+  .copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1.5rem;
+  }
+
+  .title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .name {
+    font-size: 1.125rem;
+    font-weight: 500;
+  }
+
+  .panel {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    padding: 2rem 1.25rem;
+  }
+
+  .decodes {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+    max-width: 15rem;
+    padding: 16px;
+    box-shadow: 0 0 0 6px var(--glass-ring);
+  }
+
+  .decodes ul {
+    display: grid;
+    gap: 6px;
+    font-size: 0.8125rem;
+  }
+
+  .decodes li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .decodes :global(svg) {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+  }
+
+  .notes {
+    display: grid;
+    gap: 0.75rem;
+    padding: 1.5rem var(--pad) 3rem;
+    border-top: 1px solid var(--line);
+  }
+
+  .notes p {
+    max-width: 48rem;
+  }
+
+  @media (width >= 48rem) {
+    .grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (width >= 64rem) {
+    .grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      padding: 2rem;
+    }
+  }
+</style>

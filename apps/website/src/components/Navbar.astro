@@ -1,0 +1,121 @@
+---
+import { links } from '../links';
+import Button from './Button.astro';
+import Mark from './Mark.astro';
+
+const sections = [
+  { href: '#how', label: 'How it works' },
+  { href: '#platforms', label: 'Platforms' },
+  { href: '#open-source', label: 'Open source' },
+  { href: '#data-model', label: 'Data model' },
+  { href: '#get-started', label: 'Cloud' },
+  { href: '#faq', label: 'FAQ' },
+];
+---
+
+<header class="navbar rail">
+  <nav aria-label="Main" class="bar">
+    <a class="brand" href="/" aria-label="Blerivo home">
+      <Mark />
+      <span>Blerivo</span>
+    </a>
+    <ul class="links">
+      {
+        sections.map((section) => (
+          <li>
+            <a class="text-small" href={section.href}>
+              {section.label}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+    <div class="actions">
+      <span class="secondary">
+        <Button href={links.requestWatch} variant="light" compact>Ask for a watch</Button>
+      </span>
+      <Button href={links.repository} compact>GitHub</Button>
+    </div>
+  </nav>
+</header>
+
+<style>
+  .navbar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    height: var(--navbar-height);
+    border-bottom: 1px solid var(--line);
+    background: var(--surface-1);
+  }
+
+  .bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    max-width: var(--frame);
+    height: 100%;
+    margin-inline: auto;
+  }
+
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 1.25rem;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
+
+  .brand :global(svg) {
+    width: 22px;
+    height: 22px;
+  }
+
+  .links {
+    display: none;
+    align-items: center;
+    gap: 1.5rem;
+  }
+
+  .links a {
+    transition: opacity 200ms var(--ease-out);
+  }
+
+  .actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .secondary {
+    display: none;
+  }
+
+  @media (hover: hover) {
+    .links:has(a:hover) a:not(:hover) {
+      opacity: 0.5;
+    }
+  }
+
+  @media (width >= 40rem) {
+    .secondary {
+      display: contents;
+    }
+  }
+
+  @media (width >= 64rem) {
+    .bar {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+    }
+
+    .links {
+      display: flex;
+    }
+
+    .actions {
+      justify-self: end;
+    }
+  }
+</style>

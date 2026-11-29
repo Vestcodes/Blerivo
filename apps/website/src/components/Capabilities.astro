@@ -1,0 +1,231 @@
+---
+import { links } from '../links';
+import { platforms } from '../platforms';
+import Button from './Button.astro';
+import Icon, { type IconName } from './Icon.astro';
+import SectionHead from './SectionHead.astro';
+
+interface Capability {
+  icon: IconName;
+  title: string;
+  text: string;
+  action?: { href: string; label: string };
+}
+
+const capabilities: Capability[] = [
+  {
+    icon: 'bluetooth',
+    title: 'Bluetooth protocols',
+    text: `Clean-room decoders for ${platforms.length} OEM platforms inside many Noise, boAt and Fire-Boltt watches, from Moyoung V2 and KaHa to IDO V3.`,
+    action: { href: '#platforms', label: 'See the platforms' },
+  },
+  {
+    icon: 'layers',
+    title: 'One data model',
+    text: 'Every reading becomes a Sample with a start, an end and one measurement in absolute time, whichever watch sent it.',
+    action: { href: '#data-model', label: 'See the data model' },
+  },
+  {
+    icon: 'code',
+    title: 'Rust core',
+    text: 'Pure codecs with no Bluetooth dependency: bytes in, typed records out. It runs wherever Rust runs.',
+    action: { href: links.core, label: 'Read the core' },
+  },
+  {
+    icon: 'phone',
+    title: 'Mobile SDKs',
+    text: 'React Native and Flutter bindings are planned, so your app holds the Bluetooth link and hands Blerivo the bytes.',
+  },
+  {
+    icon: 'globe',
+    title: 'Vendor APIs and health platforms',
+    text: 'Planned: read from brand clouds where they allow it, and from what Android and iOS already collect.',
+  },
+];
+
+const targets = [
+  { name: 'Rust', state: 'In development', current: true },
+  { name: 'React Native', state: 'Planned', current: false },
+  { name: 'Flutter', state: 'Planned', current: false },
+];
+
+const snippet = [
+  'use blerivo_core::identify::{identify, ServiceData};',
+  'use blerivo_core::moyoung::{decode_frame, decode_timed_heart_rate};',
+  '',
+  'let protocol = identify(&[ServiceData { uuid: 0xFEEA, data: &advert }]);',
+  'let frame = decode_frame(&notification)?;',
+  'let part = decode_timed_heart_rate(&frame.payload)?;',
+];
+---
+
+<section class="rail" id="what">
+  <div class="frame ticks">
+    <SectionHead
+      tagline="What Blerivo does"
+      title="Everything between the watch and your app, in one open project"
+      text="Every team that works with Indian wearables rebuilds the same groundwork: protocols, sync and a schema that survives the next brand. Blerivo is that groundwork, in the open."
+      action={{ href: links.repository, label: 'Explore the repository' }}
+    />
+  </div>
+  <div class="frame split">
+    <div class="panel cloud">
+      <div class="console">
+        <ul class="targets">
+          {
+            targets.map((target) => (
+              <li class:list={{ current: target.current }}>
+                <span>{target.name}</span>
+                <span class="caption">{target.state}</span>
+              </li>
+            ))
+          }
+        </ul>
+        <figure class="ui-card code">
+          <figcaption class="caption">blerivo-core · Rust</figcaption>
+          <pre>{snippet.join('\n')}</pre>
+        </figure>
+      </div>
+    </div>
+    <div class="list">
+      {
+        capabilities.map((capability, index) => (
+          <details name="capabilities" open={index === 0}>
+            <summary class="heading-5">
+              <span class="icon-tile">
+                <Icon name={capability.icon} />
+              </span>
+              {capability.title}
+            </summary>
+            <div class="body">
+              <p class="muted">{capability.text}</p>
+              {capability.action && (
+                <Button href={capability.action.href} variant="light">
+                  {capability.action.label}
+                </Button>
+              )}
+            </div>
+          </details>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<style>
+  .split {
+    display: grid;
+    border-top: 1px solid var(--line);
+  }
+
+  .panel {
+    display: grid;
+    grid-template-columns: minmax(0, 34rem);
+    place-content: center;
+    min-height: 26rem;
+    padding: 2.5rem 1rem;
+  }
+
+  .console {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 12px;
+    border-radius: var(--radius-lg);
+    background: var(--glass-dark);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+  }
+
+  .targets {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .targets li {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 12px 6px;
+    border-radius: var(--radius-md);
+    color: var(--ink-inverted);
+    font-size: 0.875rem;
+    text-align: center;
+  }
+
+  .targets .caption {
+    color: rgb(255 255 255 / 0.85);
+  }
+
+  .targets .current {
+    background: rgb(255 255 255 / 0.18);
+  }
+
+  .code {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 20px;
+    box-shadow: none;
+  }
+
+  pre {
+    overflow-x: auto;
+    font-size: 0.75rem;
+    line-height: 1.7;
+  }
+
+  .list {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding-block: 1rem;
+  }
+
+  details {
+    border-top: 1px solid var(--line);
+  }
+
+  details:first-child {
+    border-top: 0;
+  }
+
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 1.25rem var(--pad);
+    font-size: 1.125rem;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .body {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1.25rem;
+    padding: 0 var(--pad) 1.5rem calc(var(--pad) + 3rem);
+  }
+
+  .body p {
+    max-width: 30rem;
+  }
+
+  @media (width >= 64rem) {
+    .split {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .panel {
+      min-height: 36rem;
+      border-right: 1px solid var(--line);
+    }
+  }
+</style>

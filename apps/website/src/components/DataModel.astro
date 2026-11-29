@@ -1,0 +1,93 @@
+---
+import { links } from '../links';
+import Icon, { type IconName } from './Icon.astro';
+import SectionHead from './SectionHead.astro';
+
+const measurements: { icon: IconName; name: string; unit: string }[] = [
+  { icon: 'steps', name: 'Steps', unit: 'count' },
+  { icon: 'heart', name: 'Heart rate', unit: 'bpm' },
+  { icon: 'moon', name: 'Sleep stage', unit: 'awake · light · deep · REM' },
+  { icon: 'drop', name: 'Blood oxygen', unit: 'SpO2 %' },
+  { icon: 'thermometer', name: 'Skin temperature', unit: '0.1 °C' },
+];
+---
+
+<section class="rail" id="data-model">
+  <div class="frame ticks">
+    <SectionHead
+      tagline="One data model"
+      title="Every reading leaves Blerivo in the same shape"
+      text="A Sample is a start, an end and one measurement, in absolute time with the watch’s UTC offset applied. Support another platform later and your code stays the same."
+      action={{ href: links.readings, label: 'Read the types' }}
+      layout="centered"
+    />
+    <ul class="tiles">
+      {
+        measurements.map((measurement) => (
+          <li>
+            <span class="icon-tile">
+              <Icon name={measurement.icon} />
+            </span>
+            <span class="name">{measurement.name}</span>
+            <span class="caption">{measurement.unit}</span>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</section>
+
+<style>
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-top: 1px solid var(--line);
+  }
+
+  li {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 2rem 1rem;
+    text-align: center;
+    border-bottom: 1px solid var(--line);
+  }
+
+  li:nth-child(odd) {
+    border-right: 1px solid var(--line);
+  }
+
+  .icon-tile {
+    width: 3rem;
+    height: 3rem;
+  }
+
+  .icon-tile :global(svg) {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  .name {
+    font-weight: 500;
+  }
+
+  @media (width >= 64rem) {
+    .tiles {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+
+    li {
+      padding-block: 3rem;
+      border-bottom: 0;
+    }
+
+    li:nth-child(odd) {
+      border-right: 0;
+    }
+
+    li + li {
+      border-left: 1px solid var(--line);
+    }
+  }
+</style>

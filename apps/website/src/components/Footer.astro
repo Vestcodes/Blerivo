@@ -1,0 +1,159 @@
+---
+import { links } from '../links';
+import Mark from './Mark.astro';
+
+const groups = [
+  {
+    title: 'Project',
+    items: [
+      { href: links.repository, label: 'GitHub' },
+      { href: links.core, label: 'Rust core' },
+      { href: links.contributing, label: 'Contributing' },
+      { href: links.security, label: 'Security' },
+    ],
+  },
+  {
+    title: 'Get involved',
+    items: [
+      { href: links.requestWatch, label: 'Ask for a watch' },
+      { href: links.reportBug, label: 'Report a bug' },
+    ],
+  },
+  {
+    title: 'On this page',
+    items: [
+      { href: '#how', label: 'How it works' },
+      { href: '#platforms', label: 'Platforms' },
+      { href: '#get-started', label: 'Blerivo Cloud' },
+      { href: '#faq', label: 'FAQ' },
+    ],
+  },
+];
+---
+
+<footer class="rail">
+  <div class="frame ticks">
+    <div class="top">
+      <div class="about">
+        <a class="brand" href="/" aria-label="Blerivo home">
+          <Mark />
+          <span>Blerivo</span>
+        </a>
+        <p class="muted text-small">India-first, open-source wearable connectivity.</p>
+      </div>
+      <nav class="groups" aria-label="Footer">
+        {
+          groups.map((group) => (
+            <div>
+              <p class="tagline-small faint">{group.title}</p>
+              <ul>
+                {group.items.map((item) => (
+                  <li>
+                    <a class="text-small" href={item.href}>
+                      {item.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))
+        }
+      </nav>
+    </div>
+    <div class="bottom">
+      <p class="text-small">
+        A Vestcodes project · <a href={links.licence}>Apache-2.0</a>
+      </p>
+      <p class="text-small faint">
+        Watch brand and platform names are trademarks of their owners and are used only to describe compatibility.
+        Blerivo is not affiliated with or endorsed by them.
+      </p>
+    </div>
+  </div>
+</footer>
+
+<style>
+  footer .frame {
+    border-top: 1px solid var(--line);
+  }
+
+  .top {
+    display: grid;
+    gap: 3rem;
+    padding: 4rem var(--pad);
+  }
+
+  .about {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 1.25rem;
+    font-weight: 500;
+  }
+
+  .brand :global(svg) {
+    width: 22px;
+    height: 22px;
+  }
+
+  .groups {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2.5rem 1.5rem;
+  }
+
+  .groups ul {
+    display: grid;
+    gap: 10px;
+    margin-top: 1rem;
+  }
+
+  .groups a {
+    transition: opacity 200ms var(--ease-out);
+  }
+
+  .bottom {
+    display: grid;
+    gap: 0.75rem;
+    padding: 1.5rem var(--pad) 2.5rem;
+    border-top: 1px solid var(--line);
+  }
+
+  .bottom a {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  @media (hover: hover) {
+    .groups a:hover {
+      opacity: 0.6;
+    }
+  }
+
+  @media (width >= 64rem) {
+    .top {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    }
+
+    .groups {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .bottom {
+      grid-template-columns: auto 1fr;
+      gap: 3rem;
+    }
+
+    .bottom .faint {
+      justify-self: end;
+      max-width: 40rem;
+      text-align: right;
+    }
+  }
+</style>

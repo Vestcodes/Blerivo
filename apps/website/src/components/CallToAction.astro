@@ -1,0 +1,57 @@
+---
+import { links } from '../links';
+import Button from './Button.astro';
+---
+
+<section class="rail">
+  <div class="frame ticks">
+    <div class="band cloud">
+      <div class="ui-card card">
+        <h2 class="heading-2">Bring India’s wearables into your product</h2>
+        <p class="muted">
+          Start from the open-source core today, or ask for the watch your users wear so it lands on the list.
+        </p>
+        <div class="buttons">
+          <Button href={links.repository}>View on GitHub</Button>
+          <Button href={links.requestWatch} variant="light">Ask for a watch</Button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .band {
+    display: grid;
+    place-items: center;
+    padding: 4rem 1rem;
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.25rem;
+    max-width: 44rem;
+    padding: 2.5rem 1.5rem;
+    text-align: center;
+  }
+
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 0.5rem;
+  }
+
+  @media (width >= 64rem) {
+    .band {
+      padding-block: 7rem;
+    }
+
+    .card {
+      padding: 3.5rem;
+    }
+  }
+</style>
