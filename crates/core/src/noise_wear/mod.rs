@@ -15,6 +15,7 @@ mod properties;
 mod samples;
 mod session;
 mod sport;
+mod sync;
 mod transfer;
 
 pub use bind::{
