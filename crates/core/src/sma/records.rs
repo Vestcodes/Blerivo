@@ -10,6 +10,8 @@ const HEART_RATE_RECORD_LENGTH: usize = 6;
 const BLOOD_PRESSURE_RECORD_LENGTH: usize = 6;
 const TEMPERATURE_RECORD_LENGTH: usize = 6;
 const BLOOD_OXYGEN_RECORD_LENGTH: usize = 6;
+const STRESS_RECORD_LENGTH: usize = 6;
+const HIGHEST_STRESS: u8 = 100;
 const ACTIVITY_RECORD_LENGTH: usize = 16;
 const SLEEP_RECORD_LENGTH: usize = 7;
 
@@ -22,6 +24,8 @@ pub enum History {
     Sleep = 0x05,
     Temperature = 0x08,
     BloodOxygen = 0x09,
+    /// The watch calls its stress readings PRESSURE.
+    Stress = 0x0D,
 }
 
 impl History {
@@ -132,6 +136,25 @@ impl BloodOxygenRecord {
     }
 }
 
+/// A stress reading on the 0-100 scale the facts give.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StressRecord {
+    pub at: DeviceTime,
+    pub score: u8,
+}
+
+impl StressRecord {
+    /// A score above 100 is outside the stated scale, so it has no sample.
+    pub fn sample(&self, offset: UtcOffset) -> Result<Option<Sample>, InstantOutOfRange> {
+        (self.score <= HIGHEST_STRESS)
+            .then(|| {
+                let score = self.score;
+                reading_at(self.at, offset, Measurement::Stress { score })
+            })
+            .transpose()
+    }
+}
+
 /// Steps are the running total for the day at `at`; consecutive records give the steps in between.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActivityRecord {
@@ -235,6 +258,13 @@ pub fn decode_blood_oxygen_records(payload: &[u8]) -> Result<Vec<BloodOxygenReco
     })
 }
 
+pub fn decode_stress_records(payload: &[u8]) -> Result<Vec<StressRecord>, Error> {
+    fixed_records::<STRESS_RECORD_LENGTH, _>(payload, |record| StressRecord {
+        at: device_time(record),
+        score: record[4],
+    })
+}
+
 pub fn decode_activity_records(payload: &[u8]) -> Result<Vec<ActivityRecord>, Error> {
     fixed_records::<ACTIVITY_RECORD_LENGTH, _>(payload, |record| ActivityRecord {
         at: device_time(record),
@@ -295,13 +325,14 @@ mod tests {
     const MIDNIGHT_INSTANT: UnixSeconds = UnixSeconds(1_795_890_600);
     const SEVEN_AM_INSTANT: UnixSeconds = UnixSeconds(1_795_915_800);
     const EIGHT_AM_INSTANT: UnixSeconds = UnixSeconds(1_795_919_400);
-    const EVERY_HISTORY: [History; 6] = [
+    const EVERY_HISTORY: [History; 7] = [
         History::Activity,
         History::HeartRate,
         History::BloodPressure,
         History::Sleep,
         History::Temperature,
         History::BloodOxygen,
+        History::Stress,
     ];
 
     fn steps(at: DeviceTime, daily_steps: u32) -> ActivityRecord {
@@ -337,6 +368,7 @@ mod tests {
                 vec![0xAB, 0x01, 0x00, 0x03, 0x9D, 0x12, 0x05, 0x05, 0x10],
                 vec![0xAB, 0x01, 0x00, 0x03, 0x0D, 0x16, 0x05, 0x08, 0x10],
                 vec![0xAB, 0x01, 0x00, 0x03, 0x9D, 0x17, 0x05, 0x09, 0x10],
+                vec![0xAB, 0x01, 0x00, 0x03, 0x5D, 0x15, 0x05, 0x0D, 0x10],
             ]
         );
     }
@@ -354,6 +386,7 @@ mod tests {
                 vec![0xAB, 0x01, 0x00, 0x03, 0x45, 0x13, 0x05, 0x05, 0x30],
                 vec![0xAB, 0x01, 0x00, 0x03, 0xD5, 0x17, 0x05, 0x08, 0x30],
                 vec![0xAB, 0x01, 0x00, 0x03, 0x45, 0x16, 0x05, 0x09, 0x30],
+                vec![0xAB, 0x01, 0x00, 0x03, 0x85, 0x14, 0x05, 0x0D, 0x30],
             ]
         );
     }
@@ -493,6 +526,66 @@ mod tests {
                 percent: 97
             }])
         );
+    }
+
+    #[test]
+    fn decodes_stress_records() {
+        let payload = [0x32, 0x9E, 0x98, 0x00, 45, 0x00];
+
+        assert_eq!(
+            decode_stress_records(&payload),
+            Ok(vec![StressRecord {
+                at: NOVEMBER_29_2026_08_00_LOCAL,
+                score: 45
+            }])
+        );
+    }
+
+    #[test]
+    fn rejects_stress_records_that_split_a_record() {
+        assert_eq!(
+            decode_stress_records(&[0; 5]),
+            Err(Error::InvalidRecordLength {
+                length: 5,
+                record_length: 6
+            })
+        );
+    }
+
+    #[test]
+    fn gives_the_stress_score_unchanged() {
+        let record = StressRecord {
+            at: NOVEMBER_29_2026_08_00_LOCAL,
+            score: 45,
+        };
+
+        assert_eq!(
+            record.sample(INDIA),
+            Ok(Some(reading(Measurement::Stress { score: 45 })))
+        );
+    }
+
+    #[test]
+    fn keeps_a_stress_of_exactly_100() {
+        let record = StressRecord {
+            at: NOVEMBER_29_2026_08_00_LOCAL,
+            score: 100,
+        };
+
+        assert_eq!(
+            record.sample(INDIA),
+            Ok(Some(reading(Measurement::Stress { score: 100 })))
+        );
+    }
+
+    #[test]
+    fn drops_a_stress_above_100() {
+        let record = StressRecord {
+            at: NOVEMBER_29_2026_08_00_LOCAL,
+            score: 101,
+        };
+
+        assert_eq!(record.sample(INDIA), Ok(None));
     }
 
     #[test]

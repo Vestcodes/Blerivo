@@ -5,7 +5,8 @@ use super::frame::Frame;
 use super::records::{
     ActivityRecord, History, SleepPoint, decode_activity_records, decode_blood_oxygen_records,
     decode_blood_pressure_records, decode_heart_rate_records, decode_sleep_points,
-    decode_temperature_records, history_delete_request, history_read_request,
+    decode_stress_records, decode_temperature_records, history_delete_request,
+    history_read_request,
 };
 use super::sleep::sleep_samples;
 use crate::readings::{InstantOutOfRange, Sample};
@@ -13,13 +14,14 @@ use crate::session::SessionError;
 use crate::time::UtcOffset;
 
 /// boAt's order.
-const SYNCED_HISTORIES: [SyncedHistory; 6] = [
+const SYNCED_HISTORIES: [SyncedHistory; 7] = [
     SyncedHistory::Activity,
     SyncedHistory::Sleep,
     SyncedHistory::HeartRate,
     SyncedHistory::BloodPressure,
     SyncedHistory::Temperature,
     SyncedHistory::BloodOxygen,
+    SyncedHistory::Stress,
 ];
 const FINAL_BATCH_MOST_RECORDS: usize = 1;
 
@@ -31,6 +33,7 @@ enum SyncedHistory {
     BloodPressure,
     Temperature,
     BloodOxygen,
+    Stress,
 }
 
 impl SyncedHistory {
@@ -42,6 +45,7 @@ impl SyncedHistory {
             SyncedHistory::BloodPressure => History::BloodPressure,
             SyncedHistory::Temperature => History::Temperature,
             SyncedHistory::BloodOxygen => History::BloodOxygen,
+            SyncedHistory::Stress => History::Stress,
         }
     }
 }
@@ -171,6 +175,9 @@ impl HistorySync {
                     record.sample(offset)
                 })
             }
+            SyncedHistory::Stress => readings(decode_stress_records(payload)?, |record| {
+                record.sample(offset)
+            }),
         }
     }
 
@@ -293,7 +300,7 @@ mod tests {
 
     #[test]
     fn reads_the_listed_histories_in_boat_order() {
-        let sync = sync_of(vec![0x0509, 0x0505, 0x0502]);
+        let sync = sync_of(vec![0x050D, 0x0509, 0x0505, 0x0502]);
 
         assert_eq!(
             requests_until_done(sync),
@@ -301,6 +308,7 @@ mod tests {
                 history_read_request(History::Activity),
                 history_read_request(History::Sleep),
                 history_read_request(History::BloodOxygen),
+                history_read_request(History::Stress),
             ]
         );
     }
@@ -338,6 +346,20 @@ mod tests {
                 sleep(1_795_887_900, 1_795_888_800, SleepStage::Deep),
                 sleep(1_795_888_800, 1_795_888_860, SleepStage::Awake),
             ])
+        );
+    }
+
+    #[test]
+    fn drops_a_stress_above_100_from_a_batch() {
+        let mut sync = sync_of(vec![0x050D]);
+        let in_and_out_of_scale = [
+            0x32, 0x9E, 0x98, 0x00, 45, 0, 0x32, 0x9E, 0xA6, 0x10, 101, 0,
+        ];
+
+        assert_eq!(
+            samples_of(&mut sync, &read_reply(0x0D, &in_and_out_of_scale))
+                .map(|samples| samples.len()),
+            Some(1)
         );
     }
 
