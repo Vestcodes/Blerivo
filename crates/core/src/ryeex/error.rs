@@ -1,6 +1,6 @@
 use std::fmt;
 
-use super::AckCode;
+use super::{AckCode, ResponseCode};
 use crate::{protobuf, ryeex_family};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,6 +22,12 @@ pub enum Error {
     RegisterAnswerMismatch,
     TickTooShort { length: usize },
     LoginRejected,
+    MissingField { field: &'static str },
+    UnexpectedRequest { cmd: u32 },
+    UnexpectedCmd { expected: u32, actual: u32 },
+    SessionMismatch { expected: u32, actual: u32 },
+    Rejected { code: ResponseCode },
+    MissingPart { sn: u32, total: u32 },
     Protobuf(protobuf::Error),
     ValueOutOfRange { field: &'static str, value: u64 },
 }
@@ -79,6 +85,20 @@ impl fmt::Display for Error {
                 write!(formatter, "login tick has {length} bytes, fewer than 4")
             }
             Error::LoginRejected => write!(formatter, "login ack does not open to the ack word"),
+            Error::MissingField { field } => write!(formatter, "message has no {field}"),
+            Error::UnexpectedRequest { cmd } => {
+                write!(formatter, "expected a response but got request {cmd}")
+            }
+            Error::UnexpectedCmd { expected, actual } => {
+                write!(formatter, "expected command {expected} but got {actual}")
+            }
+            Error::SessionMismatch { expected, actual } => {
+                write!(formatter, "expected session {expected} but got {actual}")
+            }
+            Error::Rejected { code } => write!(formatter, "watch answered {code:?}"),
+            Error::MissingPart { sn, total } => {
+                write!(formatter, "part {sn} of {total} has not arrived")
+            }
             Error::Protobuf(error) => write!(formatter, "malformed message: {error}"),
             Error::ValueOutOfRange { field, value } => {
                 write!(formatter, "{field} {value} is out of range")
