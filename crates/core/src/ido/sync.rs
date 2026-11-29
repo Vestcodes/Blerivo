@@ -1,7 +1,8 @@
 use super::{
-    Error, HealthDataType, HealthQuery, HealthReply, HistoryDay, LongFrame, decode_health_reply,
-    decode_health_size, decode_sleep, health_size_request, health_sync_start_request,
-    health_sync_stop_request,
+    Error, HealthDataType, HealthQuery, HealthRecord, HealthReply, HistoryDay, LongFrame,
+    decode_blood_pressure_day, decode_daily_activity, decode_health_reply, decode_health_size,
+    decode_heart_rate_day, decode_sleep, decode_spo2_day, health_size_request,
+    health_sync_start_request, health_sync_stop_request, spo2_samples,
 };
 use crate::readings::Sample;
 use crate::session::SessionError;
@@ -11,7 +12,16 @@ const FIRST_SEQUENCE: u16 = 2;
 const FROM_THE_FIRST_ITEM: u16 = 0;
 const TODAY: u8 = 0;
 
-/// Stored days of sleep the sync pulls after today's, while the watch says more are pending.
+/// The record types whose readings have documented units and times, in the order the vendor library syncs them.
+const SYNC_ORDER: [Synced; 5] = [
+    Synced::Spo2,
+    Synced::Sleep,
+    Synced::DailyActivity,
+    Synced::BloodPressure,
+    Synced::HeartRate,
+];
+
+/// Stored days of each type the sync pulls after today's, while the watch says more are pending.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EarlierDays(u8);
 
@@ -21,7 +31,7 @@ impl EarlierDays {
     }
 }
 
-/// The v3 health sync of sleep, the one record type whose readings have documented units and times.
+/// The v3 health sync: the pending size, then each synced type day by day.
 pub(super) struct HealthSync {
     offset: UtcOffset,
     earlier_days: EarlierDays,
@@ -29,13 +39,29 @@ pub(super) struct HealthSync {
     stage: Stage,
 }
 
-/// Each day is one start and one stop; `u8` counts the earlier days up to this one, so today is 0.
+/// Each day of each type is one start and one stop.
 #[derive(Clone, Copy)]
 enum Stage {
     Sizing,
-    Receiving(u8),
-    Closing(u8),
+    Receiving(Pull),
+    Closing(Pull),
     Done,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Synced {
+    Spo2,
+    Sleep,
+    DailyActivity,
+    BloodPressure,
+    HeartRate,
+}
+
+/// One day of one type; `earlier` counts the stored days before today, so today is 0.
+#[derive(Clone, Copy)]
+struct Pull {
+    synced: Synced,
+    earlier: u8,
 }
 
 impl HealthSync {
@@ -52,12 +78,12 @@ impl HealthSync {
     pub(super) fn request(&self) -> Option<LongFrame> {
         match self.stage {
             Stage::Sizing => Some(health_size_request(self.sequence)),
-            Stage::Receiving(day) => Some(health_sync_start_request(
-                sleep_query(day),
+            Stage::Receiving(pull) => Some(health_sync_start_request(
+                pull.query(),
                 FROM_THE_FIRST_ITEM,
                 self.sequence,
             )),
-            Stage::Closing(day) => Some(health_sync_stop_request(sleep_query(day), self.sequence)),
+            Stage::Closing(pull) => Some(health_sync_stop_request(pull.query(), self.sequence)),
             Stage::Done => None,
         }
     }
@@ -74,10 +100,13 @@ impl HealthSync {
         let (samples, next) = match self.stage {
             Stage::Sizing => {
                 decode_health_size(&reply.payload)?;
-                (Vec::new(), Stage::Receiving(TODAY))
+                (Vec::new(), Stage::Receiving(Pull::today(SYNC_ORDER[0])))
             }
-            Stage::Receiving(day) => (self.night_samples(&reply.payload)?, Stage::Closing(day)),
-            Stage::Closing(day) => (Vec::new(), self.stage_after(day, &reply.payload)?),
+            Stage::Receiving(pull) => (
+                self.record_samples(pull, &reply.payload)?,
+                Stage::Closing(pull),
+            ),
+            Stage::Closing(pull) => (Vec::new(), self.stage_after(pull, &reply.payload)?),
             Stage::Done => (Vec::new(), Stage::Done),
         };
         self.stage = next;
@@ -85,36 +114,103 @@ impl HealthSync {
         Ok(samples)
     }
 
-    /// A record with no bytes after its header is a day without a night.
-    fn night_samples(&self, payload: &[u8]) -> Result<Vec<Sample>, SessionError> {
+    /// A record with no bytes after its header is a day without readings.
+    fn record_samples(&self, pull: Pull, payload: &[u8]) -> Result<Vec<Sample>, SessionError> {
         match decode_health_reply(payload)? {
             HealthReply::Record(record) if record.bytes.is_empty() => Ok(Vec::new()),
-            HealthReply::Record(record) => Ok(decode_sleep(&record.bytes)?.samples(self.offset)?),
+            HealthReply::Record(record) => pull.synced.samples(&record, self.offset),
             HealthReply::Stopped { .. } => Err(Error::HealthReplyOutOfStep.into()),
         }
     }
 
-    fn stage_after(&self, day: u8, payload: &[u8]) -> Result<Stage, Error> {
+    fn stage_after(&self, pull: Pull, payload: &[u8]) -> Result<Stage, Error> {
         match decode_health_reply(payload)? {
             HealthReply::Stopped {
                 more_days_pending: true,
                 ..
-            } if day < self.earlier_days.0 => Ok(Stage::Receiving(day + 1)),
-            HealthReply::Stopped { .. } => Ok(Stage::Done),
+            } if pull.earlier < self.earlier_days.0 => Ok(Stage::Receiving(pull.earlier_day())),
+            HealthReply::Stopped { .. } => Ok(pull.next_type()),
             HealthReply::Record(_) => Err(Error::HealthReplyOutOfStep),
         }
     }
 }
 
-/// Today first, then the next stored day each time the watch says one is pending.
-fn sleep_query(day: u8) -> HealthQuery {
-    let day = match day {
-        TODAY => HistoryDay::Today,
-        _ => HistoryDay::Earlier,
-    };
-    HealthQuery {
-        data_type: HealthDataType::Sleep,
-        day,
+impl Synced {
+    fn data_type(self) -> HealthDataType {
+        match self {
+            Synced::Spo2 => HealthDataType::Spo2,
+            Synced::Sleep => HealthDataType::Sleep,
+            Synced::DailyActivity => HealthDataType::DailyActivity,
+            Synced::BloodPressure => HealthDataType::BloodPressure,
+            Synced::HeartRate => HealthDataType::HeartRate,
+        }
+    }
+
+    fn samples(
+        self,
+        record: &HealthRecord,
+        offset: UtcOffset,
+    ) -> Result<Vec<Sample>, SessionError> {
+        let bytes = &record.bytes;
+        let samples = match self {
+            Synced::Spo2 => spo2_samples(&decode_spo2_day(bytes)?, offset)?,
+            Synced::Sleep => decode_sleep(bytes)?.samples(offset)?,
+            Synced::DailyActivity => daily_steps(record, offset)?,
+            Synced::BloodPressure => decode_blood_pressure_day(bytes)?.samples(offset)?,
+            Synced::HeartRate => decode_heart_rate_day(bytes)?.samples(offset)?,
+        };
+        Ok(samples)
+    }
+
+    fn next(self) -> Option<Synced> {
+        SYNC_ORDER
+            .iter()
+            .skip_while(|&&synced| synced != self)
+            .nth(1)
+            .copied()
+    }
+}
+
+impl Pull {
+    fn today(synced: Synced) -> Self {
+        Pull {
+            synced,
+            earlier: TODAY,
+        }
+    }
+
+    fn earlier_day(self) -> Self {
+        Pull {
+            earlier: self.earlier + 1,
+            ..self
+        }
+    }
+
+    fn next_type(self) -> Stage {
+        self.synced
+            .next()
+            .map_or(Stage::Done, |synced| Stage::Receiving(Pull::today(synced)))
+    }
+
+    /// Today first, then the next stored day each time the watch says one is pending.
+    fn query(self) -> HealthQuery {
+        let day = match self.earlier {
+            TODAY => HistoryDay::Today,
+            _ => HistoryDay::Earlier,
+        };
+        HealthQuery {
+            data_type: self.synced.data_type(),
+            day,
+        }
+    }
+}
+
+/// A daily layout of version 0x10 or later is mapped only by name, so it yields no steps rather than ending the sync.
+fn daily_steps(record: &HealthRecord, offset: UtcOffset) -> Result<Vec<Sample>, SessionError> {
+    match decode_daily_activity(&record.bytes) {
+        Ok(day) => Ok(day.step_samples(record.start_offset, offset)?),
+        Err(Error::UnsupportedRecordVersion { .. }) => Ok(Vec::new()),
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -134,13 +230,13 @@ mod tests {
 
     const INDIA: UtcOffset = UtcOffset { minutes: 330 };
     const RECORD_HEADER: [u8; 14] = [
-        0x00, 0x07, 0x01, 0x00, 0x00, 0x03, 0x00, 0x28, 0x00, 0x2E, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x01, 0x01, 0x00, 0x00, 0x03, 0x00, 0x28, 0x00, 0x2E, 0x00, 0x00, 0x00, 0x00,
     ];
     const MORE_DAYS_PENDING: [u8; 14] = [
-        0x01, 0x07, 0x01, 0x00, 0x00, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+        0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
     ];
     const NO_MORE_DAYS: [u8; 14] = [
-        0x01, 0x07, 0x01, 0x00, 0x00, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     ];
 
     fn reply(command: u16, sequence: u16, payload: &[u8]) -> LongFrame {
@@ -191,7 +287,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_a_record_without_bytes_as_a_day_without_a_night() {
+    fn reads_a_record_without_bytes_as_a_day_without_readings() {
         let mut sync = sized_sync(1);
 
         assert_eq!(
@@ -221,11 +317,35 @@ mod tests {
     }
 
     #[test]
-    fn ends_after_the_earlier_days_asked_for_though_more_are_pending() {
+    fn moves_to_the_next_type_after_the_earlier_days_asked_for_though_more_are_pending() {
         let mut sync = closing_sync(0);
         let _ = sync.take(&reply(0x0004, 4, &MORE_DAYS_PENDING));
 
-        assert_eq!(sync.request(), None);
+        assert_eq!(
+            sync.request().map(|request| request.payload),
+            Some(vec![0x00, 0x07, 0x01, 0x00, 0x00])
+        );
+    }
+
+    #[test]
+    fn follows_the_vendor_order_and_ends_after_heart_rate() {
+        let order: Vec<u8> = std::iter::successors(Some(SYNC_ORDER[0]), |synced| synced.next())
+            .map(|synced| synced.data_type().code())
+            .collect();
+
+        assert_eq!(order, vec![1, 7, 8, 12, 3]);
+    }
+
+    #[test]
+    fn reads_no_steps_from_a_daily_layout_mapped_only_by_name() {
+        let record = HealthRecord {
+            data_type: HealthDataType::DailyActivity,
+            start_offset: 0,
+            item_count: 0,
+            bytes: vec![0x10; 36],
+        };
+
+        assert_eq!(daily_steps(&record, INDIA).ok(), Some(Vec::new()));
     }
 
     #[test]
