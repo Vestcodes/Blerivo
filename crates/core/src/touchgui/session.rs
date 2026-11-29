@@ -1,5 +1,5 @@
 use super::link::{Link, Outgoing, Replies, Reply, carries_replies, subscriptions};
-use super::sync::{HealthSync, HistoryDays};
+use super::sync::{HealthSync, HistoryDays, StressSupport};
 use super::{
     BindOutcome, DeviceInfo, Error, FeatureCode, FunctionTable, ShortFrame, bind_request,
     decode_bind_result, decode_device_info, device_info_request, extended_function_table_request,
@@ -36,7 +36,7 @@ enum Step {
     ReadingDeviceInfo(Link),
     ReadingFunctionTable(Link, DeviceInfo),
     ReadingExtendedTable(Link, DeviceInfo),
-    Binding(Link, DeviceInfo),
+    Binding(Link, DeviceInfo, StressSupport),
     Syncing(Link, HealthSync),
     Ending(Link),
     Finished,
@@ -100,26 +100,34 @@ impl TouchGuiSession {
             Step::ReadingExtendedTable(link, info)
                 if frame.answers(&extended_function_table_request()) =>
             {
-                bind(link, info)
+                let stress = StressSupport::of(&FunctionTable::from(frame.clone()));
+                bind(link, info, stress)
             }
-            Step::Binding(link, info) if frame.answers(&bind_request()) => {
-                self.bound(link, info, decode_bind_result(&frame.payload)?.outcome)
+            Step::Binding(link, info, stress) if frame.answers(&bind_request()) => {
+                let outcome = decode_bind_result(&frame.payload)?.outcome;
+                self.bound(link, info, stress, outcome)
             }
             step => unchanged(step),
         }
     }
 
     /// NoiseFit reports any result but 0 as a failed connect and disconnects.
-    fn bound(&self, link: Link, info: DeviceInfo, outcome: BindOutcome) -> Advance {
+    fn bound(
+        &self,
+        link: Link,
+        info: DeviceInfo,
+        stress: StressSupport,
+        outcome: BindOutcome,
+    ) -> Advance {
         match outcome {
-            BindOutcome::Accepted => self.set_clock_then_sync(link, info),
+            BindOutcome::Accepted => self.set_clock_then_sync(link, info, stress),
             BindOutcome::Refused { code } => Err(Error::BindRefused { code }.into()),
         }
     }
 
     /// The clock takes no documented reply, so the health sync starts right after it.
-    fn set_clock_then_sync(&self, link: Link, info: DeviceInfo) -> Advance {
-        let sync = HealthSync::new(self.config.offset, self.config.history_days);
+    fn set_clock_then_sync(&self, link: Link, info: DeviceInfo, stress: StressSupport) -> Advance {
+        let sync = HealthSync::new(self.config.offset, self.config.history_days, stress);
         let mut requests = link.send(Outgoing::Short(self.set_time(&info)));
         requests.extend(
             sync.outgoing()
@@ -186,16 +194,16 @@ fn read_extended_table_or_bind(link: Link, info: DeviceInfo, table: FunctionTabl
         let request = extended_function_table_request();
         sending(Step::ReadingExtendedTable(link, info), link, request)
     } else {
-        bind(link, info)
+        bind(link, info, StressSupport::of(&table))
     }
 }
 
 /// NoiseFit stops in DFU mode instead of binding a watch that must update its firmware.
-fn bind(link: Link, info: DeviceInfo) -> Advance {
+fn bind(link: Link, info: DeviceInfo, stress: StressSupport) -> Advance {
     if info.needs_forced_update() {
         return Err(Error::FirmwareUpdateRequired.into());
     }
-    sending(Step::Binding(link, info), link, bind_request())
+    sending(Step::Binding(link, info, stress), link, bind_request())
 }
 
 fn sending(step: Step, link: Link, frame: Vec<u8>) -> Advance {
@@ -254,7 +262,7 @@ mod tests {
         0x01, 0x00,
     ];
     const FUNCTION_TABLE_V2: [u8; 10] =
-        [0x02, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+        [0x02, 0x09, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00];
     const BIND: [u8; 6] = [0x04, 0x01, 0xF3, 0x00, 0x00, 0x00];
     const BIND_ACCEPTED: [u8; 4] = [0x04, 0x01, 0x00, 0x00];
     const SET_V3_TIME: [u8; 16] = [
@@ -436,6 +444,11 @@ mod tests {
         0x00, 0x00, 0x39, 0x00,
     ];
 
+    const STRESS_TODAY_REQUEST: [u8; 19] = [
+        0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x10, 0x00, 0x04, 0x00, 0x05, 0x00, 0x00, 0x10, 0x01,
+        0x00, 0x00, 0xEC, 0xAC,
+    ];
+
     fn sync(value: &[u8]) -> Request {
         write(SYNC_WRITE, value)
     }
@@ -471,7 +484,7 @@ mod tests {
                 "data counts",
                 &[
                     0x02, 0xF3, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00,
-                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
                 ],
             ),
             reply(
@@ -664,6 +677,51 @@ mod tests {
                     0x01, 0x00, 0xF9, 0xD8,
                 ],
             ),
+            reply(
+                "stress today start",
+                &[
+                    0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x38, 0x00, 0x04, 0x00, 0x05, 0x00, 0x00,
+                    0x10, 0x01, 0x00, 0x00, 0x03, 0x00, 0x1B, 0x00, 0x12, 0x00, 0x00, 0x00, 0x00,
+                    0xEA, 0x07, 0x0B, 0x1D, 0x00,
+                ],
+            ),
+            reply(
+                "stress today rest",
+                &[
+                    0x33, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x20, 0x87, 0x0B, 0x6B,
+                    0x26, 0x00, 0xA4, 0x8A, 0x0B, 0x6B, 0x00, 0x00, 0x28, 0x8E, 0x0B, 0x6B, 0x65,
+                    0x00, 0x23, 0xBA,
+                ],
+            ),
+            reply(
+                "stress today acknowledged",
+                &[
+                    0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x0E, 0x00, 0x04, 0x00, 0x06, 0x00, 0x01,
+                    0x10, 0x01, 0x19, 0xBC,
+                ],
+            ),
+            reply(
+                "stress history start",
+                &[
+                    0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x2C, 0x00, 0x04, 0x00, 0x07, 0x00, 0x00,
+                    0x10, 0x01, 0x00, 0x00, 0x01, 0x00, 0x1B, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00,
+                    0xEA, 0x07, 0x0B, 0x1C, 0x00,
+                ],
+            ),
+            reply(
+                "stress history rest",
+                &[
+                    0x33, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF0, 0x30, 0x0A, 0x6B,
+                    0x3D, 0x01, 0x8E, 0xEB,
+                ],
+            ),
+            reply(
+                "stress history acknowledged",
+                &[
+                    0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x0E, 0x00, 0x04, 0x00, 0x08, 0x00, 0x01,
+                    0x10, 0x00, 0x90, 0x63,
+                ],
+            ),
             ("written commands", Event::Written(COMMANDS_WRITE)),
             ("written sync", Event::Written(SYNC_WRITE)),
         ]
@@ -752,9 +810,17 @@ mod tests {
     }
 
     #[test]
-    fn conversation_ends_the_sync_after_the_one_spo2_history_block_it_wants() {
+    fn conversation_asks_todays_stress_after_the_one_spo2_history_block_it_wants() {
         assert_eq!(
             progress_after("spo2 history acknowledged").map(|progress| progress.requests),
+            Some(vec![sync(&STRESS_TODAY_REQUEST)])
+        );
+    }
+
+    #[test]
+    fn conversation_ends_the_sync_after_the_one_stress_history_block_it_wants() {
+        assert_eq!(
+            progress_after("stress history acknowledged").map(|progress| progress.requests),
             Some(vec![sync(&[0x08, 0x02])])
         );
     }
@@ -783,7 +849,7 @@ mod tests {
     }
 
     #[test]
-    fn conversation_turns_heart_rate_steps_sleep_and_spo2_into_samples() {
+    fn conversation_turns_every_synced_record_into_samples() {
         let samples = converse().map(|transcript| {
             transcript
                 .into_iter()
@@ -792,36 +858,57 @@ mod tests {
         });
         let spo2 = |percent| Measurement::OxygenSaturation { percent };
         let heart_rate = |start, bpm| sample(start, start, Measurement::HeartRate { bpm });
+        let resting = |start, end| sample(start, end, Measurement::RestingHeartRate { bpm: 58 });
+        let slot = |start, seconds, steps, meters, kilocalories| {
+            [
+                sample(start, start + seconds, Measurement::StepCount(steps)),
+                sample(start, start + seconds, Measurement::Distance { meters }),
+                sample(
+                    start,
+                    start + seconds,
+                    Measurement::ActiveEnergy { kilocalories },
+                ),
+            ]
+        };
+        let stress = |at, score| sample(at, at, Measurement::Stress { score });
+        let light_sleep = |start, end| sample(start, end, Measurement::Sleep(SleepStage::Light));
 
         assert_eq!(
             samples,
-            Ok(vec![
-                heart_rate(1_795_912_800, 62),
-                heart_rate(1_795_914_000, 64),
-                heart_rate(1_795_915_800, 70),
-                sample(1_795_912_200, 1_795_913_100, Measurement::StepCount(120)),
-                sample(1_795_913_100, 1_795_914_000, Measurement::StepCount(300)),
-                sample(
-                    1_795_910_400,
-                    1_795_912_800,
-                    Measurement::Sleep(SleepStage::Light)
-                ),
-                sample(
-                    1_795_912_800,
-                    1_795_914_000,
-                    Measurement::Sleep(SleepStage::Deep)
-                ),
-                heart_rate(1_795_885_200, 55),
-                heart_rate(1_795_886_400, 57),
-                sample(1_795_804_200, 1_795_807_800, Measurement::StepCount(50)),
-                sample(
-                    1_795_827_600,
-                    1_795_829_400,
-                    Measurement::Sleep(SleepStage::Light)
-                ),
-                sample(1_795_919_400, 1_795_919_400, spo2(97)),
-                sample(1_795_887_000, 1_795_887_000, spo2(96)),
-            ])
+            Ok([
+                vec![
+                    heart_rate(1_795_912_800, 62),
+                    heart_rate(1_795_914_000, 64),
+                    heart_rate(1_795_915_800, 70),
+                    resting(1_795_890_600, 1_795_977_000),
+                ],
+                slot(1_795_912_200, 900, 120, 85, 7).to_vec(),
+                slot(1_795_913_100, 900, 300, 210, 12).to_vec(),
+                vec![
+                    light_sleep(1_795_910_400, 1_795_912_800),
+                    sample(
+                        1_795_912_800,
+                        1_795_914_000,
+                        Measurement::Sleep(SleepStage::Deep)
+                    ),
+                    heart_rate(1_795_885_200, 55),
+                    heart_rate(1_795_886_400, 57),
+                    resting(1_795_804_200, 1_795_890_600),
+                ],
+                slot(1_795_804_200, 3600, 50, 0, 0).to_vec(),
+                vec![
+                    sample(
+                        1_795_827_600,
+                        1_795_829_400,
+                        Measurement::Sleep(SleepStage::Light)
+                    ),
+                    sample(1_795_919_400, 1_795_919_400, spo2(97)),
+                    sample(1_795_887_000, 1_795_887_000, spo2(96)),
+                    stress(1_795_897_800, 38),
+                    stress(1_795_810_200, 61),
+                ],
+            ]
+            .concat())
         );
     }
 }

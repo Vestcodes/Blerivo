@@ -18,6 +18,8 @@ const START_TIME_OFFSET: usize = 18;
 const ITEMS_OFFSET: usize = 27;
 const ITEM_LENGTH: usize = 6;
 const MORE_BLOCKS: u8 = 1;
+const LOWEST_SCORE: u8 = 1;
+const HIGHEST_SCORE: u8 = 100;
 
 /// The long frame data types this module reads; breath training (17) and the GPS and swim types are not decoded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,23 +55,29 @@ impl Spo2Block {
         self.readings
             .iter()
             .map(|reading| {
-                let at = reading
-                    .measured_at
-                    .instant(offset)
-                    .ok_or(InstantOutOfRange)?;
-                Ok(Sample {
-                    start: at,
-                    end: at,
-                    measurement: Measurement::OxygenSaturation {
-                        percent: reading.percent,
-                    },
-                })
+                let measurement = Measurement::OxygenSaturation {
+                    percent: reading.percent,
+                };
+                spot_sample(reading.measured_at, offset, measurement)
             })
             .collect()
     }
 }
 
-/// The vendor states no unit for `stress` and no meaning for `extra`.
+fn spot_sample(
+    measured_at: WatchTime,
+    offset: UtcOffset,
+    measurement: Measurement,
+) -> Result<Sample, InstantOutOfRange> {
+    let at = measured_at.instant(offset).ok_or(InstantOutOfRange)?;
+    Ok(Sample {
+        start: at,
+        end: at,
+        measurement,
+    })
+}
+
+/// `stress` is a 0 to 100 score; the vendor gives no meaning for `extra`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StressReading {
     pub measured_at: WatchTime,
@@ -85,6 +93,22 @@ pub struct StressBlock {
     pub raw_offset: u16,
     pub raw_start_time: u32,
     pub readings: Vec<StressReading>,
+}
+
+impl StressBlock {
+    /// Spot scores of 1 to 100; 0 is read as no value and a score above 100 is skipped.
+    pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+        self.readings
+            .iter()
+            .filter(|reading| LOWEST_SCORE <= reading.stress && reading.stress <= HIGHEST_SCORE)
+            .map(|reading| {
+                let measurement = Measurement::Stress {
+                    score: reading.stress,
+                };
+                spot_sample(reading.measured_at, offset, measurement)
+            })
+            .collect()
+    }
 }
 
 /// Write with `LongFrame::writes(LONG_FRAME_WRITE_LENGTH)` on the sync channel.
@@ -281,6 +305,57 @@ mod tests {
                 raw_start_time: 3600,
                 readings: vec![stress(1_795_900_500, 35, 0), stress(1_795_902_300, 42, 1)],
             })
+        );
+    }
+
+    fn stress_block_of(scores: &[u8]) -> StressBlock {
+        StressBlock {
+            readings: scores
+                .iter()
+                .map(|&score| stress(1_795_900_500, score, 0))
+                .collect(),
+            ..decode_stress_block(&STRESS_BLOCK).unwrap()
+        }
+    }
+
+    fn scores_of(block: &StressBlock) -> Vec<Measurement> {
+        block
+            .samples(UtcOffset { minutes: 330 })
+            .unwrap()
+            .iter()
+            .map(|sample| sample.measurement)
+            .collect()
+    }
+
+    #[test]
+    fn turns_stress_scores_into_instant_samples() {
+        let block = decode_stress_block(&STRESS_BLOCK).unwrap();
+
+        assert_eq!(
+            block.samples(UtcOffset { minutes: 330 }),
+            Ok([(1_795_880_700, 35), (1_795_882_500, 42)]
+                .map(|(seconds, score)| Sample {
+                    start: UnixSeconds(seconds),
+                    end: UnixSeconds(seconds),
+                    measurement: Measurement::Stress { score },
+                })
+                .to_vec())
+        );
+    }
+
+    #[test]
+    fn skips_a_stress_score_of_zero() {
+        assert_eq!(
+            scores_of(&stress_block_of(&[0, 1])),
+            vec![Measurement::Stress { score: 1 }]
+        );
+    }
+
+    #[test]
+    fn skips_a_stress_score_above_100() {
+        assert_eq!(
+            scores_of(&stress_block_of(&[100, 101])),
+            vec![Measurement::Stress { score: 100 }]
         );
     }
 
