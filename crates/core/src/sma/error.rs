@@ -13,6 +13,7 @@ pub enum Error {
     EmptyPayload,
     UtcOffsetOutOfRange { minutes: i16 },
     YearOutOfRange { year: u16 },
+    InvalidRecordLength { length: usize, record_length: usize },
 }
 
 impl fmt::Display for Error {
@@ -56,6 +57,15 @@ impl fmt::Display for Error {
             }
             Error::YearOutOfRange { year } => {
                 write!(formatter, "year {year} is outside 2000 to 2255")
+            }
+            Error::InvalidRecordLength {
+                length,
+                record_length,
+            } => {
+                write!(
+                    formatter,
+                    "{length} bytes are not whole {record_length}-byte records"
+                )
             }
         }
     }
