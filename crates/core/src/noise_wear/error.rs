@@ -1,6 +1,7 @@
 use std::fmt;
 
-use super::{AckCode, Format};
+use super::{AckCode, Format, ResponseCode};
+use crate::protobuf;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
@@ -19,6 +20,14 @@ pub enum Error {
     TokenLength { length: usize },
     InvalidSecretKey,
     InvalidPublicKey { length: usize },
+    Protobuf(protobuf::Error),
+    MissingField { field: &'static str },
+    ValueOutOfRange { field: &'static str, value: u64 },
+    UnexpectedRequest { cmd: u32 },
+    UnexpectedCmd { expected: u32, actual: u32 },
+    Rejected { code: ResponseCode },
+    MissingPart { sn: u32, total: u32 },
+    TokenMismatch,
 }
 
 impl fmt::Display for Error {
@@ -82,8 +91,35 @@ impl fmt::Display for Error {
                 formatter,
                 "{length}-byte watch key is not a P-256 point as X and Y"
             ),
+            Error::Protobuf(error) => write!(formatter, "malformed message: {error}"),
+            Error::MissingField { field } => write!(formatter, "message has no {field}"),
+            Error::ValueOutOfRange { field, value } => {
+                write!(formatter, "{field} {value} is out of range")
+            }
+            Error::UnexpectedRequest { cmd } => {
+                write!(formatter, "expected a response but got request {cmd}")
+            }
+            Error::UnexpectedCmd { expected, actual } => {
+                write!(formatter, "expected command {expected} but got {actual}")
+            }
+            Error::Rejected { code } => write!(formatter, "watch answered {code:?}"),
+            Error::MissingPart { sn, total } => {
+                write!(formatter, "part {sn} of {total} has not arrived")
+            }
+            Error::TokenMismatch => {
+                write!(
+                    formatter,
+                    "watch token proof does not match the pairing key"
+                )
+            }
         }
     }
 }
 
 impl std::error::Error for Error {}
+
+impl From<protobuf::Error> for Error {
+    fn from(error: protobuf::Error) -> Self {
+        Error::Protobuf(error)
+    }
+}
