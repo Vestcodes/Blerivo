@@ -15,6 +15,9 @@ pub enum Error {
     UnknownBindAnswer { kind: u8, result: u8 },
     UnsupportedReport { command: u8, key: u8 },
     InvalidDate { year: u16, month: u8, day: u8 },
+    MissingCharacteristic { uuid: u16 },
+    BindRefused,
+    NotBound,
 }
 
 impl fmt::Display for Error {
@@ -73,6 +76,11 @@ impl fmt::Display for Error {
             Error::InvalidDate { year, month, day } => {
                 write!(formatter, "{year}-{month:02}-{day:02} is not a report date")
             }
+            Error::MissingCharacteristic { uuid } => {
+                write!(formatter, "watch has no {uuid:04X} characteristic")
+            }
+            Error::BindRefused => write!(formatter, "wearer refused the bind on the watch"),
+            Error::NotBound => write!(formatter, "watch is no longer bound to this phone"),
         }
     }
 }
