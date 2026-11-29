@@ -39,6 +39,22 @@ pub enum MeasurementRecords {
     Spo2(Vec<Spo2Record>),
 }
 
+impl MeasurementRecords {
+    pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+        match self {
+            MeasurementRecords::HeartRate(records) => {
+                records.iter().map(|record| record.sample(offset)).collect()
+            }
+            MeasurementRecords::BloodPressure(records) => {
+                records.iter().map(|record| record.sample(offset)).collect()
+            }
+            MeasurementRecords::Spo2(records) => {
+                records.iter().map(|record| record.sample(offset)).collect()
+            }
+        }
+    }
+}
+
 impl HeartRateRecord {
     pub fn sample(&self, offset: UtcOffset) -> Result<Sample, InstantOutOfRange> {
         instant_sample(self.at, offset, Measurement::HeartRate { bpm: self.bpm })
@@ -279,6 +295,44 @@ mod tests {
             record.sample(INDIA).map(|sample| sample.measurement),
             Ok(Measurement::OxygenSaturation { percent: 97 })
         );
+    }
+
+    #[test]
+    fn turns_every_heart_rate_record_into_a_sample() {
+        let records = MeasurementRecords::HeartRate(vec![HeartRateRecord {
+            bpm: 72,
+            at: EIGHT_AM_IN_INDIA,
+        }]);
+
+        assert_eq!(
+            records.samples(INDIA),
+            Ok(vec![Sample {
+                start: UnixSeconds(1_795_919_400),
+                end: UnixSeconds(1_795_919_400),
+                measurement: Measurement::HeartRate { bpm: 72 },
+            }])
+        );
+    }
+
+    #[test]
+    fn turns_every_blood_pressure_record_into_a_sample() {
+        let records = MeasurementRecords::BloodPressure(vec![BloodPressureRecord {
+            systolic_mmhg: 120,
+            diastolic_mmhg: 80,
+            at: EIGHT_AM_IN_INDIA,
+        }]);
+
+        assert_eq!(records.samples(INDIA).map(|samples| samples.len()), Ok(1));
+    }
+
+    #[test]
+    fn turns_every_spo2_record_into_a_sample() {
+        let records = MeasurementRecords::Spo2(vec![Spo2Record {
+            percent: 97,
+            at: EIGHT_AM_IN_INDIA,
+        }]);
+
+        assert_eq!(records.samples(INDIA).map(|samples| samples.len()), Ok(1));
     }
 
     #[test]

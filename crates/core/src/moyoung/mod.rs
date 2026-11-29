@@ -81,7 +81,8 @@ pub use settings::{
     set_time_system_command, set_user_info_command, support_function_request,
 };
 pub use sleep::{
-    SleepRecord, decode_sleep_records, past_sleep_samples, sleep_samples, sleep_today_request,
+    SleepRecord, decode_sleep_records, midnights_crossed, past_sleep_samples, sleep_samples,
+    sleep_today_request,
 };
 pub use spo2::{
     Spo2Reading, day_spo2, day_spo2_samples, decode_spo2_part, decode_spo2_result, ring_spo2,
