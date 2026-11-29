@@ -8,11 +8,16 @@ Found in Noise ColorFit Pro watches, NoiseFit Assist and boAt ProGear. Brand nam
 
 ## What it syncs
 
+- SpO2
 - Sleep
+- Steps
+- Blood pressure
+- Heart rate
 
 ## How a sync runs
 
-Bind or answer the challenge, set the clock, then pull the stored sleep.
+Bind or answer the challenge, set the clock, then pull today's records and the earlier days the watch still holds,
+one type at a time.
 
 ## Constructor
 
@@ -24,4 +29,7 @@ It takes only `settings` and `saved_state`.
 
 ## Limits
 
-- The session pulls sleep only for now.
+- Keep the saved state: it holds the bind and where today's records resume, so the next sync of the same day
+  pulls only new readings.
+- Blood pressure times count minutes by inference only.
+- Stress, HRV and temperature are not synced yet.
