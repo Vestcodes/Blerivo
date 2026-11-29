@@ -277,6 +277,7 @@ sealed class Event with _$Event {
   const factory Event.written({required Characteristic characteristic}) =
       Event_Written;
   const factory Event.mtuChanged({required int mtu}) = Event_MtuChanged;
+  const factory Event.timerFired({required int id}) = Event_TimerFired;
 }
 
 /// NoiseFit binds a FitCloud watch on a new pairing and logs in on every later connect.
@@ -403,6 +404,12 @@ sealed class Request with _$Request {
 
   /// Wait before the next request; no event follows.
   const factory Request.pause({required int milliseconds}) = Request_Pause;
+
+  /// Start a timer and go on with the next request at once; report `TimerFired` with its id when it runs out.
+  const factory Request.startTimer({
+    required int id,
+    required int milliseconds,
+  }) = Request_StartTimer;
 }
 
 /// The phone's time zone as a Ryeex clock push names it.

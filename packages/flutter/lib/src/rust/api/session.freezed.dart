@@ -53,7 +53,7 @@ extension EventPatterns on Event {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( Event_Connected value)?  connected,TResult Function( Event_Subscribed value)?  subscribed,TResult Function( Event_Read value)?  read,TResult Function( Event_Notified value)?  notified,TResult Function( Event_Written value)?  written,TResult Function( Event_MtuChanged value)?  mtuChanged,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( Event_Connected value)?  connected,TResult Function( Event_Subscribed value)?  subscribed,TResult Function( Event_Read value)?  read,TResult Function( Event_Notified value)?  notified,TResult Function( Event_Written value)?  written,TResult Function( Event_MtuChanged value)?  mtuChanged,TResult Function( Event_TimerFired value)?  timerFired,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case Event_Connected() when connected != null:
@@ -62,7 +62,8 @@ return subscribed(_that);case Event_Read() when read != null:
 return read(_that);case Event_Notified() when notified != null:
 return notified(_that);case Event_Written() when written != null:
 return written(_that);case Event_MtuChanged() when mtuChanged != null:
-return mtuChanged(_that);case _:
+return mtuChanged(_that);case Event_TimerFired() when timerFired != null:
+return timerFired(_that);case _:
   return orElse();
 
 }
@@ -80,7 +81,7 @@ return mtuChanged(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( Event_Connected value)  connected,required TResult Function( Event_Subscribed value)  subscribed,required TResult Function( Event_Read value)  read,required TResult Function( Event_Notified value)  notified,required TResult Function( Event_Written value)  written,required TResult Function( Event_MtuChanged value)  mtuChanged,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( Event_Connected value)  connected,required TResult Function( Event_Subscribed value)  subscribed,required TResult Function( Event_Read value)  read,required TResult Function( Event_Notified value)  notified,required TResult Function( Event_Written value)  written,required TResult Function( Event_MtuChanged value)  mtuChanged,required TResult Function( Event_TimerFired value)  timerFired,}){
 final _that = this;
 switch (_that) {
 case Event_Connected():
@@ -89,7 +90,8 @@ return subscribed(_that);case Event_Read():
 return read(_that);case Event_Notified():
 return notified(_that);case Event_Written():
 return written(_that);case Event_MtuChanged():
-return mtuChanged(_that);}
+return mtuChanged(_that);case Event_TimerFired():
+return timerFired(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -103,7 +105,7 @@ return mtuChanged(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( Event_Connected value)?  connected,TResult? Function( Event_Subscribed value)?  subscribed,TResult? Function( Event_Read value)?  read,TResult? Function( Event_Notified value)?  notified,TResult? Function( Event_Written value)?  written,TResult? Function( Event_MtuChanged value)?  mtuChanged,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( Event_Connected value)?  connected,TResult? Function( Event_Subscribed value)?  subscribed,TResult? Function( Event_Read value)?  read,TResult? Function( Event_Notified value)?  notified,TResult? Function( Event_Written value)?  written,TResult? Function( Event_MtuChanged value)?  mtuChanged,TResult? Function( Event_TimerFired value)?  timerFired,}){
 final _that = this;
 switch (_that) {
 case Event_Connected() when connected != null:
@@ -112,7 +114,8 @@ return subscribed(_that);case Event_Read() when read != null:
 return read(_that);case Event_Notified() when notified != null:
 return notified(_that);case Event_Written() when written != null:
 return written(_that);case Event_MtuChanged() when mtuChanged != null:
-return mtuChanged(_that);case _:
+return mtuChanged(_that);case Event_TimerFired() when timerFired != null:
+return timerFired(_that);case _:
   return null;
 
 }
@@ -129,7 +132,7 @@ return mtuChanged(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( List<Characteristic> characteristics)?  connected,TResult Function( Characteristic characteristic)?  subscribed,TResult Function( Characteristic characteristic,  Uint8List value)?  read,TResult Function( Characteristic characteristic,  Uint8List value)?  notified,TResult Function( Characteristic characteristic)?  written,TResult Function( int mtu)?  mtuChanged,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( List<Characteristic> characteristics)?  connected,TResult Function( Characteristic characteristic)?  subscribed,TResult Function( Characteristic characteristic,  Uint8List value)?  read,TResult Function( Characteristic characteristic,  Uint8List value)?  notified,TResult Function( Characteristic characteristic)?  written,TResult Function( int mtu)?  mtuChanged,TResult Function( int id)?  timerFired,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case Event_Connected() when connected != null:
 return connected(_that.characteristics);case Event_Subscribed() when subscribed != null:
@@ -137,7 +140,8 @@ return subscribed(_that.characteristic);case Event_Read() when read != null:
 return read(_that.characteristic,_that.value);case Event_Notified() when notified != null:
 return notified(_that.characteristic,_that.value);case Event_Written() when written != null:
 return written(_that.characteristic);case Event_MtuChanged() when mtuChanged != null:
-return mtuChanged(_that.mtu);case _:
+return mtuChanged(_that.mtu);case Event_TimerFired() when timerFired != null:
+return timerFired(_that.id);case _:
   return orElse();
 
 }
@@ -155,7 +159,7 @@ return mtuChanged(_that.mtu);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( List<Characteristic> characteristics)  connected,required TResult Function( Characteristic characteristic)  subscribed,required TResult Function( Characteristic characteristic,  Uint8List value)  read,required TResult Function( Characteristic characteristic,  Uint8List value)  notified,required TResult Function( Characteristic characteristic)  written,required TResult Function( int mtu)  mtuChanged,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( List<Characteristic> characteristics)  connected,required TResult Function( Characteristic characteristic)  subscribed,required TResult Function( Characteristic characteristic,  Uint8List value)  read,required TResult Function( Characteristic characteristic,  Uint8List value)  notified,required TResult Function( Characteristic characteristic)  written,required TResult Function( int mtu)  mtuChanged,required TResult Function( int id)  timerFired,}) {final _that = this;
 switch (_that) {
 case Event_Connected():
 return connected(_that.characteristics);case Event_Subscribed():
@@ -163,7 +167,8 @@ return subscribed(_that.characteristic);case Event_Read():
 return read(_that.characteristic,_that.value);case Event_Notified():
 return notified(_that.characteristic,_that.value);case Event_Written():
 return written(_that.characteristic);case Event_MtuChanged():
-return mtuChanged(_that.mtu);}
+return mtuChanged(_that.mtu);case Event_TimerFired():
+return timerFired(_that.id);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -177,7 +182,7 @@ return mtuChanged(_that.mtu);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( List<Characteristic> characteristics)?  connected,TResult? Function( Characteristic characteristic)?  subscribed,TResult? Function( Characteristic characteristic,  Uint8List value)?  read,TResult? Function( Characteristic characteristic,  Uint8List value)?  notified,TResult? Function( Characteristic characteristic)?  written,TResult? Function( int mtu)?  mtuChanged,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( List<Characteristic> characteristics)?  connected,TResult? Function( Characteristic characteristic)?  subscribed,TResult? Function( Characteristic characteristic,  Uint8List value)?  read,TResult? Function( Characteristic characteristic,  Uint8List value)?  notified,TResult? Function( Characteristic characteristic)?  written,TResult? Function( int mtu)?  mtuChanged,TResult? Function( int id)?  timerFired,}) {final _that = this;
 switch (_that) {
 case Event_Connected() when connected != null:
 return connected(_that.characteristics);case Event_Subscribed() when subscribed != null:
@@ -185,7 +190,8 @@ return subscribed(_that.characteristic);case Event_Read() when read != null:
 return read(_that.characteristic,_that.value);case Event_Notified() when notified != null:
 return notified(_that.characteristic,_that.value);case Event_Written() when written != null:
 return written(_that.characteristic);case Event_MtuChanged() when mtuChanged != null:
-return mtuChanged(_that.mtu);case _:
+return mtuChanged(_that.mtu);case Event_TimerFired() when timerFired != null:
+return timerFired(_that.id);case _:
   return null;
 
 }
@@ -406,6 +412,40 @@ String toString() {
 
 
 /// @nodoc
+
+
+class Event_TimerFired extends Event {
+  const Event_TimerFired({required this.id}): super._();
+  
+
+ final  int id;
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is Event_TimerFired&&(identical(other.id, id) || other.id == id));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,id);
+}
+
+@override
+String toString() {
+    return 'Event.timerFired(id: $id)';
+}
+
+
+}
+
+
+
+
+/// @nodoc
 mixin _$Request {
 
 
@@ -446,7 +486,7 @@ extension RequestPatterns on Request {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( Request_Subscribe value)?  subscribe,TResult Function( Request_Read value)?  read,TResult Function( Request_Write value)?  write,TResult Function( Request_RequestMtu value)?  requestMtu,TResult Function( Request_Pause value)?  pause,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( Request_Subscribe value)?  subscribe,TResult Function( Request_Read value)?  read,TResult Function( Request_Write value)?  write,TResult Function( Request_RequestMtu value)?  requestMtu,TResult Function( Request_Pause value)?  pause,TResult Function( Request_StartTimer value)?  startTimer,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case Request_Subscribe() when subscribe != null:
@@ -454,7 +494,8 @@ return subscribe(_that);case Request_Read() when read != null:
 return read(_that);case Request_Write() when write != null:
 return write(_that);case Request_RequestMtu() when requestMtu != null:
 return requestMtu(_that);case Request_Pause() when pause != null:
-return pause(_that);case _:
+return pause(_that);case Request_StartTimer() when startTimer != null:
+return startTimer(_that);case _:
   return orElse();
 
 }
@@ -472,7 +513,7 @@ return pause(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( Request_Subscribe value)  subscribe,required TResult Function( Request_Read value)  read,required TResult Function( Request_Write value)  write,required TResult Function( Request_RequestMtu value)  requestMtu,required TResult Function( Request_Pause value)  pause,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( Request_Subscribe value)  subscribe,required TResult Function( Request_Read value)  read,required TResult Function( Request_Write value)  write,required TResult Function( Request_RequestMtu value)  requestMtu,required TResult Function( Request_Pause value)  pause,required TResult Function( Request_StartTimer value)  startTimer,}){
 final _that = this;
 switch (_that) {
 case Request_Subscribe():
@@ -480,7 +521,8 @@ return subscribe(_that);case Request_Read():
 return read(_that);case Request_Write():
 return write(_that);case Request_RequestMtu():
 return requestMtu(_that);case Request_Pause():
-return pause(_that);}
+return pause(_that);case Request_StartTimer():
+return startTimer(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -494,7 +536,7 @@ return pause(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( Request_Subscribe value)?  subscribe,TResult? Function( Request_Read value)?  read,TResult? Function( Request_Write value)?  write,TResult? Function( Request_RequestMtu value)?  requestMtu,TResult? Function( Request_Pause value)?  pause,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( Request_Subscribe value)?  subscribe,TResult? Function( Request_Read value)?  read,TResult? Function( Request_Write value)?  write,TResult? Function( Request_RequestMtu value)?  requestMtu,TResult? Function( Request_Pause value)?  pause,TResult? Function( Request_StartTimer value)?  startTimer,}){
 final _that = this;
 switch (_that) {
 case Request_Subscribe() when subscribe != null:
@@ -502,7 +544,8 @@ return subscribe(_that);case Request_Read() when read != null:
 return read(_that);case Request_Write() when write != null:
 return write(_that);case Request_RequestMtu() when requestMtu != null:
 return requestMtu(_that);case Request_Pause() when pause != null:
-return pause(_that);case _:
+return pause(_that);case Request_StartTimer() when startTimer != null:
+return startTimer(_that);case _:
   return null;
 
 }
@@ -519,14 +562,15 @@ return pause(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( Characteristic characteristic)?  subscribe,TResult Function( Characteristic characteristic)?  read,TResult Function( Characteristic characteristic,  Uint8List value,  bool withResponse)?  write,TResult Function( int mtu)?  requestMtu,TResult Function( int milliseconds)?  pause,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( Characteristic characteristic)?  subscribe,TResult Function( Characteristic characteristic)?  read,TResult Function( Characteristic characteristic,  Uint8List value,  bool withResponse)?  write,TResult Function( int mtu)?  requestMtu,TResult Function( int milliseconds)?  pause,TResult Function( int id,  int milliseconds)?  startTimer,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case Request_Subscribe() when subscribe != null:
 return subscribe(_that.characteristic);case Request_Read() when read != null:
 return read(_that.characteristic);case Request_Write() when write != null:
 return write(_that.characteristic,_that.value,_that.withResponse);case Request_RequestMtu() when requestMtu != null:
 return requestMtu(_that.mtu);case Request_Pause() when pause != null:
-return pause(_that.milliseconds);case _:
+return pause(_that.milliseconds);case Request_StartTimer() when startTimer != null:
+return startTimer(_that.id,_that.milliseconds);case _:
   return orElse();
 
 }
@@ -544,14 +588,15 @@ return pause(_that.milliseconds);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( Characteristic characteristic)  subscribe,required TResult Function( Characteristic characteristic)  read,required TResult Function( Characteristic characteristic,  Uint8List value,  bool withResponse)  write,required TResult Function( int mtu)  requestMtu,required TResult Function( int milliseconds)  pause,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( Characteristic characteristic)  subscribe,required TResult Function( Characteristic characteristic)  read,required TResult Function( Characteristic characteristic,  Uint8List value,  bool withResponse)  write,required TResult Function( int mtu)  requestMtu,required TResult Function( int milliseconds)  pause,required TResult Function( int id,  int milliseconds)  startTimer,}) {final _that = this;
 switch (_that) {
 case Request_Subscribe():
 return subscribe(_that.characteristic);case Request_Read():
 return read(_that.characteristic);case Request_Write():
 return write(_that.characteristic,_that.value,_that.withResponse);case Request_RequestMtu():
 return requestMtu(_that.mtu);case Request_Pause():
-return pause(_that.milliseconds);}
+return pause(_that.milliseconds);case Request_StartTimer():
+return startTimer(_that.id,_that.milliseconds);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -565,14 +610,15 @@ return pause(_that.milliseconds);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( Characteristic characteristic)?  subscribe,TResult? Function( Characteristic characteristic)?  read,TResult? Function( Characteristic characteristic,  Uint8List value,  bool withResponse)?  write,TResult? Function( int mtu)?  requestMtu,TResult? Function( int milliseconds)?  pause,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( Characteristic characteristic)?  subscribe,TResult? Function( Characteristic characteristic)?  read,TResult? Function( Characteristic characteristic,  Uint8List value,  bool withResponse)?  write,TResult? Function( int mtu)?  requestMtu,TResult? Function( int milliseconds)?  pause,TResult? Function( int id,  int milliseconds)?  startTimer,}) {final _that = this;
 switch (_that) {
 case Request_Subscribe() when subscribe != null:
 return subscribe(_that.characteristic);case Request_Read() when read != null:
 return read(_that.characteristic);case Request_Write() when write != null:
 return write(_that.characteristic,_that.value,_that.withResponse);case Request_RequestMtu() when requestMtu != null:
 return requestMtu(_that.mtu);case Request_Pause() when pause != null:
-return pause(_that.milliseconds);case _:
+return pause(_that.milliseconds);case Request_StartTimer() when startTimer != null:
+return startTimer(_that.id,_that.milliseconds);case _:
   return null;
 
 }
@@ -744,6 +790,41 @@ int get hashCode {
 @override
 String toString() {
     return 'Request.pause(milliseconds: $milliseconds)';
+}
+
+
+}
+
+
+
+
+/// @nodoc
+
+
+class Request_StartTimer extends Request {
+  const Request_StartTimer({required this.id, required this.milliseconds}): super._();
+  
+
+ final  int id;
+ final  int milliseconds;
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is Request_StartTimer&&(identical(other.id, id) || other.id == id)&&(identical(other.milliseconds, milliseconds) || other.milliseconds == milliseconds));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,id,milliseconds);
+}
+
+@override
+String toString() {
+    return 'Request.startTimer(id: $id, milliseconds: $milliseconds)';
 }
 
 

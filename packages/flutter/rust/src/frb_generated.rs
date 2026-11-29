@@ -950,6 +950,9 @@ const _: fn() = || {
         crate::api::session::Event::MtuChanged { mtu } => {
             let _: u16 = mtu;
         }
+        crate::api::session::Event::TimerFired { id } => {
+            let _: u32 = id;
+        }
     }
     {
         let LocalDateTime = None::<crate::api::session::LocalDateTime>.unwrap();
@@ -1032,6 +1035,10 @@ const _: fn() = || {
             let _: u16 = mtu;
         }
         crate::api::session::Request::Pause { milliseconds } => {
+            let _: u32 = milliseconds;
+        }
+        crate::api::session::Request::StartTimer { id, milliseconds } => {
+            let _: u32 = id;
             let _: u32 = milliseconds;
         }
     }
@@ -1198,6 +1205,10 @@ impl SseDecode for crate::api::session::Event {
             5 => {
                 let mut var_mtu = <u16>::sse_decode(deserializer);
                 return crate::api::session::Event::MtuChanged { mtu: var_mtu };
+            }
+            6 => {
+                let mut var_id = <u32>::sse_decode(deserializer);
+                return crate::api::session::Event::TimerFired { id: var_id };
             }
             _ => {
                 unimplemented!("");
@@ -1587,6 +1598,14 @@ impl SseDecode for crate::api::session::Request {
                     milliseconds: var_milliseconds,
                 };
             }
+            5 => {
+                let mut var_id = <u32>::sse_decode(deserializer);
+                let mut var_milliseconds = <u32>::sse_decode(deserializer);
+                return crate::api::session::Request::StartTimer {
+                    id: var_id,
+                    milliseconds: var_milliseconds,
+                };
+            }
             _ => {
                 unimplemented!("");
             }
@@ -1900,6 +1919,9 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::session::Event> {
             }
             crate::api::session::Event::MtuChanged { mtu } => {
                 [5.into_dart(), mtu.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::session::Event::TimerFired { id } => {
+                [6.into_dart(), id.into_into_dart().into_dart()].into_dart()
             }
             _ => {
                 unimplemented!("");
@@ -2221,6 +2243,12 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::session::Request> 
             crate::api::session::Request::Pause { milliseconds } => {
                 [4.into_dart(), milliseconds.into_into_dart().into_dart()].into_dart()
             }
+            crate::api::session::Request::StartTimer { id, milliseconds } => [
+                5.into_dart(),
+                id.into_into_dart().into_dart(),
+                milliseconds.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
             _ => {
                 unimplemented!("");
             }
@@ -2514,6 +2542,10 @@ impl SseEncode for crate::api::session::Event {
             crate::api::session::Event::MtuChanged { mtu } => {
                 <i32>::sse_encode(5, serializer);
                 <u16>::sse_encode(mtu, serializer);
+            }
+            crate::api::session::Event::TimerFired { id } => {
+                <i32>::sse_encode(6, serializer);
+                <u32>::sse_encode(id, serializer);
             }
             _ => {
                 unimplemented!("");
@@ -2856,6 +2888,11 @@ impl SseEncode for crate::api::session::Request {
             }
             crate::api::session::Request::Pause { milliseconds } => {
                 <i32>::sse_encode(4, serializer);
+                <u32>::sse_encode(milliseconds, serializer);
+            }
+            crate::api::session::Request::StartTimer { id, milliseconds } => {
+                <i32>::sse_encode(5, serializer);
+                <u32>::sse_encode(id, serializer);
                 <u32>::sse_encode(milliseconds, serializer);
             }
             _ => {

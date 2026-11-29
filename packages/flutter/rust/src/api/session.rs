@@ -39,6 +39,11 @@ pub enum _Request {
     Pause {
         milliseconds: u32,
     },
+    /// Start a timer and go on with the next request at once; report `TimerFired` with its id when it runs out.
+    StartTimer {
+        id: u32,
+        milliseconds: u32,
+    },
 }
 
 #[frb(mirror(Event))]
@@ -63,6 +68,9 @@ pub enum _Event {
     },
     MtuChanged {
         mtu: u16,
+    },
+    TimerFired {
+        id: u32,
     },
 }
 
