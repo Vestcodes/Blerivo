@@ -1,5 +1,8 @@
 use super::Error;
-use super::frame::{Event as FrameEvent, Frame, Packet};
+use super::frame::{Event as FrameEvent, FileType, Frame, Packet};
+use super::history::{
+    FitnessRecordId, daily_id_list_command, decode_fitness_id_list, decode_upload_status,
+};
 use super::link::{Link, SERIAL_STREAM};
 use super::private::{
     BindStatus, Binding, DeviceIdentity, ProtocolInfo, UserIdentity, bind_command,
@@ -7,6 +10,7 @@ use super::private::{
     decode_protocol_info, get_protocol_command, set_user_id_command,
 };
 use super::sewear::set_time_command;
+use super::sync::DailyUpload;
 use super::token::WatchToken;
 use crate::session::{Characteristic, Event, Progress, Request, SavedState, Session, SessionError};
 use crate::time::{LocalDateTime, UnixSeconds, UtcOffset};
@@ -18,7 +22,7 @@ const SERIAL_PORT_UUID: u16 = 0x1101;
 pub struct SessionConfig {
     /// The phone's local wall-clock time.
     pub now: LocalDateTime,
-    /// The offset in force now, sent with the time.
+    /// The offset in force now, sent with the time and used to place the daily records.
     pub offset: UtcOffset,
     /// The token saved after the last bind (`WatchToken::from_saved_state`), or a new one for a first bind.
     pub token: WatchToken,
@@ -42,7 +46,7 @@ impl SessionConfig {
     }
 }
 
-/// One ZH Berry sync over SPP, which the app runs as characteristic 1101/1101: `Connected` once the RFCOMM socket is open, each `Write` as socket bytes, each read as `Notified`.
+/// One ZH Berry sync over SPP as characteristic 1101/1101: `Connected` when the socket opens, writes as bytes, reads as `Notified`.
 pub struct ZhBerrySession {
     config: SessionConfig,
     link: Link,
@@ -57,6 +61,8 @@ enum Step {
     /// The wearer may have to confirm on the watch, so the app's timeout must leave them time.
     Binding,
     ConfirmingBind,
+    ListingRecords,
+    Uploading(DailyUpload),
     Finished,
 }
 
@@ -111,15 +117,23 @@ impl ZhBerrySession {
             })
     }
 
-    /// Every watch frame is acknowledged before the session answers it.
+    /// Every watch frame is acknowledged before the session answers it; file packets are not.
     fn take_packet(&mut self, step: Step, packet: Packet) -> Advance {
-        match packet {
-            Packet::Frame(frame) => {
+        match (step, packet) {
+            (step, Packet::Frame(frame)) => {
                 let ask = self.link.ask(frame.serial);
                 let (step, progress) = self.take_frame(step, &frame)?;
                 Ok((step, acknowledged(ask, progress)))
             }
-            Packet::Ask(_) | Packet::FileHeader(_) | Packet::FileChunk(_) => unchanged(step),
+            (Step::Uploading(mut upload), Packet::FileHeader(header)) => {
+                upload.start(header);
+                unchanged(Step::Uploading(upload))
+            }
+            (Step::Uploading(mut upload), Packet::FileChunk(chunk)) => {
+                upload.append(&chunk)?;
+                unchanged(Step::Uploading(upload))
+            }
+            (step, _) => unchanged(step),
         }
     }
 
@@ -147,6 +161,15 @@ impl ZhBerrySession {
                     Some(_) => self.bound(),
                     None => unchanged(Step::ConfirmingBind),
                 }
+            }
+            (Step::ListingRecords, FrameEvent::Protobuf) => {
+                match expected(decode_fitness_id_list(data))? {
+                    Some(ids) => self.listed(ids),
+                    None => unchanged(Step::ListingRecords),
+                }
+            }
+            (Step::Uploading(upload), FrameEvent::Protobuf) => {
+                self.take_upload_status(upload, data)
             }
             (step, _) => unchanged(step),
         }
@@ -191,14 +214,38 @@ impl ZhBerrySession {
     fn bound(&mut self) -> Advance {
         self.bound = true;
         let set_time = set_time_command(self.config.now_instant()?, self.config.offset);
-        let request = self.link.send_sewear(&set_time)?;
-        Ok((
-            Step::Finished,
-            Progress {
-                requests: vec![request],
-                ..finished()
-            },
-        ))
+        let requests = vec![
+            self.link.send_sewear(&set_time)?,
+            self.link.send_sewear(&daily_id_list_command())?,
+        ];
+        Ok((Step::ListingRecords, requesting(requests)))
+    }
+
+    /// Nothing is asked of a watch that holds no records: the facts do not say how it takes an empty request.
+    fn listed(&mut self, ids: Vec<FitnessRecordId>) -> Advance {
+        if ids.is_empty() {
+            return Ok((Step::Finished, finished()));
+        }
+        let upload = DailyUpload::new(ids);
+        let request = self.link.send_sewear(&upload.request())?;
+        Ok((Step::Uploading(upload), requesting(vec![request])))
+    }
+
+    /// The records stay on the watch: deleting them would lose the kinds this session cannot turn into samples.
+    fn take_upload_status(&mut self, upload: DailyUpload, sewear: &[u8]) -> Advance {
+        match expected(decode_upload_status(sewear))? {
+            Some(status) if status.file_type == FileType::Daily => {
+                let samples = upload.samples(status.outcome, self.config.offset)?;
+                Ok((
+                    Step::Finished,
+                    Progress {
+                        samples,
+                        ..finished()
+                    },
+                ))
+            }
+            _ => unchanged(Step::Uploading(upload)),
+        }
     }
 }
 
@@ -260,6 +307,7 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::readings::{Measurement, Sample, SleepStage};
 
     const GET_PROTOCOL: [u8; 13] = [
         0x66, 0x66, 0x48, 0x5A, 0x00, 0x03, 0x02, 0x04, 0x00, 0x01, 0x00, 0x00, 0x00,
@@ -282,6 +330,14 @@ mod tests {
     const SET_TIME_AS_FRAME_4: [u8; 25] = [
         0x66, 0x66, 0x48, 0x5A, 0x04, 0x01, 0x03, 0x10, 0x00, 0x08, 0x03, 0x10, 0x00, 0x32, 0x0A,
         0x0A, 0x08, 0x08, 0xC8, 0xD4, 0xAE, 0xD8, 0x06, 0x10, 0x2C,
+    ];
+    const DAILY_ID_LIST_AS_FRAME_3: [u8; 21] = [
+        0x66, 0x66, 0x48, 0x5A, 0x03, 0x01, 0x03, 0x0C, 0x00, 0x08, 0x0B, 0x10, 0x8A, 0x01, 0x72,
+        0x05, 0xD2, 0x03, 0x02, 0x08, 0x0F,
+    ];
+    const DAILY_ID_LIST_AS_FRAME_5: [u8; 21] = [
+        0x66, 0x66, 0x48, 0x5A, 0x05, 0x01, 0x03, 0x0C, 0x00, 0x08, 0x0B, 0x10, 0x8A, 0x01, 0x72,
+        0x05, 0xD2, 0x03, 0x02, 0x08, 0x0F,
     ];
     const PROTOCOL_1_0_0: [u8; 26] = [
         0x66, 0x66, 0x48, 0x5A, 0x00, 0x03, 0x02, 0x11, 0x00, 0x01, 0x00, 0x0D, 0x00, 0x34, 0x12,
@@ -438,12 +494,16 @@ mod tests {
     }
 
     #[test]
-    fn sets_the_clock_when_the_watch_knows_this_phone() {
+    fn sets_the_clock_then_lists_the_records_when_the_watch_knows_this_phone() {
         let mut session = after(&[&PROTOCOL_1_0_0]);
 
         assert_eq!(
             requests(session.handle(notified(&BOUND_TO_THIS_PHONE))),
-            Some(vec![ask(0x01), write(&SET_TIME_AS_FRAME_2)])
+            Some(vec![
+                ask(0x01),
+                write(&SET_TIME_AS_FRAME_2),
+                write(&DAILY_ID_LIST_AS_FRAME_3)
+            ])
         );
     }
 
@@ -484,16 +544,6 @@ mod tests {
         assert_eq!(
             error(session.handle(notified(&BIND_REFUSED))),
             Some(Error::BindRefused { code: 3 })
-        );
-    }
-
-    #[test]
-    fn sets_the_clock_once_the_bind_is_confirmed() {
-        let mut session = after(&[&PROTOCOL_1_0_0, &UNBOUND, &BIND_ACCEPTED]);
-
-        assert_eq!(
-            requests(session.handle(notified(&BIND_CONFIRMED))),
-            Some(vec![ask(0x03), write(&SET_TIME_AS_FRAME_4)])
         );
     }
 
@@ -545,21 +595,6 @@ mod tests {
     }
 
     #[test]
-    fn waits_for_a_reply_split_across_reads() {
-        let mut session = after(&[]);
-        let first = session.handle(notified(&PROTOCOL_1_0_0[..10]));
-        let second = session.handle(notified(&PROTOCOL_1_0_0[10..]));
-
-        assert_eq!(
-            (
-                requests(first),
-                requests(second).map(|requests| requests.len())
-            ),
-            (Some(Vec::new()), Some(2))
-        );
-    }
-
-    #[test]
     fn only_acknowledges_a_reply_to_another_command() {
         let mut session = after(&[]);
 
@@ -591,6 +626,281 @@ mod tests {
                 .map(|event| session.handle(event).ok())
                 .collect::<Vec<_>>(),
             vec![Some(Progress::default()); 4]
+        );
+    }
+
+    const FITNESS_ID_LIST: [u8; 159] = [
+        0x66, 0x66, 0x48, 0x5A, 0x05, 0x01, 0x03, 0x96, 0x00, 0x08, 0x0B, 0x10, 0x8A, 0x01, 0x72,
+        0x8E, 0x01, 0xDA, 0x03, 0x8A, 0x01, 0x0A, 0x87, 0x01, 0x0A, 0x19, 0x0A, 0x0D, 0x08, 0xEA,
+        0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x20, 0x00, 0x28, 0x00, 0x30, 0x00, 0x10, 0x00, 0x18, 0x9C,
+        0x02, 0x20, 0x01, 0x28, 0x91, 0x22, 0x0A, 0x19, 0x0A, 0x0D, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
+        0x18, 0x1C, 0x20, 0x17, 0x28, 0x1E, 0x30, 0x00, 0x10, 0x01, 0x18, 0xF5, 0x06, 0x20, 0x01,
+        0x28, 0xA2, 0x44, 0x0A, 0x18, 0x0A, 0x0D, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x20,
+        0x08, 0x28, 0x00, 0x30, 0x00, 0x10, 0x05, 0x18, 0x0F, 0x20, 0x01, 0x28, 0xB3, 0x66, 0x0A,
+        0x1A, 0x0A, 0x0D, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x20, 0x00, 0x28, 0x00, 0x30,
+        0x00, 0x10, 0x02, 0x18, 0xDE, 0x02, 0x20, 0x01, 0x28, 0xC4, 0x88, 0x01, 0x0A, 0x19, 0x0A,
+        0x0D, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x20, 0x09, 0x28, 0x00, 0x30, 0x00, 0x10,
+        0x03, 0x18, 0x14, 0x20, 0x01, 0x28, 0xD5, 0xAA, 0x01,
+    ];
+    const EMPTY_LIST: [u8; 19] = [
+        0x66, 0x66, 0x48, 0x5A, 0x05, 0x01, 0x03, 0x0A, 0x00, 0x08, 0x0B, 0x10, 0x8A, 0x01, 0x72,
+        0x03, 0xDA, 0x03, 0x00,
+    ];
+    const REQUEST_UPLOAD: [u8; 166] = [
+        0x66, 0x66, 0x48, 0x5A, 0x06, 0x01, 0x03, 0x9D, 0x00, 0x08, 0x0B, 0x10, 0x88, 0x01, 0x72,
+        0x95, 0x01, 0xC2, 0x03, 0x91, 0x01, 0x08, 0x0F, 0x10, 0x01, 0x18, 0x92, 0x0C, 0x22, 0x87,
+        0x01, 0x0A, 0x19, 0x0A, 0x0D, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x20, 0x00, 0x28,
+        0x00, 0x30, 0x00, 0x10, 0x00, 0x18, 0x9C, 0x02, 0x20, 0x01, 0x28, 0x91, 0x22, 0x0A, 0x19,
+        0x0A, 0x0D, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1C, 0x20, 0x17, 0x28, 0x1E, 0x30, 0x00,
+        0x10, 0x01, 0x18, 0xF5, 0x06, 0x20, 0x01, 0x28, 0xA2, 0x44, 0x0A, 0x18, 0x0A, 0x0D, 0x08,
+        0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x20, 0x08, 0x28, 0x00, 0x30, 0x00, 0x10, 0x05, 0x18,
+        0x0F, 0x20, 0x01, 0x28, 0xB3, 0x66, 0x0A, 0x1A, 0x0A, 0x0D, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
+        0x18, 0x1D, 0x20, 0x00, 0x28, 0x00, 0x30, 0x00, 0x10, 0x02, 0x18, 0xDE, 0x02, 0x20, 0x01,
+        0x28, 0xC4, 0x88, 0x01, 0x0A, 0x19, 0x0A, 0x0D, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D,
+        0x20, 0x09, 0x28, 0x00, 0x30, 0x00, 0x10, 0x03, 0x18, 0x14, 0x20, 0x01, 0x28, 0xD5, 0xAA,
+        0x01,
+    ];
+    const UPLOAD_SUCCEEDED: [u8; 26] = [
+        0x88, 0x88, 0x48, 0x5A, 0x21, 0x01, 0x03, 0x11, 0x00, 0x08, 0x0B, 0x10, 0x89, 0x01, 0x72,
+        0x0A, 0xCA, 0x03, 0x07, 0x08, 0x0F, 0x10, 0x01, 0x18, 0x92, 0x0C,
+    ];
+    const LOG_UPLOAD_SUCCEEDED: [u8; 25] = [
+        0x88, 0x88, 0x48, 0x5A, 0x21, 0x01, 0x03, 0x10, 0x00, 0x08, 0x0B, 0x10, 0x89, 0x01, 0x72,
+        0x09, 0xCA, 0x03, 0x06, 0x08, 0x09, 0x10, 0x01, 0x18, 0x0A,
+    ];
+    const SET_TIME_REPLY: [u8; 13] = [
+        0x66, 0x66, 0x48, 0x5A, 0x04, 0x01, 0x03, 0x04, 0x00, 0x08, 0x03, 0x10, 0x00,
+    ];
+    const BASIC_DATA_REPORT: [u8; 13] = [
+        0x88, 0x88, 0x48, 0x5A, 0x10, 0x01, 0x03, 0x04, 0x00, 0x08, 0x08, 0x10, 0x05,
+    ];
+    const BOUND_PHONE_REPLIES: [&[u8]; 4] =
+        [&PROTOCOL_1_0_0, &UNBOUND, &BIND_ACCEPTED, &BIND_CONFIRMED];
+    const SPP_READ_LENGTH: usize = 1024;
+    const FIRST_FILE_PART: usize = 500;
+    const FILE_CHUNK_DATA: usize = 500;
+
+    #[test]
+    fn finishes_when_the_watch_holds_no_records() {
+        let mut session = after(&BOUND_PHONE_REPLIES);
+
+        assert_eq!(
+            session.handle(notified(&EMPTY_LIST)).ok(),
+            Some(Progress {
+                requests: vec![ask(0x05)],
+                ..finished()
+            })
+        );
+    }
+
+    #[test]
+    fn waits_past_the_upload_status_of_another_file() {
+        let mut session = after(&[&BOUND_PHONE_REPLIES[..], &[&FITNESS_ID_LIST]].concat());
+
+        assert_eq!(
+            session.handle(notified(&LOG_UPLOAD_SUCCEEDED)).ok(),
+            Some(requesting(vec![ask(0x21)]))
+        );
+    }
+
+    /// A record of its listed length: the key, then the given fields over zeros.
+    fn record(key: [u8; 9], length: usize, fields: &[(usize, &[u8])]) -> Vec<u8> {
+        let mut record = key.to_vec();
+        record.resize(length, 0);
+        for (offset, bytes) in fields {
+            record[*offset..*offset + bytes.len()].copy_from_slice(bytes);
+        }
+        record
+    }
+
+    /// The listed records in order: steps at 07:00 and 08:00, a night of sleep, a spot SpO2,
+    /// a heart rate day and an offline heart rate record the vendor cannot parse.
+    fn daily_file() -> Vec<u8> {
+        [
+            record(
+                [0xEA, 0x07, 0x0B, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x01],
+                284,
+                &[(35, &[0xB0, 0x04]), (37, &[0x2C, 0x01])],
+            ),
+            record(
+                [0xEA, 0x07, 0x0B, 0x1C, 0x17, 0x1E, 0x00, 0x01, 0x01],
+                885,
+                &[
+                    (9, &[0xA0, 0x16, 0x0B, 0x6B]),
+                    (13, &[0x10, 0x79, 0x0B, 0x6B]),
+                    (35, &[0x03]),
+                    (36, &[0xA0, 0x16, 0x0B, 0x6B, 0x5A, 0x00, 0x01]),
+                    (43, &[0xB8, 0x2B, 0x0B, 0x6B, 0x78, 0x00, 0x02]),
+                    (50, &[0xD8, 0x47, 0x0B, 0x6B, 0xD2, 0x00, 0x03]),
+                ],
+            ),
+            record(
+                [0xEA, 0x07, 0x0B, 0x1D, 0x08, 0x00, 0x00, 0x05, 0x01],
+                15,
+                &[(9, &[0x28, 0x8E, 0x0B, 0x6B]), (13, &[0x61, 0x00])],
+            ),
+            record(
+                [0xEA, 0x07, 0x0B, 0x1D, 0x00, 0x00, 0x00, 0x02, 0x01],
+                350,
+                &[(9, &[0x48, 0x4B])],
+            ),
+            record(
+                [0xEA, 0x07, 0x0B, 0x1D, 0x09, 0x00, 0x00, 0x03, 0x01],
+                20,
+                &[],
+            ),
+        ]
+        .concat()
+    }
+
+    /// A large-file header carrying the file's first part, then daily chunks with the rest.
+    fn daily_file_packets(file: &[u8]) -> Vec<u8> {
+        let (first, rest) = file.split_at(FIRST_FILE_PART);
+        let header_data_length = (12 + first.len()) as u16;
+        let mut bytes = vec![0x11, 0x11, 0x48, 0x5A, 0x20, 0x02, 0x0F];
+        bytes.extend_from_slice(&header_data_length.to_le_bytes());
+        bytes.extend_from_slice(&(file.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&[0; 8]);
+        bytes.extend_from_slice(first);
+        for part in rest.chunks(FILE_CHUNK_DATA) {
+            bytes.extend_from_slice(&[0x22, 0x48, 0x5A]);
+            bytes.extend_from_slice(&(part.len() as u16).to_le_bytes());
+            bytes.push(0x00);
+            bytes.extend_from_slice(part);
+        }
+        bytes
+    }
+
+    fn conversation_events() -> Vec<(String, Event)> {
+        let event = |label: &str, event| vec![(label.to_owned(), event)];
+        let stream = [daily_file_packets(&daily_file()), UPLOAD_SUCCEEDED.to_vec()].concat();
+        let reads: Vec<(String, Event)> = stream
+            .chunks(SPP_READ_LENGTH)
+            .map(|read| ("daily file".to_owned(), notified(read)))
+            .collect();
+        [
+            event(
+                "connected",
+                Event::Connected {
+                    characteristics: vec![SERIAL_STREAM],
+                },
+            ),
+            event("written", Event::Written(SERIAL_STREAM)),
+            event("protocol", notified(&PROTOCOL_1_0_0)),
+            event("unbound", notified(&UNBOUND)),
+            event("bind accepted", notified(&BIND_ACCEPTED)),
+            event(
+                "report and bind confirmed",
+                notified(&[&BASIC_DATA_REPORT[..], &BIND_CONFIRMED].concat()),
+            ),
+            event("time set", notified(&SET_TIME_REPLY)),
+            event("listed", notified(&FITNESS_ID_LIST)),
+            reads,
+        ]
+        .concat()
+    }
+
+    /// Plays the whole conversation; an error ends it and names the event that caused it.
+    fn converse() -> Result<Vec<(String, Progress)>, String> {
+        let mut session = ZhBerrySession::new(config());
+        conversation_events()
+            .into_iter()
+            .map(|(label, event)| {
+                session
+                    .handle(event)
+                    .map(|progress| (label.clone(), progress))
+                    .map_err(|error| format!("{label}: {error}"))
+            })
+            .collect()
+    }
+
+    fn progress_of(label: &str) -> Vec<Progress> {
+        converse()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(event, _)| event == label)
+            .map(|(_, progress)| progress)
+            .collect()
+    }
+
+    fn sample(start: u32, end: u32, measurement: Measurement) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement,
+        }
+    }
+
+    #[test]
+    fn conversation_acknowledges_a_report_then_sets_the_clock_and_lists_the_records() {
+        assert_eq!(
+            progress_of("report and bind confirmed"),
+            vec![requesting(vec![
+                ask(0x10),
+                ask(0x03),
+                write(&SET_TIME_AS_FRAME_4),
+                write(&DAILY_ID_LIST_AS_FRAME_5),
+            ])]
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_the_listed_records_once_the_clock_reply_is_acknowledged() {
+        assert_eq!(
+            [progress_of("time set"), progress_of("listed")].concat(),
+            vec![
+                requesting(vec![ask(0x04)]),
+                requesting(vec![ask(0x05), write(&REQUEST_UPLOAD)]),
+            ]
+        );
+    }
+
+    #[test]
+    fn conversation_acknowledges_no_file_packet_and_finishes_on_the_upload_status() {
+        assert_eq!(
+            progress_of("daily file")
+                .into_iter()
+                .map(|progress| (progress.requests, progress.finished))
+                .collect::<Vec<_>>(),
+            vec![(Vec::new(), false), (vec![ask(0x21)], true)]
+        );
+    }
+
+    #[test]
+    fn conversation_turns_steps_sleep_and_spot_spo2_into_samples() {
+        let samples = converse().map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.samples)
+                .collect::<Vec<_>>()
+        });
+
+        assert_eq!(
+            samples,
+            Ok(vec![
+                sample(1_795_915_800, 1_795_919_400, Measurement::StepCount(1_200)),
+                sample(1_795_919_400, 1_795_923_000, Measurement::StepCount(300)),
+                sample(
+                    1_795_888_800,
+                    1_795_894_200,
+                    Measurement::Sleep(SleepStage::Light)
+                ),
+                sample(
+                    1_795_894_200,
+                    1_795_901_400,
+                    Measurement::Sleep(SleepStage::Deep)
+                ),
+                sample(
+                    1_795_901_400,
+                    1_795_914_000,
+                    Measurement::Sleep(SleepStage::Rem)
+                ),
+                sample(
+                    1_795_919_400,
+                    1_795_919_400,
+                    Measurement::OxygenSaturation { percent: 97 }
+                ),
+            ])
         );
     }
 }
