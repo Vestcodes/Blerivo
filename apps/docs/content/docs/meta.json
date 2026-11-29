@@ -1,4 +1,6 @@
 {
+  "title": "Blerivo docs",
+  "description": "Guides and references for Blerivo, an open-source Rust core that syncs the OEM watch protocols behind India’s popular smartwatches into one data model. Apache-2.0, built by Vestcodes.",
   "pages": [
     "get-started",
     "concepts",
