@@ -5,7 +5,7 @@ use super::workouts::{WorkoutRecord, workout_record};
 use super::{Error, Frame};
 use crate::protobuf::{Field, decode_fields, find_all_bytes, find_varint};
 use crate::readings::{Measurement, Sample};
-use crate::time::UnixSeconds;
+use crate::time::{UnixSeconds, UtcOffset};
 
 const ACTIVITY_DATA: u16 = 3001;
 const SLEEP_DATA: u16 = 3002;
@@ -13,6 +13,7 @@ const HEART_RATE_DATA: u16 = 3003;
 const WORKOUT_DATA: u16 = 3005;
 const SPO2_DATA: u16 = 3006;
 const STRESS_DATA: u16 = 3007;
+const RESTING_HEART_RATE_DATA: u16 = 3010;
 const RECORD_FIELD: u32 = 2;
 const TIME_FIELD: u32 = 1;
 const VALUE_FIELD: u32 = 2;
@@ -25,6 +26,11 @@ const SLEEP_NODE_FIELD: u32 = 2;
 const STRESS_LEVEL_FIELD: u32 = 3;
 /// The time a record carries when the watch marks it bad.
 const BAD_RECORD_TIME: u32 = u32::MAX;
+const CENTIMETRES_PER_METRE: u32 = 100;
+const CALORIES_PER_KILOCALORIE: u32 = 1_000;
+const HIGHEST_STRESS_SCORE: u32 = 100;
+const SECONDS_PER_MINUTE: i64 = 60;
+const SECONDS_PER_DAY: i64 = 86_400;
 /// Heart rate, SpO2 and stress readings the vendor SDK keeps.
 const VALID_READING: Range<u32> = 1..65_535;
 
@@ -37,7 +43,8 @@ pub enum History {
     Workouts(Vec<WorkoutRecord>),
     Spo2(Vec<Spo2Record>),
     Stress(Vec<StressRecord>),
-    /// GPS, cadence, pace, resting heart rate, sleep score and workout heart rate.
+    RestingHeartRate(Vec<RestingHeartRateRecord>),
+    /// GPS, cadence, pace, sleep score and workout heart rate.
     NotDecoded {
         command: u16,
     },
@@ -56,10 +63,24 @@ pub struct ActivityRecord {
 }
 
 impl ActivityRecord {
-    /// The steps filed under the record's time; the span a record covers is not documented, so the sample has none.
-    pub fn step_sample(&self) -> Sample {
-        instant_sample(self.at, Measurement::StepCount(self.steps))
+    /// The steps, the distance in metres and the active energy in kilocalories (rounded half up), all filed under
+    /// the record's time; the span a record covers is not documented, so the samples have none.
+    pub fn samples(&self) -> [Sample; 3] {
+        [
+            Measurement::StepCount(self.steps),
+            Measurement::Distance {
+                meters: rounded_quotient(self.distance_cm, CENTIMETRES_PER_METRE),
+            },
+            Measurement::ActiveEnergy {
+                kilocalories: rounded_quotient(self.calories_cal, CALORIES_PER_KILOCALORIE),
+            },
+        ]
+        .map(|measurement| instant_sample(self.at, measurement))
     }
+}
+
+fn rounded_quotient(dividend: u32, divisor: u32) -> u32 {
+    dividend.saturating_add(divisor / 2) / divisor
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,12 +175,45 @@ impl From<u64> for StressLevel {
     }
 }
 
-/// The vendor does not document the scale of `value`.
+/// `value` is a 0 to 100 score; the watch's own `level` is kept, though its thresholds are unknown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StressRecord {
     pub at: UnixSeconds,
     pub value: u32,
     pub level: StressLevel,
+}
+
+impl StressRecord {
+    /// `None` for a value above 100, which is not a score.
+    pub fn sample(&self) -> Option<Sample> {
+        let score = u8::try_from(self.value)
+            .ok()
+            .filter(|score| u32::from(*score) <= HIGHEST_STRESS_SCORE)?;
+        Some(instant_sample(self.at, Measurement::Stress { score }))
+    }
+}
+
+/// The watch's resting heart rate for the day of `at`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RestingHeartRateRecord {
+    pub at: UnixSeconds,
+    pub bpm: u32,
+}
+
+impl RestingHeartRateRecord {
+    /// The rate over the whole local day of `at` in the phone's zone; `None` for a rate above 255 or a day outside
+    /// the instants a sample can hold.
+    pub fn sample(&self, offset: UtcOffset) -> Option<Sample> {
+        let bpm = u8::try_from(self.bpm).ok()?;
+        let offset_seconds = i64::from(offset.minutes) * SECONDS_PER_MINUTE;
+        let local = i64::from(self.at.0) + offset_seconds;
+        let midnight = local - local.rem_euclid(SECONDS_PER_DAY) - offset_seconds;
+        Some(Sample {
+            start: UnixSeconds(u32::try_from(midnight).ok()?),
+            end: UnixSeconds(u32::try_from(midnight + SECONDS_PER_DAY).ok()?),
+            measurement: Measurement::RestingHeartRate { bpm },
+        })
+    }
 }
 
 /// Drops the records the watch marks bad and the readings the vendor SDK drops.
@@ -173,6 +227,9 @@ pub fn decode_history(frame: &Frame) -> Result<History, Error> {
         WORKOUT_DATA => decode_records(&records, workout_record).map(History::Workouts),
         SPO2_DATA => decode_records(&records, spo2_record).map(History::Spo2),
         STRESS_DATA => decode_records(&records, stress_record).map(History::Stress),
+        RESTING_HEART_RATE_DATA => {
+            decode_records(&records, resting_heart_rate_record).map(History::RestingHeartRate)
+        }
         command => Ok(History::NotDecoded { command }),
     }
 }
@@ -220,6 +277,12 @@ fn spo2_record(fields: &[Field<'_>]) -> Result<Option<Spo2Record>, Error> {
 fn stress_record(fields: &[Field<'_>]) -> Result<Option<StressRecord>, Error> {
     let level = StressLevel::from(find_varint(fields, STRESS_LEVEL_FIELD).unwrap_or(0));
     Ok(timed_reading(fields)?.map(|(at, value)| StressRecord { at, value, level }))
+}
+
+fn resting_heart_rate_record(
+    fields: &[Field<'_>],
+) -> Result<Option<RestingHeartRateRecord>, Error> {
+    Ok(timed_reading(fields)?.map(|(at, bpm)| RestingHeartRateRecord { at, bpm }))
 }
 
 /// A time and a value in fields 1 and 2, unless the record is bad or the value is out of range.
@@ -424,13 +487,107 @@ mod tests {
         };
 
         assert_eq!(
-            record.step_sample(),
+            record.samples()[0],
             Sample {
                 start: EIGHT_AM_IN_INDIA,
                 end: EIGHT_AM_IN_INDIA,
                 measurement: Measurement::StepCount(120),
             }
         );
+    }
+
+    fn activity(calories_cal: u32, distance_cm: u32) -> ActivityRecord {
+        ActivityRecord {
+            at: EIGHT_AM_IN_INDIA,
+            steps: 120,
+            calories_cal,
+            distance_cm,
+            duration: 60,
+            average_bpm: 92,
+        }
+    }
+
+    #[test]
+    fn files_an_activity_records_distance_in_meters_at_its_time() {
+        assert_eq!(
+            activity(0, 9_000).samples()[1],
+            Sample {
+                start: EIGHT_AM_IN_INDIA,
+                end: EIGHT_AM_IN_INDIA,
+                measurement: Measurement::Distance { meters: 90 },
+            }
+        );
+    }
+
+    #[test]
+    fn rounds_a_distance_of_149_centimetres_down_to_a_meter() {
+        assert_eq!(
+            activity(0, 149).samples()[1].measurement,
+            Measurement::Distance { meters: 1 }
+        );
+    }
+
+    #[test]
+    fn rounds_a_distance_of_150_centimetres_up_to_two_meters() {
+        assert_eq!(
+            activity(0, 150).samples()[1].measurement,
+            Measurement::Distance { meters: 2 }
+        );
+    }
+
+    #[test]
+    fn files_an_activity_records_calories_as_kilocalories_rounded_half_up() {
+        assert_eq!(
+            activity(4_500, 0).samples()[2],
+            Sample {
+                start: EIGHT_AM_IN_INDIA,
+                end: EIGHT_AM_IN_INDIA,
+                measurement: Measurement::ActiveEnergy { kilocalories: 5 },
+            }
+        );
+    }
+
+    #[test]
+    fn rounds_499_calories_down_to_no_kilocalorie() {
+        assert_eq!(
+            activity(499, 0).samples()[2].measurement,
+            Measurement::ActiveEnergy { kilocalories: 0 }
+        );
+    }
+
+    #[test]
+    fn keeps_the_largest_calorie_count_from_overflowing() {
+        assert_eq!(
+            activity(u32::MAX, 0).samples()[2].measurement,
+            Measurement::ActiveEnergy {
+                kilocalories: 4_294_967
+            }
+        );
+    }
+
+    #[test]
+    fn decodes_a_resting_heart_rate_record() {
+        let payload = [
+            0x08, 0x03, 0x12, 0x08, 0x08, 0xA8, 0x9C, 0xAE, 0xD8, 0x06, 0x10, 0x3A,
+        ];
+
+        assert_eq!(
+            history(3010, &payload),
+            Ok(History::RestingHeartRate(vec![RestingHeartRateRecord {
+                at: EIGHT_AM_IN_INDIA,
+                bpm: 58
+            }]))
+        );
+    }
+
+    #[test]
+    fn skips_a_resting_heart_rate_above_255() {
+        let record = RestingHeartRateRecord {
+            at: EIGHT_AM_IN_INDIA,
+            bpm: 256,
+        };
+
+        assert_eq!(record.sample(UtcOffset { minutes: 330 }), None);
     }
 
     #[test]
