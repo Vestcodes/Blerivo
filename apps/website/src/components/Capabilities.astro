@@ -15,47 +15,44 @@ interface Capability {
 const capabilities: Capability[] = [
   {
     icon: 'bluetooth',
-    title: 'Bluetooth protocols',
-    text: `Clean-room decoders for ${platforms.length} OEM platforms inside many Noise, boAt and Fire-Boltt watches, from Moyoung V2 and KaHa to IDO V3.`,
-    action: { href: '#platforms', label: 'See the platforms' },
+    title: 'Sans-IO watch sessions',
+    text: `${platforms.length} OEM watch protocols each have a sync session in the Rust core. Your app performs the Bluetooth requests a session returns and reports what happened; the session turns the replies into readings.`,
+    action: { href: '#platforms', label: 'See the protocols' },
+  },
+  {
+    icon: 'lock',
+    title: 'Saved state',
+    text: 'A session hands back a small blob to store per watch, such as bind keys or a login token, so your app never tracks pairing itself.',
   },
   {
     icon: 'layers',
-    title: 'One data model',
-    text: 'Every reading becomes a Sample with a start, an end and one measurement in absolute time, whichever watch sent it.',
+    title: 'One data model and merge',
+    text: 'Every reading is a Sample in absolute time. merge joins one person’s samples from several watches, Health Connect and Apple Health without counting anything twice.',
     action: { href: '#data-model', label: 'See the data model' },
   },
   {
+    icon: 'phone',
+    title: 'SDKs from one Rust core',
+    text: 'Kotlin, Swift, Flutter and React Native bindings are generated from the same core. They are not on any package registry yet, so build them from the repository.',
+    action: { href: links.repository, label: 'Build from the repo' },
+  },
+  {
     icon: 'code',
-    title: 'Rust core',
-    text: 'Pure codecs with no Bluetooth dependency: bytes in, typed records out. It runs wherever Rust runs.',
+    title: 'Clean-room Rust core',
+    text: 'Pure codecs and sessions with no Bluetooth dependency: bytes in, typed records out. It runs wherever Rust runs.',
     action: { href: links.core, label: 'Read the core' },
   },
-  {
-    icon: 'phone',
-    title: 'Mobile SDKs',
-    text: 'React Native and Flutter bindings are planned, so your app holds the Bluetooth link and hands Blerivo the bytes.',
-  },
-  {
-    icon: 'globe',
-    title: 'Vendor APIs and health platforms',
-    text: 'Planned: read from brand clouds where they allow it, and from what Android and iOS already collect.',
-  },
 ];
 
-const targets = [
-  { name: 'Rust', state: 'In development', current: true },
-  { name: 'React Native', state: 'Planned', current: false },
-  { name: 'Flutter', state: 'Planned', current: false },
-];
+const targets = ['Kotlin', 'Swift', 'Flutter', 'React Native'];
 
 const snippet = [
-  'use blerivo_core::identify::{identify, ServiceData};',
-  'use blerivo_core::moyoung::{decode_frame, decode_timed_heart_rate};',
+  'let session = WatchSession::moyoung(settings, saved_state, function_bits)?;',
+  'let progress = session.handle(Event::Connected { characteristics })?;',
   '',
-  'let protocol = identify(&[ServiceData { uuid: 0xFEEA, data: &advert }]);',
-  'let frame = decode_frame(&notification)?;',
-  'let part = decode_timed_heart_rate(&frame.payload)?;',
+  '// Run progress.requests over Bluetooth, feed back every event,',
+  '// keep progress.samples, and stop once progress.finished.',
+  'store(session.saved_state());',
 ];
 ---
 
@@ -64,7 +61,7 @@ const snippet = [
     <SectionHead
       tagline="What Blerivo does"
       title="Everything between the watch and your app, in one open project"
-      text="Every team that works with Indian wearables rebuilds the same groundwork: protocols, sync and a schema that survives the next brand. Blerivo is that groundwork, in the open."
+      text="Every team that works with Indian wearables rebuilds the same groundwork: protocols, pairing, sync and a schema that survives the next brand. Blerivo is that groundwork, in the open."
       action={{ href: links.repository, label: 'Explore the repository' }}
     />
   </div>
@@ -74,15 +71,15 @@ const snippet = [
         <ul class="targets">
           {
             targets.map((target) => (
-              <li class:list={{ current: target.current }}>
-                <span>{target.name}</span>
-                <span class="caption">{target.state}</span>
+              <li>
+                <span>{target}</span>
+                <span class="caption">Build from repo</span>
               </li>
             ))
           }
         </ul>
         <figure class="ui-card code">
-          <figcaption class="caption">blerivo-core · Rust</figcaption>
+          <figcaption class="caption">The surface every SDK mirrors</figcaption>
           <pre>{snippet.join('\n')}</pre>
         </figure>
       </div>
@@ -120,7 +117,7 @@ const snippet = [
 
   .panel {
     display: grid;
-    grid-template-columns: minmax(0, 34rem);
+    grid-template-columns: minmax(0, 36rem);
     place-content: center;
     min-height: 26rem;
     padding: 2.5rem 1rem;
@@ -139,7 +136,7 @@ const snippet = [
 
   .targets {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
 
@@ -150,6 +147,7 @@ const snippet = [
     gap: 4px;
     padding: 12px 6px;
     border-radius: var(--radius-md);
+    background: rgb(255 255 255 / 0.12);
     color: var(--ink-inverted);
     font-size: 0.875rem;
     text-align: center;
@@ -157,10 +155,6 @@ const snippet = [
 
   .targets .caption {
     color: rgb(255 255 255 / 0.85);
-  }
-
-  .targets .current {
-    background: rgb(255 255 255 / 0.18);
   }
 
   .code {
@@ -216,6 +210,12 @@ const snippet = [
 
   .body p {
     max-width: 30rem;
+  }
+
+  @media (width >= 48rem) {
+    .targets {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
   }
 
   @media (width >= 64rem) {
