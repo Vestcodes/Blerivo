@@ -1,6 +1,8 @@
 use super::history::History;
+use super::samples::instant_sample;
 use crate::jstyle::{Error, HistoryBatch, decode_history};
-use crate::time::LocalDateTime;
+use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use crate::time::{LocalDateTime, UtcOffset};
 
 /// The vendor states no unit or scale for HRV, vascular aging or stress; its app keeps blood pressure switched off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +20,18 @@ pub struct VitalsRecord {
 pub struct Spo2Record {
     pub at: LocalDateTime,
     pub percent: u8,
+}
+
+impl Spo2Record {
+    pub fn sample(&self, offset: UtcOffset) -> Result<Sample, InstantOutOfRange> {
+        instant_sample(
+            self.at,
+            offset,
+            Measurement::OxygenSaturation {
+                percent: self.percent,
+            },
+        )
+    }
 }
 
 pub fn decode_vitals(notification: &[u8]) -> Result<HistoryBatch<VitalsRecord>, Error> {
@@ -55,6 +69,7 @@ pub fn decode_spo2(notification: &[u8]) -> Result<HistoryBatch<Spo2Record>, Erro
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::UnixSeconds;
 
     fn at(hour: u8, minute: u8, second: u8) -> LocalDateTime {
         LocalDateTime {
@@ -98,6 +113,23 @@ mod tests {
                 at: at(8, 20, 45),
                 percent: 97,
             }])
+        );
+    }
+
+    #[test]
+    fn turns_an_spo2_reading_into_an_instant_sample() {
+        let record = Spo2Record {
+            at: at(8, 20, 45),
+            percent: 97,
+        };
+
+        assert_eq!(
+            record.sample(UtcOffset { minutes: 330 }),
+            Ok(Sample {
+                start: UnixSeconds(1_795_920_645),
+                end: UnixSeconds(1_795_920_645),
+                measurement: Measurement::OxygenSaturation { percent: 97 },
+            })
         );
     }
 }
