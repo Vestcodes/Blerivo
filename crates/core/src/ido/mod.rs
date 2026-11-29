@@ -1,12 +1,17 @@
 //! IDO V3, the VeryFit protocol behind Noise ColorFit Pro watches, NoiseFit Assist and boAt ProGear (service 0AF0).
 
 mod bytes;
+mod day_series;
 mod error;
 mod health;
 mod long_frame;
 mod session;
 mod short_frame;
 
+pub use day_series::{
+    DaySeries, HeartRateDay, HeartRateZone, SeriesItem, decode_heart_rate_day, decode_hrv_day,
+    decode_spo2_day, decode_stress_day,
+};
 pub use error::Error;
 pub use health::{
     HealthDataType, HealthQuery, HealthRecord, HealthReply, HistoryDay, LONG_FRAME_WRITE_LENGTH,
