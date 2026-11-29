@@ -1,8 +1,8 @@
 use super::{Activity, ActivityData, HeartRate};
 use crate::readings::{InstantOutOfRange, Measurement, Sample, day_long_sample};
 use crate::ryeex_family::{
-    heart_rate_measurement, oxygen_measurement, reading_samples, series_samples, sleep_samples,
-    step_samples, stress_samples,
+    energy_samples, heart_rate_measurement, oxygen_measurement, reading_samples, series_samples,
+    sleep_samples, step_samples, stress_samples,
 };
 use crate::time::{LocalDay, UnixSeconds, UtcOffset};
 
@@ -10,8 +10,8 @@ const SECONDS_PER_DAY: i64 = 86_400;
 const SECONDS_PER_MINUTE: i64 = 60;
 const NO_RESTING_HEART_RATE: u8 = 0;
 
-/// Steps, distance in metres, heart rate with its resting rate, SpO2, stress and sleep as samples; calories lack
-/// a documented kind of energy and the other kinds a documented unit or time base.
+/// Steps, distance in metres, heart rate with its resting rate, SpO2, stress and sleep as samples; calories as energy burned of unstated kind;
+/// the other kinds lack a documented unit or time base.
 /// `offset` is the UTC offset on the activity's day, which its zone cannot give: it does not say whether DST
 /// applied. Reading offsets and step items count from the local midnight before `at`.
 pub fn activity_samples(
@@ -22,6 +22,7 @@ pub fn activity_samples(
     match &activity.data {
         ActivityData::Steps(series) => step_samples(series, midnight),
         ActivityData::Distance(series) => series_samples(series, midnight, meters),
+        ActivityData::Calories(series) => energy_samples(series, midnight),
         ActivityData::HeartRate(heart_rate) => heart_rate_samples(
             heart_rate,
             midnight,
@@ -227,10 +228,17 @@ mod tests {
     }
 
     #[test]
-    fn gives_calories_no_samples_while_the_kind_of_energy_is_open() {
+    fn gives_calories_as_energy_burned_of_unstated_kind() {
         let calories = activity(EIGHT_IN_INDIA, ActivityData::Calories(steps_series()));
 
-        assert_eq!(activity_samples(&calories, INDIA), Ok(vec![]));
+        assert_eq!(
+            activity_samples(&calories, INDIA),
+            Ok(vec![sample(
+                MIDNIGHT_IN_INDIA,
+                MIDNIGHT_IN_INDIA + 300,
+                Measurement::EnergyBurned { joules: 6_276 }
+            )])
+        );
     }
 
     fn steps_series() -> Series {
