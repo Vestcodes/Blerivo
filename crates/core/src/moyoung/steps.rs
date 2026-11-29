@@ -5,21 +5,21 @@ const TOTALS_WITH_ACTIVE_TIME_LENGTH: usize = 12;
 const FIELD_LENGTH: usize = 3;
 const UNSET_FIELD: u32 = 0x00FF_FFFF;
 
-/// Today's running totals from the FEE1 characteristic.
+/// A day's step, distance and calorie totals, as the FEE1 counter and the day history send them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TodayActivity {
+pub struct ActivityTotals {
     pub steps: u32,
     pub distance_metres: u32,
     pub calories_kcal: u32,
 }
 
-pub fn decode_today_activity(value: &[u8]) -> Result<TodayActivity, Error> {
+pub fn decode_today_activity(value: &[u8]) -> Result<ActivityTotals, Error> {
     if value.len() != TOTALS_LENGTH && value.len() != TOTALS_WITH_ACTIVE_TIME_LENGTH {
         return Err(Error::InvalidActivityLength {
             length: value.len(),
         });
     }
-    Ok(TodayActivity {
+    Ok(ActivityTotals {
         steps: read_total(value, 0),
         distance_metres: read_total(value, 1),
         calories_kcal: read_total(value, 2),
@@ -47,7 +47,7 @@ mod tests {
 
         assert_eq!(
             activity,
-            Ok(TodayActivity {
+            Ok(ActivityTotals {
                 steps: 10_000,
                 distance_metres: 1_000,
                 calories_kcal: 50
@@ -61,7 +61,7 @@ mod tests {
 
         assert_eq!(
             activity,
-            Ok(TodayActivity {
+            Ok(ActivityTotals {
                 steps: 65_536,
                 distance_metres: 131_072,
                 calories_kcal: 196_608
