@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use crate::crc::crc16_ccitt_false;
+
 const CHUNK_PREFIX: u8 = 0x33;
 const CHUNK_PREFIX_LENGTH: usize = 1;
 const MAGIC: [u8; 4] = [0xDA, 0xAD, 0xDA, 0xAD];
@@ -12,10 +14,6 @@ const COMMAND_OFFSET: usize = 7;
 const SEQUENCE_OFFSET: usize = 9;
 const HEADER_LENGTH: usize = 11;
 const CHECKSUM_LENGTH: usize = 2;
-const CRC_CCITT_POLYNOMIAL: u16 = 0x1021;
-const CRC_CCITT_INITIAL: u16 = 0xFFFF;
-const CRC_TOP_BIT: u16 = 0x8000;
-const BITS_PER_BYTE: u32 = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LongFrameError {
@@ -70,7 +68,7 @@ impl fmt::Display for LongFrameError {
 
 impl std::error::Error for LongFrameError {}
 
-/// A reply carries the command and sequence of its request; the IDO app counts sequences from 2 and skips 0.
+/// A reply carries the command and sequence of its request; IDO counts sequences from 2 and skips 0.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LongFrame {
     pub command: u16,
@@ -92,7 +90,7 @@ impl LongFrame {
         frame.extend_from_slice(&self.command.to_le_bytes());
         frame.extend_from_slice(&self.sequence.to_le_bytes());
         frame.extend_from_slice(&self.payload);
-        frame.extend_from_slice(&crc_ccitt_false(&frame).to_le_bytes());
+        frame.extend_from_slice(&crc16_ccitt_false(&frame).to_le_bytes());
         Ok(frame)
     }
 
@@ -155,19 +153,6 @@ fn declared_frame_length(bytes: &[u8]) -> Result<usize, LongFrameError> {
     Ok(declared + CHECKSUM_LENGTH)
 }
 
-/// CRC-16/CCITT-FALSE: polynomial 0x1021, initial value FFFF, no reflection, no final XOR.
-fn crc_ccitt_false(bytes: &[u8]) -> u16 {
-    bytes.iter().fold(CRC_CCITT_INITIAL, |crc, &byte| {
-        (0..BITS_PER_BYTE).fold(crc ^ (u16::from(byte) << BITS_PER_BYTE), |crc, _| {
-            if crc & CRC_TOP_BIT == CRC_TOP_BIT {
-                (crc << 1) ^ CRC_CCITT_POLYNOMIAL
-            } else {
-                crc << 1
-            }
-        })
-    })
-}
-
 /// Joins `33` chunks: a frame starts on a chunk whose bytes begin `da ad da ad` and ends after its CRC.
 #[derive(Debug, Default)]
 pub struct LongFrameAssembler {
@@ -220,11 +205,6 @@ mod tests {
             sequence: 2,
             payload: (1..=10).collect(),
         }
-    }
-
-    #[test]
-    fn computes_the_crc_16_ccitt_false_check_value() {
-        assert_eq!(crc_ccitt_false(b"123456789"), 0x29B1);
     }
 
     #[test]

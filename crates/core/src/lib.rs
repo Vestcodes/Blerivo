@@ -9,6 +9,7 @@ pub mod identify;
 pub mod ido;
 pub mod jstyle;
 pub mod kaha;
+pub mod long_frame;
 pub mod moyoung;
 pub mod protobuf;
 pub mod qc_ring;
