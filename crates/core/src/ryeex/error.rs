@@ -28,6 +28,7 @@ pub enum Error {
     SessionMismatch { expected: u32, actual: u32 },
     Rejected { code: ResponseCode },
     MissingPart { sn: u32, total: u32 },
+    PropertyCount { expected: usize, actual: usize },
     Protobuf(protobuf::Error),
     ValueOutOfRange { field: &'static str, value: u64 },
 }
@@ -98,6 +99,12 @@ impl fmt::Display for Error {
             Error::Rejected { code } => write!(formatter, "watch answered {code:?}"),
             Error::MissingPart { sn, total } => {
                 write!(formatter, "part {sn} of {total} has not arrived")
+            }
+            Error::PropertyCount { expected, actual } => {
+                write!(
+                    formatter,
+                    "expected {expected} property values but got {actual}"
+                )
             }
             Error::Protobuf(error) => write!(formatter, "malformed message: {error}"),
             Error::ValueOutOfRange { field, value } => {
