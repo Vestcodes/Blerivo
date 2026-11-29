@@ -33,6 +33,13 @@ pub struct ShortFrame {
     pub payload: Vec<u8>,
 }
 
+impl ShortFrame {
+    /// A reply carries the command and key of its request, which is how the vendor queue matches them.
+    pub fn answers(&self, request: &[u8]) -> bool {
+        request.starts_with(&[self.command, self.key])
+    }
+}
+
 /// `[command][key][payload]` in at most 20 bytes, with no length field or checksum.
 pub fn encode_short_frame(command: u8, key: u8, payload: &[u8]) -> Result<Vec<u8>, Error> {
     if COMMAND_AND_KEY_LENGTH + payload.len() > MAX_FRAME_LENGTH {
@@ -98,6 +105,19 @@ mod tests {
                 key: 0x01,
                 payload,
             }
+        );
+    }
+
+    #[test]
+    fn answers_the_request_with_its_command_and_key() {
+        let set_time_ack = decode_short_frame(&[0x03, 0x01]);
+
+        assert_eq!(
+            [
+                set_time_ack.answers(&[0x03, 0x01, 0xEA, 0x07]),
+                set_time_ack.answers(&[0x03, 0x10, 0x01])
+            ],
+            [true, false]
         );
     }
 

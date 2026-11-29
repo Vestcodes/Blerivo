@@ -10,6 +10,11 @@ pub enum Error {
     HealthSizeFailed { error_code: u8 },
     UnknownHealthOperation { operation: u8 },
     UnsupportedRecordVersion { version: u8 },
+    MissingCharacteristic { uuid: u16 },
+    BindFailed,
+    AlreadyBound,
+    BindCodeRequired { digits: u8 },
+    BindRefused,
 }
 
 impl fmt::Display for Error {
@@ -55,6 +60,16 @@ impl fmt::Display for Error {
             Error::UnsupportedRecordVersion { version } => {
                 write!(formatter, "record version {version:#04x} has no byte map")
             }
+            Error::MissingCharacteristic { uuid } => {
+                write!(formatter, "watch has no {uuid:04X} characteristic")
+            }
+            Error::BindFailed => write!(formatter, "watch failed the bind"),
+            Error::AlreadyBound => write!(formatter, "watch is already bound"),
+            Error::BindCodeRequired { digits } => write!(
+                formatter,
+                "watch wants the {digits}-digit code it shows typed in, which a session cannot ask for"
+            ),
+            Error::BindRefused => write!(formatter, "the user refused the bind on the watch"),
         }
     }
 }
