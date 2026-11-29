@@ -58,7 +58,8 @@ pub struct SessionConfig {
     pub earlier_days: EarlierDays,
 }
 
-/// One IDO V3 sync: bind or answer the challenge, set the clock, then pull the stored sleep.
+/// One IDO V3 sync: bind or answer the challenge, set the clock, then pull the stored SpO2, sleep, steps, blood
+/// pressure and heart rate.
 pub struct IdoSession {
     config: SessionConfig,
     replies: Replies,
@@ -558,25 +559,24 @@ mod tests {
     const HEALTH_SIZE_REQUEST: [u8; 14] = [
         0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x0B, 0x00, 0x05, 0x00, 0x02, 0x00, 0x16, 0x36,
     ];
-    const TODAY_SLEEP_START: [u8; 19] = [
-        0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x10, 0x00, 0x04, 0x00, 0x03, 0x00, 0x00, 0x07, 0x01,
-        0x00, 0x00, 0x43, 0x47,
-    ];
-    const TODAY_SLEEP_STOP: [u8; 19] = [
-        0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x10, 0x00, 0x04, 0x00, 0x04, 0x00, 0x01, 0x07, 0x01,
-        0x00, 0x00, 0x56, 0xF4,
-    ];
-    const EARLIER_SLEEP_START: [u8; 19] = [
-        0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x10, 0x00, 0x04, 0x00, 0x05, 0x00, 0x00, 0x07, 0x00,
-        0x00, 0x00, 0x56, 0xD1,
-    ];
+    const TODAY_SPO2_START: &str = "33daaddaad011000040003000001010000da60";
+    const TODAY_SPO2_STOP: &str = "33daaddaad011000040004000101010000cfd3";
+    const TODAY_SLEEP_START: &str = "33daaddaad01100004000500000701000066e6";
+    const EARLIER_HEART_RATE_START: &str = "33daaddaad01100004000d0000030000000a88";
+
+    fn hex(text: &str) -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&text[index..index + 2], 16).expect("hex digits"))
+            .collect()
+    }
 
     fn conversation_events() -> Vec<(&'static str, Event)> {
-        let reply = |label, value: &[u8]| (label, notified(value));
-        let health = |label, value: &[u8]| {
+        let reply = |label, value: &str| (label, notified(&hex(value)));
+        let health = |label, value: &str| {
             let event = Event::Notified {
                 characteristic: AF2,
-                value: value.to_vec(),
+                value: hex(value),
             };
             (label, event)
         };
@@ -591,108 +591,110 @@ mod tests {
             ("subscribed", Event::Subscribed(AF7)),
             ("subscribed", Event::Subscribed(AF2)),
             written.clone(),
-            reply("bind challenge", &BIND_CHALLENGE),
+            reply("challenge code", "04060c01102132435465768798a9bacb"),
             written.clone(),
-            reply("answer accepted", &[0x04, 0x05, 0x00, 0x01]),
+            reply("answer accepted", "04050001"),
             written.clone(),
-            reply("clock acknowledged", &[0x03, 0x01]),
+            reply("clock acknowledged", "0301"),
             written.clone(),
-            health(
-                "size",
-                &[
-                    0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x10, 0x00, 0x05, 0x00, 0x02, 0x00, 0x00,
-                    0x10, 0x00, 0x00, 0x00, 0xBB, 0x69,
-                ],
-            ),
+            health("size", "33daaddaad011000050002000004000000edb8"),
             written.clone(),
-            health(
-                "last night 1",
-                &[
-                    0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x47, 0x00, 0x04, 0x00, 0x03, 0x00, 0x00,
-                    0x07, 0x01, 0x00, 0x00, 0x03, 0x00, 0x28,
-                ],
-            ),
-            health(
-                "last night 2",
-                &[
-                    0x33, 0x00, 0x2E, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0xEA, 0x07, 0x0B, 0x1C,
-                    0x17, 0x1E, 0xEA, 0x07, 0x0B, 0x1D, 0x00,
-                ],
-            ),
-            reply("live data", &[0x02, 0xA0, 0x10, 0x27]),
-            health(
-                "last night 3",
-                &[
-                    0x33, 0x32, 0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                    0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00,
-                ],
-            ),
-            health(
-                "last night 4",
-                &[
-                    0x33, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x1E, 0x03, 0x2D,
-                    0x01, 0x05, 0x5D, 0x80,
-                ],
-            ),
+            health("spo2 today 1", "33daaddaad012a0004000300000101000002000d"),
+            reply("live data", "02a01027"),
+            health("spo2 today 2", "33001100000000ea070b1d680100000104000000"),
+            health("spo2 today 3", "3300601e613418"),
+            written.clone(),
+            health("spo2 stopped 1", "33daaddaad011900040004000101010000000000"),
+            health("spo2 stopped 2", "3300000000000048c4"),
+            written.clone(),
+            health("last night 1", "33daaddaad014700040005000007010000030028"),
+            health("last night 2", "33002e000000000101ea070b1c171eea070b1d07"),
+            health("last night 3", "3305c7011400fa0055006400030a020400520300"),
+            health("last night 4", "330038600e00000000021e032d01058fd9"),
             written.clone(),
             health(
-                "more days 1",
-                &[
-                    0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x19, 0x00, 0x04, 0x00, 0x04, 0x00, 0x01,
-                    0x07, 0x01, 0x00, 0x00, 0x00, 0x00, 0x28,
-                ],
+                "sleep stopped 1",
+                "33daaddaad011900040006000107010000000000",
             ),
-            health(
-                "more days 2",
-                &[0x33, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x59, 0xA6],
-            ),
+            health("sleep stopped 2", "330000000000004a0b"),
+            written.clone(),
+            health("steps today 1", "33daaddaad015100040007000008010000020024"),
+            health("steps today 2", "3300380000000001ea070b1d00000f2b02000072"),
+            health("steps today 3", "3306000090010000140000000200190000000000"),
+            health("steps today 4", "330000000001a4010c12002c0109000187000406"),
+            health("steps today 5", "33005a00090001ed"),
             written.clone(),
             health(
-                "earlier night 1",
-                &[
-                    0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x45, 0x00, 0x04, 0x00, 0x05, 0x00, 0x00,
-                    0x07, 0x00, 0x00, 0x00, 0x02, 0x00, 0x28,
-                ],
+                "steps stopped 1",
+                "33daaddaad011900040008000108010000000000",
             ),
-            health(
-                "earlier night 2",
-                &[
-                    0x33, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0xEA, 0x07, 0x0B, 0x1B,
-                    0x16, 0x00, 0xEA, 0x07, 0x0B, 0x1B, 0x17,
-                ],
-            ),
-            health(
-                "earlier night 3",
-                &[
-                    0x33, 0x14, 0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                    0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00,
-                ],
-            ),
-            health(
-                "earlier night 4",
-                &[
-                    0x33, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x3C, 0x02, 0x14,
-                    0x51, 0x88,
-                ],
-            ),
+            health("steps stopped 2", "33000000000000261b"),
             written.clone(),
             health(
-                "no more days 1",
-                &[
-                    0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x19, 0x00, 0x04, 0x00, 0x06, 0x00, 0x01,
-                    0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x28,
-                ],
+                "blood pressure today 1",
+                "33daaddaad013a0004000900000c01000002001b",
             ),
             health(
-                "no more days 2",
-                &[0x33, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x64, 0xF5],
+                "blood pressure today 2",
+                "33002100000000ea070b1da40100000000000000",
             ),
+            health(
+                "blood pressure today 3",
+                "33060000000000000000000000000000794f1e76",
+            ),
+            health("blood pressure today 4", "334c7fa5"),
+            written.clone(),
+            health(
+                "blood pressure stopped 1",
+                "33daaddaad01190004000a00010c010000000000",
+            ),
+            health("blood pressure stopped 2", "33000000000000e25e"),
+            written.clone(),
+            health(
+                "heart rate today 1",
+                "33daaddaad013c0004000b00000301000003001d",
+            ),
+            health(
+                "heart rate today 2",
+                "33002300000000ea070b1d907e0000033a640a00",
+            ),
+            health(
+                "heart rate today 3",
+                "337814008c1e00a02800b42c01060000000048ff",
+            ),
+            health("heart rate today 4", "33002d4bd1d4"),
+            written.clone(),
+            health(
+                "heart rate more days 1",
+                "33daaddaad01190004000c000103010000000000",
+            ),
+            health("heart rate more days 2", "330000000000012a4f"),
+            written.clone(),
+            health(
+                "heart rate earlier 1",
+                "33daaddaad013a0004000d00000300000002001d",
+            ),
+            health(
+                "heart rate earlier 2",
+                "33002100000000ea070b1c60350100033a640a00",
+            ),
+            health(
+                "heart rate earlier 3",
+                "337814008c1e00a02800b42c010400000000405a",
+            ),
+            health("heart rate earlier 4", "333dde5a"),
+            written.clone(),
+            health(
+                "heart rate stopped 1",
+                "33daaddaad01190004000e000103000000000000",
+            ),
+            health("heart rate stopped 2", "33000000000000171c"),
         ]
     }
 
     /// Plays the whole conversation; an error ends it and names the event that caused it.
     fn converse() -> Result<Vec<(&'static str, Progress)>, String> {
-        let mut session = IdoSession::new(UNBOUND_WATCH);
+        let mut session = IdoSession::new(paired(Pairing::BoundWithChallenge));
         conversation_events()
             .into_iter()
             .map(|(label, event)| {
@@ -712,49 +714,69 @@ mod tests {
             .map(|(_, progress)| progress)
     }
 
-    fn sleep(start: u32, end: u32, stage: SleepStage) -> Sample {
+    fn requests_after_event(label: &str) -> Option<Vec<Request>> {
+        progress_after(label).map(|progress| progress.requests)
+    }
+
+    fn reading(at: u32, measurement: Measurement) -> Sample {
+        Sample {
+            start: UnixSeconds(at),
+            end: UnixSeconds(at),
+            measurement,
+        }
+    }
+
+    fn steps(start: u32, end: u32, count: u32) -> Sample {
         Sample {
             start: UnixSeconds(start),
             end: UnixSeconds(end),
-            measurement: Measurement::Sleep(stage),
+            measurement: Measurement::StepCount(count),
         }
     }
 
     #[test]
     fn conversation_asks_for_the_pending_size_once_the_clock_is_set() {
         assert_eq!(
-            progress_after("clock acknowledged").map(|progress| progress.requests),
+            requests_after_event("clock acknowledged"),
             Some(vec![write_request(&HEALTH_SIZE_REQUEST)])
         );
     }
 
     #[test]
-    fn conversation_asks_for_the_sleep_of_today_after_the_size() {
+    fn conversation_asks_for_the_spo2_of_today_after_the_size() {
         assert_eq!(
-            progress_after("size").map(|progress| progress.requests),
-            Some(vec![write_request(&TODAY_SLEEP_START)])
+            requests_after_event("size"),
+            Some(vec![write_request(&hex(TODAY_SPO2_START))])
         );
     }
 
     #[test]
-    fn conversation_stops_today_once_the_whole_night_arrived() {
+    fn conversation_stops_spo2_once_its_record_arrived() {
         assert_eq!(
-            progress_after("last night 4").map(|progress| progress.requests),
-            Some(vec![write_request(&TODAY_SLEEP_STOP)])
+            requests_after_event("spo2 today 3"),
+            Some(vec![write_request(&hex(TODAY_SPO2_STOP))])
         );
     }
 
     #[test]
-    fn conversation_asks_for_the_earlier_day_the_watch_has_pending() {
+    fn conversation_moves_on_to_sleep_once_no_more_spo2_days_are_pending() {
         assert_eq!(
-            progress_after("more days 2").map(|progress| progress.requests),
-            Some(vec![write_request(&EARLIER_SLEEP_START)])
+            requests_after_event("spo2 stopped 2"),
+            Some(vec![write_request(&hex(TODAY_SLEEP_START))])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_the_earlier_heart_rate_day_the_watch_has_pending() {
+        assert_eq!(
+            requests_after_event("heart rate more days 2"),
+            Some(vec![write_request(&hex(EARLIER_HEART_RATE_START))])
         );
     }
 
     #[test]
     fn conversation_ignores_frames_no_step_waits_for() {
-        let ignored = ["live data", "last night 1", "more days 1", "written"];
+        let ignored = ["live data", "spo2 today 1", "steps today 4", "written"];
 
         assert_eq!(
             ignored.map(progress_after),
@@ -763,30 +785,53 @@ mod tests {
     }
 
     #[test]
-    fn conversation_finishes_once_no_more_days_are_pending() {
+    fn conversation_finishes_after_the_last_heart_rate_day() {
         assert_eq!(
-            progress_after("no more days 2").map(|progress| (progress.requests, progress.finished)),
+            progress_after("heart rate stopped 2")
+                .map(|progress| (progress.requests, progress.finished)),
             Some((Vec::new(), true))
         );
     }
 
     #[test]
-    fn conversation_turns_both_nights_into_samples() {
+    fn conversation_turns_every_synced_record_into_samples() {
         let samples = converse().map(|transcript| {
             transcript
                 .into_iter()
                 .flat_map(|(_, progress)| progress.samples)
                 .collect::<Vec<_>>()
         });
+        let spo2 = |at, percent| reading(at, Measurement::OxygenSaturation { percent });
+        let sleep = |start, end, stage| Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement: Measurement::Sleep(stage),
+        };
+        let heart_rate = |at, bpm| reading(at, Measurement::HeartRate { bpm });
+        let blood_pressure = |at, systolic_mmhg, diastolic_mmhg| {
+            let measurement = Measurement::BloodPressure {
+                systolic_mmhg,
+                diastolic_mmhg,
+            };
+            reading(at, measurement)
+        };
 
         assert_eq!(
             samples,
             Ok(vec![
+                spo2(1_795_912_200, 96),
+                spo2(1_795_914_000, 97),
                 sleep(1_795_888_800, 1_795_890_600, SleepStage::Light),
                 sleep(1_795_890_600, 1_795_893_300, SleepStage::Deep),
                 sleep(1_795_893_300, 1_795_893_600, SleepStage::Awake),
-                sleep(1_795_797_000, 1_795_800_600, SleepStage::Deep),
-                sleep(1_795_800_600, 1_795_801_800, SleepStage::Light),
+                steps(1_795_890_600, 1_795_891_500, 420),
+                steps(1_795_891_500, 1_795_892_400, 135),
+                blood_pressure(1_795_915_800, 121, 79),
+                blood_pressure(1_795_917_600, 118, 76),
+                heart_rate(1_795_923_000, 72),
+                heart_rate(1_795_923_300, 75),
+                heart_rate(1_795_883_400, 64),
+                heart_rate(1_795_883_490, 61),
             ])
         );
     }
