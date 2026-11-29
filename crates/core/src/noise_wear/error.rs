@@ -16,6 +16,9 @@ pub enum Error {
     PayloadTooShort { length: usize },
     ChecksumMismatch { declared: u16, computed: u16 },
     UnexpectedFormat { expected: Format, actual: Format },
+    TokenLength { length: usize },
+    InvalidSecretKey,
+    InvalidPublicKey { length: usize },
 }
 
 impl fmt::Display for Error {
@@ -66,6 +69,19 @@ impl fmt::Display for Error {
             Error::UnexpectedFormat { expected, actual } => {
                 write!(formatter, "expected format {expected:?} but got {actual:?}")
             }
+            Error::TokenLength { length } => {
+                write!(formatter, "watch token has {length} bytes instead of 32")
+            }
+            Error::InvalidSecretKey => {
+                write!(
+                    formatter,
+                    "secret scalar is zero or not below the P-256 order"
+                )
+            }
+            Error::InvalidPublicKey { length } => write!(
+                formatter,
+                "{length}-byte watch key is not a P-256 point as X and Y"
+            ),
         }
     }
 }
