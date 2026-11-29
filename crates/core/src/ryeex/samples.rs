@@ -1,0 +1,221 @@
+use super::{HealthData, HealthRecord};
+use crate::readings::{InstantOutOfRange, Sample};
+use crate::ryeex_family::{
+    heart_rate_measurement, oxygen_measurement, reading_samples, sleep_samples, step_samples,
+};
+use crate::time::{LocalDay, UtcOffset};
+
+/// Steps, heart rate, SpO2 and sleep as samples; the other kinds lack a documented unit or time base.
+/// `offset` is the phone zone's UTC offset on the record's date, the zone the vendor app reads it in.
+pub fn health_samples(
+    record: &HealthRecord,
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    let day = LocalDay {
+        date: record.date,
+        offset,
+    };
+    let midnight = i64::from(day.instant(0).ok_or(InstantOutOfRange)?.0);
+    match &record.data {
+        HealthData::Steps(series) => step_samples(series, midnight),
+        HealthData::HeartRate(heart_rate) => {
+            reading_samples(&heart_rate.readings, midnight, heart_rate_measurement)
+        }
+        HealthData::BloodOxygen(readings) => {
+            reading_samples(readings, midnight, oxygen_measurement)
+        }
+        HealthData::Sleep(sleep) => sleep_samples(sleep),
+        _ => Ok(Vec::new()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::readings::{Measurement, SleepStage};
+    use crate::ryeex::{
+        HeartRate, Reading, Readings, Series, Sleep, SleepDurations, SleepSegment, Stress, Summary,
+    };
+    use crate::time::{LocalDate, UnixSeconds};
+
+    const INDIA: UtcOffset = UtcOffset { minutes: 330 };
+    const NOVEMBER_29_2026: LocalDate = LocalDate {
+        year: 2026,
+        month: 11,
+        day: 29,
+    };
+    const MIDNIGHT_IN_INDIA: u32 = 1_795_890_600;
+    const EIGHT_IN_INDIA: u32 = 1_795_919_400;
+
+    fn record(data: HealthData) -> HealthRecord {
+        HealthRecord {
+            zone_id: "Asia/Kolkata".to_string(),
+            date: NOVEMBER_29_2026,
+            data,
+        }
+    }
+
+    fn sample(start: u32, end: u32, measurement: Measurement) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement,
+        }
+    }
+
+    fn readings(values: &[(u32, u32)]) -> Readings {
+        Readings {
+            summary: Summary {
+                interval_seconds: 300,
+                max: 0,
+                min: 0,
+                avg: 0,
+            },
+            items: values
+                .iter()
+                .map(|&(offset_seconds, value)| Reading {
+                    offset_seconds,
+                    value,
+                    kind: 1,
+                })
+                .collect(),
+        }
+    }
+
+    fn steps(items: Vec<u32>) -> HealthData {
+        HealthData::Steps(Series {
+            interval_seconds: 300,
+            total: items.iter().sum(),
+            items,
+        })
+    }
+
+    #[test]
+    fn lays_step_items_end_to_end_from_the_dates_local_midnight() {
+        assert_eq!(
+            health_samples(&record(steps(vec![0, 100])), INDIA),
+            Ok(vec![
+                sample(
+                    MIDNIGHT_IN_INDIA,
+                    MIDNIGHT_IN_INDIA + 300,
+                    Measurement::StepCount(0)
+                ),
+                sample(
+                    MIDNIGHT_IN_INDIA + 300,
+                    MIDNIGHT_IN_INDIA + 600,
+                    Measurement::StepCount(100)
+                ),
+            ])
+        );
+    }
+
+    #[test]
+    fn anchors_on_the_dates_midnight_west_of_greenwich() {
+        let new_york = UtcOffset { minutes: -300 };
+
+        assert_eq!(
+            health_samples(&record(steps(vec![10])), new_york).map(|samples| samples[0].start),
+            Ok(UnixSeconds(1_795_928_400))
+        );
+    }
+
+    #[test]
+    fn places_heart_rate_readings_at_their_offset_into_the_day() {
+        let heart_rate = record(HealthData::HeartRate(HeartRate {
+            readings: readings(&[(28_800, 72)]),
+            resting_bpm: 0,
+            resting_offset_seconds: 0,
+        }));
+
+        assert_eq!(
+            health_samples(&heart_rate, INDIA),
+            Ok(vec![sample(
+                EIGHT_IN_INDIA,
+                EIGHT_IN_INDIA + 300,
+                Measurement::HeartRate { bpm: 72 }
+            )])
+        );
+    }
+
+    #[test]
+    fn turns_blood_oxygen_readings_into_saturation() {
+        let blood_oxygen = record(HealthData::BloodOxygen(readings(&[(3_600, 97)])));
+
+        assert_eq!(
+            health_samples(&blood_oxygen, INDIA),
+            Ok(vec![sample(
+                MIDNIGHT_IN_INDIA + 3_600,
+                MIDNIGHT_IN_INDIA + 3_900,
+                Measurement::OxygenSaturation { percent: 97 }
+            )])
+        );
+    }
+
+    #[test]
+    fn chains_sleep_segments_from_the_start_time() {
+        let night = record(HealthData::Sleep(Sleep {
+            start: UnixSeconds(MIDNIGHT_IN_INDIA),
+            end: UnixSeconds(MIDNIGHT_IN_INDIA + 5_400),
+            durations: SleepDurations {
+                total_seconds: 5_400,
+                deep_seconds: 3_600,
+                light_seconds: 0,
+                awake_seconds: 0,
+                rem_seconds: 1_800,
+            },
+            segments: vec![
+                SleepSegment {
+                    duration_seconds: 3_600,
+                    stage: SleepStage::Deep,
+                },
+                SleepSegment {
+                    duration_seconds: 1_800,
+                    stage: SleepStage::Rem,
+                },
+            ],
+        }));
+
+        assert_eq!(
+            health_samples(&night, INDIA),
+            Ok(vec![
+                sample(
+                    MIDNIGHT_IN_INDIA,
+                    MIDNIGHT_IN_INDIA + 3_600,
+                    Measurement::Sleep(SleepStage::Deep)
+                ),
+                sample(
+                    MIDNIGHT_IN_INDIA + 3_600,
+                    MIDNIGHT_IN_INDIA + 5_400,
+                    Measurement::Sleep(SleepStage::Rem)
+                ),
+            ])
+        );
+    }
+
+    #[test]
+    fn gives_stress_no_samples_without_a_documented_unit() {
+        let stress = record(HealthData::Stress(Stress {
+            readings: readings(&[(36_000, 40)]),
+            level_ratios: vec![],
+        }));
+
+        assert_eq!(health_samples(&stress, INDIA), Ok(vec![]));
+    }
+
+    #[test]
+    fn rejects_a_date_before_1970() {
+        let old = HealthRecord {
+            date: LocalDate {
+                year: 1969,
+                month: 12,
+                day: 31,
+            },
+            ..record(steps(vec![1]))
+        };
+
+        assert_eq!(
+            health_samples(&old, UtcOffset { minutes: 0 }),
+            Err(InstantOutOfRange)
+        );
+    }
+}
