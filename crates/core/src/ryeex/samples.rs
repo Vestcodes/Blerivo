@@ -1,15 +1,15 @@
 use super::{HealthData, HealthRecord};
 use crate::readings::{InstantOutOfRange, Measurement, Sample, day_long_sample};
 use crate::ryeex_family::{
-    heart_rate_measurement, oxygen_measurement, reading_samples, series_samples, sleep_samples,
-    step_samples, stress_samples,
+    energy_samples, heart_rate_measurement, oxygen_measurement, reading_samples, series_samples,
+    sleep_samples, step_samples, stress_samples,
 };
 use crate::time::{LocalDay, UtcOffset};
 
 const NO_RESTING_RATE: u8 = 0;
 
-/// Steps, distance, heart rate with its resting rate, SpO2, stress and sleep as samples; the other kinds lack a
-/// documented unit, time base or meaning: calories (active or total is not stated) and temperature are left out.
+/// Steps, distance, calories as energy burned of unstated kind, heart rate with its resting rate, SpO2, stress and
+/// sleep as samples; temperature lacks a documented unit, time base or meaning and is left out.
 /// `offset` is the phone zone's UTC offset on the record's date, the zone the vendor app reads it in.
 pub fn health_samples(
     record: &HealthRecord,
@@ -23,6 +23,7 @@ pub fn health_samples(
     match &record.data {
         HealthData::Steps(series) => step_samples(series, midnight),
         HealthData::Distance(series) => series_samples(series, midnight, meters),
+        HealthData::Calories(series) => energy_samples(series, midnight),
         HealthData::HeartRate(heart_rate) => {
             let mut samples =
                 reading_samples(&heart_rate.readings, midnight, heart_rate_measurement)?;
@@ -149,14 +150,21 @@ mod tests {
     }
 
     #[test]
-    fn leaves_calories_out_because_active_or_total_is_not_stated() {
+    fn gives_calories_as_energy_burned_of_unstated_kind() {
         let calories = record(HealthData::Calories(Series {
             interval_seconds: 300,
             total: 5_000,
             items: vec![5_000],
         }));
 
-        assert_eq!(health_samples(&calories, INDIA), Ok(vec![]));
+        assert_eq!(
+            health_samples(&calories, INDIA),
+            Ok(vec![sample(
+                MIDNIGHT_IN_INDIA,
+                MIDNIGHT_IN_INDIA + 300,
+                Measurement::EnergyBurned { joules: 20_920 }
+            )])
+        );
     }
 
     #[test]
