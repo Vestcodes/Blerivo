@@ -1,0 +1,87 @@
+---
+import Button from './Button.astro';
+
+interface Action {
+  href: string;
+  label: string;
+}
+
+interface Props {
+  tagline: string;
+  title: string;
+  text?: string;
+  action?: Action;
+  layout?: 'stacked' | 'centered' | 'split';
+}
+
+const { tagline, title, text, action, layout = 'stacked' } = Astro.props;
+---
+
+<div class:list={['head', layout]}>
+  <div class="title">
+    <p class="tagline faint">{tagline}</p>
+    <h2 class="heading-2">{title}</h2>
+  </div>
+  {text && <p class="muted text">{text}</p>}
+  {
+    action && (
+      <div class="action">
+        <Button href={action.href} variant="light">
+          {action.label}
+        </Button>
+      </div>
+    )
+  }
+</div>
+
+<style>
+  .head {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1.25rem;
+    padding: 4rem var(--pad);
+  }
+
+  .title {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+  }
+
+  .heading-2 {
+    max-width: 20ch;
+  }
+
+  .text {
+    max-width: 40rem;
+  }
+
+  .action {
+    margin-top: 0.75rem;
+  }
+
+  .centered,
+  .centered .title {
+    align-items: center;
+    text-align: center;
+  }
+
+  @media (width >= 64rem) {
+    .head {
+      gap: 1.5rem;
+      padding-block: 6rem;
+    }
+
+    .title {
+      gap: 1.5rem;
+    }
+
+    .split {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      align-items: end;
+      gap: 4rem;
+    }
+  }
+</style>
