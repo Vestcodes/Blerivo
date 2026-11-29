@@ -1,6 +1,6 @@
 ---
 title: ZH Apricot
-description: Syncs sleep, spot heart rate and spot SpO2.
+description: Syncs steps, sleep, heart rate, SpO2, stress and temperature.
 type: reference
 ---
 
@@ -8,13 +8,19 @@ Found in many Noise watches. Brand names describe compatibility only.
 
 ## What it syncs
 
+- Steps
 - Sleep
+- Heart rate
+- SpO2
+- Stress
+- Temperature
 - Spot heart rate
 - Spot SpO2
+- Spot stress
 
 ## How a sync runs
 
-Agree the packet size, verify the token or bind, set the clock, then fetch and confirm each sleep and spot record.
+Agree the packet size, verify the token or bind, set the clock, then fetch and confirm each sleep, all-day and spot record.
 
 ## Constructor
 
@@ -27,3 +33,5 @@ It takes only `settings` and `saved_state`.
 ## Limits
 
 - The watch lists every record it keeps, so `history_days` is ignored.
+- Temperature arrives in hundredths of a degree and is rounded to tenths, as skin temperature.
+- HRV is not synced yet: its spacing is unsettled.

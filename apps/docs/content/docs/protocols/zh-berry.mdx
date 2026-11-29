@@ -1,20 +1,24 @@
 ---
 title: ZH Berry
-description: Syncs steps, sleep and spot SpO2.
+description: Syncs steps, sleep, heart rate, SpO2 and stress.
 type: reference
 ---
 
-Found in ZH Berry watches. Brand names describe compatibility only.
+Found in ZH Berry watches and rings. Brand names describe compatibility only.
 
 ## What it syncs
 
 - Steps
 - Sleep
+- Heart rate
+- SpO2
+- Stress
 - Spot SpO2
 
 ## How a sync runs
 
-Bind, set the clock, then pull each record the watch lists.
+Bind, set the clock, then pull each record the watch lists and delete the ones turned into readings. A ring lists
+and pulls one record type at a time.
 
 ## Constructor
 
@@ -27,7 +31,13 @@ Besides `settings` and `saved_state`:
 - `phone_name`: The phone model, Android's `Build.MODEL`.
 - `system_version`: The Android version, `Build.VERSION.RELEASE`.
 
+Rings speak the same protocol over BLE:
+
+```rust
+WatchSession::zh_berry_ring(settings, saved_state)
+```
+
 ## Limits
 
-- Android only: the watch talks over classic Bluetooth SPP. Feed the socket in as characteristic 1101 of service 1101: `Connected` when it opens, writes as bytes, reads as `Notified`.
+- Watches are Android only: they talk over classic Bluetooth SPP. Feed the socket in as characteristic 1101 of service 1101: `Connected` when it opens, writes as bytes, reads as `Notified`.
 - The watch lists every record it holds, so `history_days` is ignored.
