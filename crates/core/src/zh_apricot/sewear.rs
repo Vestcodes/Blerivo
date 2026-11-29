@@ -1,9 +1,18 @@
-use super::Error;
+use std::ops::RangeInclusive;
+
+use super::{DEFAULT_PACKET_SIZE, Error};
 use crate::protobuf::{Field, decode_fields, encode_bytes_field, encode_varint_field, find_varint};
 use crate::time::{UnixSeconds, UtcOffset};
 use crate::zh_common::{BatteryStatus, battery_status, nested, system_time_message};
 
 const COMMAND_ID_FIELD: u32 = 1;
+const CHANGE_MTU_FIELD: u32 = 2;
+const CONNECT_PARAMETER_CONFIG_FIELD: u32 = 99;
+const PHONE_TYPE_FIELD: u32 = 4;
+const MTU_REQUEST_CHANGE: u64 = 0x00;
+const ANDROID: u64 = 0;
+const ACCEPTED_MTU: RangeInclusive<u64> = 23..=512;
+const ATT_HEADER_LENGTH: u64 = 3;
 const BIND_ACCOUNT_FIELD: u32 = 3;
 const DEVICE_FIELD: u32 = 4;
 const ERROR_CODE_FIELD: u32 = 100;
@@ -14,6 +23,27 @@ const INQUIRY_BINDING_STATUS: u64 = 0x10;
 const GET_BATTERY: u64 = 0x21;
 const SET_SYSTEM_TIME: u64 = 0x30;
 const SYSTEM_TIME_FIELD: u32 = 5;
+
+/// The first command after subscribing; with nothing stored it names only the phone type.
+pub fn mtu_request_command() -> Vec<u8> {
+    let mut config = Vec::new();
+    encode_varint_field(PHONE_TYPE_FIELD, ANDROID, &mut config);
+    let mut sewear = command(MTU_REQUEST_CHANGE);
+    encode_bytes_field(CONNECT_PARAMETER_CONFIG_FIELD, &config, &mut sewear);
+    sewear
+}
+
+/// The packet size for later commands: `change_mtu` less the ATT header when 23 to 512, else the default.
+pub fn decode_packet_size(sewear: &[u8]) -> Result<usize, Error> {
+    let fields = reply_fields(sewear, MTU_REQUEST_CHANGE)?;
+    let change_mtu = find_varint(&fields, CHANGE_MTU_FIELD).unwrap_or(0);
+    let packet_size = if ACCEPTED_MTU.contains(&change_mtu) {
+        (change_mtu - ATT_HEADER_LENGTH) as usize
+    } else {
+        DEFAULT_PACKET_SIZE
+    };
+    Ok(packet_size)
+}
 
 /// Asked right after connecting: `true` means the watch already holds a user id.
 pub fn inquiry_binding_status_command() -> Vec<u8> {
@@ -76,6 +106,41 @@ mod tests {
     use super::*;
     use crate::protobuf;
     use crate::zh_common::ChargeState;
+
+    #[test]
+    fn asks_for_the_mtu_as_an_android_phone_with_the_documented_template() {
+        assert_eq!(
+            mtu_request_command(),
+            vec![0x08, 0x00, 0x9A, 0x06, 0x02, 0x20, 0x00]
+        );
+    }
+
+    #[test]
+    fn takes_the_packet_size_from_an_mtu_within_23_to_512() {
+        let sizes: Vec<_> = [
+            [0x08, 0x00, 0x10, 0x17].as_slice(),
+            &[0x08, 0x00, 0x10, 0x80, 0x04],
+        ]
+        .iter()
+        .map(|reply| decode_packet_size(reply))
+        .collect();
+
+        assert_eq!(sizes, vec![Ok(20), Ok(509)]);
+    }
+
+    #[test]
+    fn keeps_the_default_packet_size_for_an_mtu_outside_23_to_512() {
+        let sizes: Vec<_> = [
+            [0x08, 0x00].as_slice(),
+            &[0x08, 0x00, 0x10, 0x16],
+            &[0x08, 0x00, 0x10, 0x81, 0x04],
+        ]
+        .iter()
+        .map(|reply| decode_packet_size(reply))
+        .collect();
+
+        assert_eq!(sizes, vec![Ok(244); 3]);
+    }
 
     #[test]
     fn encodes_requests_as_a_bare_command_id() {

@@ -1,5 +1,6 @@
 //! ZH Apricot, the protobuf watch protocol behind many Noise watches (service 16186F00).
 
+mod bind;
 mod error;
 mod history;
 mod packet;
@@ -8,6 +9,10 @@ mod sewear;
 mod vitals;
 
 pub use crate::zh_common::{BatteryStatus, ChargeState, SleepSession, SleepSpan};
+pub use bind::{
+    WatchToken, bind_check_command, bind_result_command, decode_bind_check, decode_verify_result,
+    verify_user_number_command,
+};
 pub use error::Error;
 pub use history::{
     FitnessKind, FitnessRecordId, confirm_fitness_record_command, decode_fitness_id_list,
@@ -19,8 +24,8 @@ pub use packet::{
 };
 pub use records::{DailyActivity, FitnessRecord, HeartRateDay, decode_fitness_record};
 pub use sewear::{
-    decode_battery, decode_binding_status, get_battery_command, inquiry_binding_status_command,
-    set_time_command,
+    decode_battery, decode_binding_status, decode_packet_size, get_battery_command,
+    inquiry_binding_status_command, mtu_request_command, set_time_command,
 };
 pub use vitals::{
     ContinuousSpo2Day, SleepHrv, SpotMeasurement, StressDay, TemperatureDay,
