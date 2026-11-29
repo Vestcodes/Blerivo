@@ -4,6 +4,8 @@ mod bind;
 mod cipher;
 mod clock;
 mod error;
+mod health;
+mod history;
 mod message;
 mod packet;
 mod payload;
@@ -19,6 +21,14 @@ pub use bind::{
 pub use cipher::{AppKeyPair, PairingKey};
 pub use clock::{ClockTime, HourFormat, TimeZone, set_clock_time, sync_runtime};
 pub use error::Error;
+pub use health::{
+    Activity, ActivityData, Energy, HeartRate, Reading, Readings, Series, Sleep, SleepDurations,
+    SleepSegment, Stress, Summary, Temperature, decode_health_result,
+};
+pub use history::{
+    BlockKey, Brief, decode_brief, delete_fitness_data, fetch_fitness_brief, fetch_health_data,
+    fetch_sport_data,
+};
 pub use message::{
     Cmd, Message, MessageKind, MessageSession, Request, ResponseCode, decode_message, join_parts,
     success_response,
