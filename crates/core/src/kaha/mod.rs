@@ -5,6 +5,7 @@ mod frame;
 mod heart_rate;
 mod history;
 mod session;
+mod sleep;
 mod steps;
 
 pub use error::Error;
@@ -13,6 +14,7 @@ pub use heart_rate::{decode_heart_rate_history, heart_rate_history_request};
 pub use session::{
     decode_device_time, get_device_time_command, set_device_time_command, set_phone_type_command,
 };
+pub use sleep::{SleepSpan, decode_sleep_window, sleep_window_request};
 pub use steps::{
     StepSample, TodaySteps, decode_five_minute_steps, decode_today_steps,
     five_minute_steps_request, today_steps_request,
