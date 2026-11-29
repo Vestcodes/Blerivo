@@ -1,9 +1,9 @@
 use super::Error;
-use super::commands::{BoundWatch, DeviceId};
+use super::commands::{BoundWatch, DeviceId, SleepAlgorithm};
 use super::records::{ActivityRecord, DeviceTime};
 use crate::session::SavedState;
 
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 const NO_ACTIVITY: u8 = 0;
 const HAS_ACTIVITY: u8 = 1;
 
@@ -15,7 +15,8 @@ pub struct SyncState {
 }
 
 impl SyncState {
-    /// Version, device id (u32 LE), key count (u16 LE), keys (u16 LE), then 0 or 1 and the activity record.
+    /// Version, device id (u32 LE), key count (u16 LE), keys (u16 LE), sleep algorithm, then 0 or 1 and the
+    /// activity record.
     pub fn to_saved_state(&self) -> SavedState {
         let mut bytes = vec![VERSION];
         bytes.extend_from_slice(&self.watch.device_id.0.to_le_bytes());
@@ -24,6 +25,7 @@ impl SyncState {
         for key in self.watch.data_keys.iter().take(usize::from(key_count)) {
             bytes.extend_from_slice(&key.to_le_bytes());
         }
+        bytes.push(self.watch.sleep_algorithm.0);
         match self.last_activity {
             Some(record) => {
                 bytes.push(HAS_ACTIVITY);
@@ -47,10 +49,12 @@ impl SyncState {
             data_keys.push(key);
             rest = tail;
         }
+        let (&sleep_algorithm, rest) = rest.split_first().ok_or(Error::InvalidSavedState)?;
         Ok(SyncState {
             watch: BoundWatch {
                 device_id: DeviceId(device_id),
                 data_keys,
+                sleep_algorithm: SleepAlgorithm(sleep_algorithm),
             },
             last_activity: last_activity(rest)?,
         })
@@ -97,6 +101,7 @@ mod tests {
             watch: BoundWatch {
                 device_id: DeviceId(0x1234_5678),
                 data_keys: vec![0x0502, 0x0503],
+                sleep_algorithm: SleepAlgorithm(1),
             },
             last_activity: Some(ActivityRecord {
                 at: DeviceTime(849_000_000),
@@ -110,8 +115,8 @@ mod tests {
         assert_eq!(
             state().to_saved_state(),
             SavedState(vec![
-                0x01, 0x78, 0x56, 0x34, 0x12, 0x02, 0x00, 0x02, 0x05, 0x03, 0x05, 0x01, 0x40, 0xB6,
-                0x9A, 0x32, 0xE1, 0x10, 0x00, 0x00,
+                0x02, 0x78, 0x56, 0x34, 0x12, 0x02, 0x00, 0x02, 0x05, 0x03, 0x05, 0x01, 0x01, 0x40,
+                0xB6, 0x9A, 0x32, 0xE1, 0x10, 0x00, 0x00,
             ])
         );
     }
@@ -146,9 +151,17 @@ mod tests {
     }
 
     #[test]
+    fn rejects_a_state_cut_short_before_the_sleep_algorithm() {
+        assert_eq!(
+            SyncState::from_saved_state(&SavedState(vec![0x02, 0, 0, 0, 0, 0, 0])),
+            Err(Error::InvalidSavedState)
+        );
+    }
+
+    #[test]
     fn rejects_a_state_of_another_version() {
         assert_eq!(
-            SyncState::from_saved_state(&SavedState(vec![0x02, 0, 0, 0, 0, 0, 0, 0x00])),
+            SyncState::from_saved_state(&SavedState(vec![0x01, 0, 0, 0, 0, 0, 0, 0x00])),
             Err(Error::InvalidSavedState)
         );
     }

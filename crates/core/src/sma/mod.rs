@@ -10,9 +10,9 @@ mod state;
 mod sync;
 
 pub use commands::{
-    BoundWatch, DeviceId, battery_request, decode_battery, decode_bound_watch, decode_status,
-    identity_create_request, is_acknowledged_push, is_device_info, session_create_request,
-    set_time_request, set_time_zone_request,
+    BoundWatch, DeviceId, SleepAlgorithm, battery_request, decode_battery, decode_bound_watch,
+    decode_status, identity_create_request, is_acknowledged_push, is_device_info,
+    session_create_request, set_time_request, set_time_zone_request,
 };
 pub use error::Error;
 pub use frame::{Frame, FrameAssembler, KeyFlag, ack_frame, decode_frame, request_frame};

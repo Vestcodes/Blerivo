@@ -197,7 +197,9 @@ fn readings<R>(
 mod tests {
     use super::*;
     use crate::readings::Measurement;
-    use crate::sma::{DeviceId, DeviceTime, Error, KeyFlag, decode_frame, request_frame};
+    use crate::sma::{
+        DeviceId, DeviceTime, Error, KeyFlag, SleepAlgorithm, decode_frame, request_frame,
+    };
     use crate::time::UnixSeconds;
 
     const INDIA: UtcOffset = UtcOffset { minutes: 330 };
@@ -212,6 +214,7 @@ mod tests {
         BoundWatch {
             device_id: DeviceId(1),
             data_keys,
+            sleep_algorithm: SleepAlgorithm(0),
         }
     }
 
