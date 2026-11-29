@@ -4,6 +4,7 @@ mod error;
 mod ffi;
 mod link;
 mod packet;
+mod ubjson;
 
 pub use error::Error;
 pub use ffi::{
@@ -15,3 +16,4 @@ pub use packet::{
     Packet, PacketKind, ServiceCall, decode_packet, decode_service_call, encode_request,
     encode_response,
 };
+pub use ubjson::{Ubjson, decode_ubjson, encode_ubjson};
