@@ -38,7 +38,9 @@ pub use spo2::{Spo2Block, Spo2BlockSync, Spo2Format, spo2_block_samples, spo2_hi
 pub use steps::{
     HourSteps, StepBout, StepDetail, StepFormat, StepSync, step_history_request, step_samples,
 };
-pub use stress::{StressBlock, StressReading, StressSync, stress_history_request};
+pub use stress::{
+    StressBlock, StressReading, StressSync, stress_block_samples, stress_history_request,
+};
 pub use workouts::{
     HeartRateZones, Pace, SportCounts, SwimRecord, SwimSync, Workout, WorkoutEnd, WorkoutExtras,
     WorkoutSummary, WorkoutSync, swim_history_request, workout_history_request,
