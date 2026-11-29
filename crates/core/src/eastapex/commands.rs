@@ -11,6 +11,7 @@ const WATCH_INFO: u16 = 3;
 const SYNC_TIME: u16 = 5;
 const BINDING_OPS: u16 = 6;
 const BATTERY_INFO: u16 = 9;
+const FEATURES: u16 = 44;
 const REQUEST_ID_FIELD: u32 = 1;
 const ERROR_CODE_FIELD: u32 = 2;
 const SUCCESS: u64 = 0;
@@ -105,6 +106,16 @@ pub fn watch_info_request() -> Vec<u8> {
 
 pub fn battery_request() -> Vec<u8> {
     read_request(BATTERY_INFO)
+}
+
+/// The vendor app reads the feature switches after setting the clock; they are not decoded here.
+pub fn features_request() -> Vec<u8> {
+    read_request(FEATURES)
+}
+
+/// Whether a reply to `features_request` is well formed.
+pub(super) fn check_features_reply(frame: &Frame) -> Result<(), Error> {
+    message_fields(frame, FEATURES).map(|_| ())
 }
 
 fn read_request(command: u16) -> Vec<u8> {
@@ -222,6 +233,19 @@ mod tests {
             battery_request(),
             vec![0xEA, 0x04, 0x00, 0x02, 0x00, 0x08, 0x09, 0xEF]
         );
+    }
+
+    #[test]
+    fn builds_the_documented_features_read() {
+        assert_eq!(
+            features_request(),
+            vec![0xEA, 0x04, 0x00, 0x02, 0x00, 0x08, 0x2C, 0xEF]
+        );
+    }
+
+    #[test]
+    fn accepts_a_features_reply() {
+        assert_eq!(check_features_reply(&reply(44, &[0x08, 0x01])), Ok(()));
     }
 
     #[test]

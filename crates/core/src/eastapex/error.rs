@@ -1,6 +1,7 @@
 use std::fmt;
 
 use crate::protobuf;
+use crate::session::Characteristic;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
@@ -15,6 +16,7 @@ pub enum Error {
     UnexpectedCommand { expected: u16, actual: u16 },
     Rejected { code: u64 },
     ValueOutOfRange { field: &'static str, value: u64 },
+    MissingCharacteristic { characteristic: Characteristic },
 }
 
 impl fmt::Display for Error {
@@ -52,6 +54,13 @@ impl fmt::Display for Error {
             }
             Error::ValueOutOfRange { field, value } => {
                 write!(formatter, "{field} {value} is out of range")
+            }
+            Error::MissingCharacteristic { characteristic } => {
+                write!(
+                    formatter,
+                    "watch lacks characteristic {:032X} of service {:032X}",
+                    characteristic.uuid.0, characteristic.service.0
+                )
             }
         }
     }
