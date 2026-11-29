@@ -12,6 +12,12 @@ pub enum Error {
     MissingReturnValue { length: usize },
     ArgumentTooShort { length: usize, minimum: usize },
     TextNotUtf8,
+    UbjsonTruncated,
+    UbjsonUnknownMarker { marker: u8 },
+    UbjsonNegativeLength { length: i64 },
+    UbjsonTypeWithoutCount,
+    UbjsonTrailingBytes { count: usize },
+    UbjsonTooDeep,
 }
 
 impl fmt::Display for Error {
@@ -51,6 +57,20 @@ impl fmt::Display for Error {
                 )
             }
             Error::TextNotUtf8 => write!(formatter, "text is not UTF-8"),
+            Error::UbjsonTruncated => write!(formatter, "UBJSON value is cut short"),
+            Error::UbjsonUnknownMarker { marker } => {
+                write!(formatter, "UBJSON marker {marker:#04x} is unknown")
+            }
+            Error::UbjsonNegativeLength { length } => {
+                write!(formatter, "UBJSON length {length} is negative")
+            }
+            Error::UbjsonTypeWithoutCount => {
+                write!(formatter, "UBJSON typed container has no count")
+            }
+            Error::UbjsonTrailingBytes { count } => {
+                write!(formatter, "{count} bytes follow the UBJSON value")
+            }
+            Error::UbjsonTooDeep => write!(formatter, "UBJSON nests deeper than 64 levels"),
         }
     }
 }
