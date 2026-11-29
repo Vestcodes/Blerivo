@@ -20,6 +20,7 @@ mod sleep;
 mod spo2;
 mod steps;
 mod temperature;
+mod vitals;
 
 pub use bind::{
     BindId, BindState, bind_command, bound_vibration_command, decode_bind_state,
@@ -88,4 +89,10 @@ pub use temperature::{
     temperature_measurement_start, temperature_measurement_stop, temperature_ring_request,
     timed_temperature_request, timing_temperature_off_command, timing_temperature_on_command,
     timing_temperature_state_request,
+};
+pub use vitals::{
+    ScheduledVital, Vital, VitalContent, VitalRecord, VitalReply, decode_vital_reply,
+    hrv_support_request, scheduled_vital_day_request, scheduled_vital_off_command,
+    scheduled_vital_on_command, stress_support_request, vital_measurement_start,
+    vital_measurement_stop, vital_records_request,
 };
