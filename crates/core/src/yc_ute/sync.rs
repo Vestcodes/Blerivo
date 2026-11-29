@@ -3,16 +3,17 @@ use std::collections::VecDeque;
 use super::features::SPO2;
 use super::history::midnight;
 use super::{
-    Command, Error, FeatureBits, HeartRateBlockSync, HeartRateFormat, MinuteSync, Spo2BlockSync,
-    Spo2Format, StepSync, heart_rate_block_samples, heart_rate_history_request, minute_samples,
-    spo2_block_samples, spo2_history_request, step_history_request, step_samples,
+    Command, Error, FeatureBits, HeartRateBlockSync, HeartRateFormat, MinuteSync, SleepSync,
+    Spo2BlockSync, Spo2Format, StepSync, heart_rate_block_samples, heart_rate_history_request,
+    minute_samples, sleep_history_request, sleep_samples, spo2_block_samples, spo2_history_request,
+    step_history_request, step_samples,
 };
 use crate::readings::{HeartRateSample, InstantOutOfRange, Sample, Spo2Sample};
 use crate::session::SessionError;
 use crate::time::{LocalDate, UtcOffset};
 
-/// The vendor app's history order, limited to records with a documented time and unit: workouts, sleep (its
-/// night date is not documented), e6 heart rate (no slot length) and stress (no stated scale) are left out.
+/// The vendor app's history order, limited to records with a documented time and unit: workouts, legacy b3 sleep
+/// (no reply layout), e6 heart rate (no slot length) and stress (no stated scale) are left out.
 pub(super) struct HistorySync {
     offset: UtcOffset,
     queries: VecDeque<Query>,
@@ -25,6 +26,7 @@ struct Query {
 
 enum Reply {
     StepHours(StepSync),
+    Sleep(SleepSync),
     HeartRateBlocks(HeartRateBlockSync),
     HeartRateMinutes(MinuteSync<HeartRateSample>),
     Spo2Blocks(Spo2BlockSync),
@@ -36,6 +38,7 @@ impl HistorySync {
     pub(super) fn new(features: &FeatureBits, since: LocalDate, offset: UtcOffset) -> Self {
         let queries = [
             Some(step_query(features, since)),
+            sleep_query(features, since),
             heart_rate_query(features, since),
             spo2_query(features, since),
         ]
@@ -67,6 +70,15 @@ fn step_query(features: &FeatureBits, since: LocalDate) -> Query {
         command: step_history_request(features, since),
         reply: Reply::StepHours(StepSync::new(features)),
     }
+}
+
+/// Legacy b3 sleep has no documented reply, so it is not fetched.
+fn sleep_query(features: &FeatureBits, since: LocalDate) -> Option<Query> {
+    let sync = SleepSync::new(features).ok()?;
+    Some(Query {
+        command: sleep_history_request(features, since),
+        reply: Reply::Sleep(sync),
+    })
 }
 
 /// e6 records carry no slot length and the replies to e6 ea are not documented, so only f7 replies are fetched.
@@ -104,6 +116,7 @@ impl Reply {
     ) -> Result<Option<Vec<Sample>>, SessionError> {
         match self {
             Reply::StepHours(sync) => ended(sync.push(frame), |hours| step_samples(&hours, offset)),
+            Reply::Sleep(sync) => ended(sync.push(frame), |nights| sleep_samples(&nights, offset)),
             Reply::HeartRateBlocks(sync) => ended(sync.push(frame), |blocks| {
                 heart_rate_block_samples(&blocks, offset)
             }),
@@ -174,7 +187,7 @@ mod tests {
     }
 
     #[test]
-    fn asks_eb_steps_then_per_minute_heart_rate_and_spo2() {
+    fn asks_eb_steps_then_ec_sleep_then_per_minute_heart_rate_and_spo2() {
         let mut history = sync(&[
             EB_STEPS_AND_EC_SLEEP,
             F7_HEART_RATE,
@@ -187,12 +200,14 @@ mod tests {
                 &mut history,
                 &[
                     &[0xEB, 0x02, 0xFD],
+                    &[0xEC, 0x03],
                     &[0xF7, 0xED, 0x00],
                     &[0x34, 0xED, 0x00]
                 ]
             ),
             vec![
                 Command::bulk(vec![0xEB, 0x02, 0xFA]),
+                Command::main(vec![0xEC, 0x01]),
                 Command::main(vec![0xF7, 0xEA]),
                 Command::bulk(vec![0x34, 0xEA]),
             ]
