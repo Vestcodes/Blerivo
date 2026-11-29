@@ -3,12 +3,18 @@
 mod error;
 mod fields;
 mod frame;
+mod health;
 mod session;
 
 pub use error::Error;
 pub use frame::{
     CommandId, Message, MessageAssembler, Sequence, encode_bodiless_request, encode_request,
     packet_size, split_packets,
+};
+pub use health::{
+    HEALTH, HEALTH_SYNC, PendingSize, Record, RecordKey, SyncChunk, SyncOffset, SyncType,
+    decode_health_support, decode_pending_size, decode_sync_chunk, health_support_request,
+    pending_size_request, sync_end_request, sync_start_request,
 };
 pub use session::{
     BINDING, Battery, BatteryStatus, BindOutcome, BindReply, CONNECT_STATUS, DEVICE, DeviceInfo,
