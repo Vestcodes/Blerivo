@@ -1,7 +1,17 @@
 //! EastApex, the protobuf watch protocol behind boAt's Leap Call, Storm Call, Wave Call and others (service 8800).
+//!
+//! Requests and replies use 8801, watch events 8802 and the history upload 8803; keep one 8801 command in flight.
 
 mod error;
+mod events;
 mod frame;
+mod message;
+mod session;
 
 pub use error::Error;
+pub use events::{WatchEvent, decode_event};
 pub use frame::{Frame, FrameAssembler, PieceSize, decode_frame, encode_frame};
+pub use session::{
+    BatteryStatus, BindingState, ChargeState, HourSystem, WatchInfo, battery_request, bind_request,
+    decode_battery, decode_respond, decode_watch_info, set_time_request, watch_info_request,
+};
