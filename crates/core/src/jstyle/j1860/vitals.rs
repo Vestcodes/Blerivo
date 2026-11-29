@@ -23,20 +23,20 @@ pub struct VitalsRecord {
 impl VitalsRecord {
     /// The HRV and the stress the record holds; 0 means no value, and a stress above 100 is outside the scale.
     pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
-        [self.hrv_measurement(), self.stress_measurement()]
+        [self.convert_hrv(), self.convert_stress()]
             .into_iter()
             .flatten()
             .map(|measurement| instant_sample(self.at, offset, measurement))
             .collect()
     }
 
-    fn hrv_measurement(&self) -> Option<Measurement> {
+    fn convert_hrv(&self) -> Option<Measurement> {
         (self.hrv != NO_VALUE).then_some(Measurement::HeartRateVariability {
             milliseconds: u16::from(self.hrv),
         })
     }
 
-    fn stress_measurement(&self) -> Option<Measurement> {
+    fn convert_stress(&self) -> Option<Measurement> {
         (self.stress != NO_VALUE && self.stress <= HIGHEST_STRESS)
             .then_some(Measurement::Stress { score: self.stress })
     }
