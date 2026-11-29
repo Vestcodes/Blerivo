@@ -11,7 +11,7 @@ export const platforms: Platform[] = [
   {
     name: 'Moyoung V2',
     foundIn: 'many Fire-Boltt, Noise, Boult and Zebronics watches',
-    syncs: ['Sleep', 'Steps', 'Distance', 'Heart rate', 'SpO2', 'Blood pressure', 'Stress', 'Respiratory rate'],
+    syncs: ['Sleep', 'Steps', 'Distance', 'Heart rate', 'SpO2', 'Blood pressure', 'Stress', 'Respiratory rate', 'Skin temperature'],
   },
   {
     name: 'KaHa',
