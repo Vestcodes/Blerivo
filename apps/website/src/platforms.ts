@@ -63,8 +63,8 @@ export const platforms: Platform[] = [
   {
     name: 'TouchGui',
     foundIn: 'Noise Evolve 2, ColorFit Pulse 2 and other NoiseFit “evolve” watches',
-    syncs: ['Steps', 'Sleep', 'SpO2'],
-    coverage: 'fewer',
+    syncs: ['Heart rate', 'Steps', 'Sleep', 'SpO2'],
+    coverage: 'several',
   },
   {
     name: 'FitCloud',
@@ -76,8 +76,8 @@ export const platforms: Platform[] = [
   {
     name: 'Wiiteer',
     foundIn: 'Fire-Boltt watches paired with the Fire-Boltt Fit app',
-    syncs: ['Steps', 'Heart rate', 'SpO2'],
-    coverage: 'fewer',
+    syncs: ['Steps', 'Sleep', 'Heart rate', 'SpO2'],
+    coverage: 'several',
   },
   {
     name: 'YC/UTE',
