@@ -1,15 +1,18 @@
 use super::{
-    HeartRateRecord, MeasuredValue, RecordTime, RespirationRecord, SleepChange, SleepSlot,
-    Spo2Record, StepRecord, StressRecord,
+    BloodPressureRecord, HeartRateRecord, MeasuredBloodPressure, MeasuredTemperature,
+    MeasuredValue, RecordTime, RespirationRecord, SleepChange, SleepSlot, Spo2Record, StepRecord,
+    StressRecord, TemperatureRecord,
 };
 use crate::readings::{
-    InstantOutOfRange, Measurement, Sample, instant_sample, joules_from_calories,
+    InstantOutOfRange, Measurement, Sample, blood_pressure_reading, divide_rounding_half_up,
+    instant_sample, joules_from_calories,
 };
 use crate::time::{UnixSeconds, UtcOffset};
 
 const SLEEP_SLOT_SECONDS: u32 = 5 * 60;
 const CENTIMETRES_PER_METRE: u32 = 100;
 const HIGHEST_STRESS_SCORE: u8 = 100;
+const CENTI_CELSIUS_PER_DECI_CELSIUS: u32 = 10;
 
 /// Each slot covers the 5 minutes that end at its time.
 pub fn sleep_slot_samples(
@@ -189,6 +192,74 @@ pub fn measured_spo2_samples(
             instant_sample(value.at, offset, measurement)
         })
         .collect()
+}
+
+/// Blood-pressure history (type 5) as instant samples; a pair with a zero is no reading.
+pub fn blood_pressure_samples(
+    records: &[BloodPressureRecord],
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    records
+        .iter()
+        .filter_map(|record| {
+            let reading = blood_pressure_reading(record.systolic_mmhg, record.diastolic_mmhg)?;
+            Some(record_sample(record.at, offset, reading))
+        })
+        .collect()
+}
+
+/// Measured blood pressures (type 133) as instant samples; a pair with a zero is no reading.
+pub fn measured_blood_pressure_samples(
+    records: &[MeasuredBloodPressure],
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    records
+        .iter()
+        .filter_map(|record| {
+            let reading = blood_pressure_reading(record.systolic_mmhg, record.diastolic_mmhg)?;
+            Some(instant_sample(record.at, offset, reading))
+        })
+        .collect()
+}
+
+/// The wrist temperature of temperature history (type 17) as skin temperature; the body temperature has no
+/// reading to carry it.
+pub fn temperature_samples(
+    records: &[TemperatureRecord],
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    records
+        .iter()
+        .filter_map(|record| {
+            let reading = skin_temperature(record.wrist_centi_celsius)?;
+            Some(record_sample(record.at, offset, reading))
+        })
+        .collect()
+}
+
+/// The wrist temperature of measured temperatures (type 145) as skin temperature.
+pub fn measured_temperature_samples(
+    records: &[MeasuredTemperature],
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    records
+        .iter()
+        .filter_map(|record| {
+            let reading = skin_temperature(record.wrist_centi_celsius)?;
+            Some(instant_sample(record.at, offset, reading))
+        })
+        .collect()
+}
+
+/// Hundredths of a degree to tenths, halves up; a temperature of zero or below is no wrist reading.
+fn skin_temperature(centi_celsius: i16) -> Option<Measurement> {
+    let centi_celsius = u32::try_from(centi_celsius)
+        .ok()
+        .filter(|&value| value > 0)?;
+    let deci_celsius = divide_rounding_half_up(centi_celsius, CENTI_CELSIUS_PER_DECI_CELSIUS);
+    Some(Measurement::SkinTemperature {
+        deci_celsius: u16::try_from(deci_celsius).expect("an i16 in tenths fits a u16"),
+    })
 }
 
 fn record_sample(
@@ -567,6 +638,131 @@ mod tests {
             Ok(vec![instant(
                 UnixSeconds(1_795_921_215),
                 Measurement::OxygenSaturation { percent: 97 }
+            )])
+        );
+    }
+
+    const NOVEMBER_29_2026_08_30_15_UTC: UnixSeconds = UnixSeconds(1_795_921_215);
+
+    fn blood_pressure(systolic_mmhg: u8, diastolic_mmhg: u8) -> BloodPressureRecord {
+        BloodPressureRecord {
+            at: at(1_380),
+            systolic_mmhg,
+            diastolic_mmhg,
+        }
+    }
+
+    fn temperature(wrist_centi_celsius: i16) -> TemperatureRecord {
+        TemperatureRecord {
+            at: at(1_380),
+            wrist_centi_celsius,
+            body_centi_celsius: 3_660,
+        }
+    }
+
+    fn deci_celsius_of(wrist_centi_celsius: i16) -> Vec<Measurement> {
+        temperature_samples(&[temperature(wrist_centi_celsius)], INDIA)
+            .unwrap()
+            .into_iter()
+            .map(|sample| sample.measurement)
+            .collect()
+    }
+
+    #[test]
+    fn turns_a_blood_pressure_record_into_an_instant_sample() {
+        assert_eq!(
+            blood_pressure_samples(&[blood_pressure(120, 80)], INDIA),
+            Ok(vec![instant(
+                NOVEMBER_28_2026_AT_23_00,
+                Measurement::BloodPressure {
+                    systolic_mmhg: 120,
+                    diastolic_mmhg: 80
+                }
+            )])
+        );
+    }
+
+    #[test]
+    fn skips_a_blood_pressure_record_with_a_zero() {
+        assert_eq!(
+            blood_pressure_samples(&[blood_pressure(0, 80)], INDIA),
+            Ok(vec![])
+        );
+    }
+
+    #[test]
+    fn turns_a_measured_blood_pressure_into_an_instant_sample_to_the_second() {
+        let record = MeasuredBloodPressure {
+            at: NOVEMBER_29_2026_08_30_15,
+            systolic_mmhg: 118,
+            diastolic_mmhg: 76,
+        };
+
+        assert_eq!(
+            measured_blood_pressure_samples(&[record], INDIA),
+            Ok(vec![instant(
+                NOVEMBER_29_2026_08_30_15_UTC,
+                Measurement::BloodPressure {
+                    systolic_mmhg: 118,
+                    diastolic_mmhg: 76
+                }
+            )])
+        );
+    }
+
+    #[test]
+    fn skips_a_measured_blood_pressure_with_a_zero() {
+        let record = MeasuredBloodPressure {
+            at: NOVEMBER_29_2026_08_30_15,
+            systolic_mmhg: 118,
+            diastolic_mmhg: 0,
+        };
+
+        assert_eq!(
+            measured_blood_pressure_samples(&[record], INDIA),
+            Ok(vec![])
+        );
+    }
+
+    #[test]
+    fn turns_a_wrist_temperature_into_tenths_of_a_degree() {
+        assert_eq!(
+            deci_celsius_of(3_412),
+            vec![Measurement::SkinTemperature { deci_celsius: 341 }]
+        );
+    }
+
+    #[test]
+    fn rounds_a_wrist_temperature_of_34_55_up_to_34_6() {
+        assert_eq!(
+            deci_celsius_of(3_455),
+            vec![Measurement::SkinTemperature { deci_celsius: 346 }]
+        );
+    }
+
+    #[test]
+    fn skips_a_wrist_temperature_of_zero() {
+        assert_eq!(deci_celsius_of(0), Vec::<Measurement>::new());
+    }
+
+    #[test]
+    fn skips_a_negative_wrist_temperature() {
+        assert_eq!(deci_celsius_of(-120), Vec::<Measurement>::new());
+    }
+
+    #[test]
+    fn turns_a_measured_temperature_into_an_instant_skin_temperature() {
+        let record = MeasuredTemperature {
+            at: NOVEMBER_29_2026_08_30_15,
+            wrist_centi_celsius: 3_412,
+            body_centi_celsius: 3_660,
+        };
+
+        assert_eq!(
+            measured_temperature_samples(&[record], INDIA),
+            Ok(vec![instant(
+                NOVEMBER_29_2026_08_30_15_UTC,
+                Measurement::SkinTemperature { deci_celsius: 341 }
             )])
         );
     }

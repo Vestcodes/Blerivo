@@ -35,10 +35,14 @@ pub enum SyncType {
     Sleep = 2,
     HeartRate = 3,
     Spo2 = 4,
+    BloodPressure = 5,
     Respiration = 6,
+    Temperature = 17,
     Stress = 18,
     MeasuredHeartRate = 131,
     MeasuredSpo2 = 132,
+    MeasuredBloodPressure = 133,
+    MeasuredTemperature = 145,
 }
 
 /// The vendor app sends it before a sync in the foreground between 04:00 and 12:00; no reply comes.
