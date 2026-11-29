@@ -10,7 +10,9 @@ mod large_data;
 mod live;
 mod periodic;
 mod session;
+mod sleep;
 mod steps;
+mod vitals;
 
 pub use error::Error;
 pub use features::{Features, decode_features};
@@ -35,4 +37,9 @@ pub use session::{
     Battery, battery_request, bind_command, decode_battery, decode_firmware_revision,
     set_time_command,
 };
+pub use sleep::{SleepRecord, SleepSpan, decode_sleep, sleep_request};
 pub use steps::{StepFrame, StepRecord, decode_step_frame, steps_request};
+pub use vitals::{
+    HourlySpo2, Spo2Day, TemperatureDay, decode_spo2_history, decode_temperature_series,
+    spo2_history_request, temperature_series_request,
+};

@@ -4,6 +4,8 @@ const HEADER: u8 = 0xBC;
 const HEADER_LENGTH: usize = 6;
 const CRC_MODBUS_POLYNOMIAL: u16 = 0xA001;
 const CRC_MODBUS_INITIAL: u16 = 0xFFFF;
+/// boAt's payload for the sleep and SpO2 requests; that it asks for every stored day is a guess.
+pub(super) const EVERY_STORED_DAY: u8 = 0xFF;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LargeDataFrame {

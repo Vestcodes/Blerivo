@@ -17,6 +17,9 @@ pub enum Error {
     InvalidTimeIndex { index: u8 },
     MeasurementFailed { kind: u8, status: u8 },
     UnknownMeasurement { kind: u8 },
+    PayloadTooShort { length: usize, minimum: usize },
+    InvalidRecordLength { length: usize, record_length: usize },
+    ZeroSlotLength,
 }
 
 impl fmt::Display for Error {
@@ -72,6 +75,22 @@ impl fmt::Display for Error {
             Error::UnknownMeasurement { kind } => {
                 write!(formatter, "measurement type {kind:#04x} is not decoded")
             }
+            Error::PayloadTooShort { length, minimum } => {
+                write!(
+                    formatter,
+                    "payload of {length} bytes is shorter than {minimum}"
+                )
+            }
+            Error::InvalidRecordLength {
+                length,
+                record_length,
+            } => {
+                write!(
+                    formatter,
+                    "{length} bytes are not whole {record_length}-byte records"
+                )
+            }
+            Error::ZeroSlotLength => write!(formatter, "a series slot cannot last zero minutes"),
         }
     }
 }
