@@ -1,6 +1,6 @@
 ---
 title: Appscomm
-description: Pairs the watch and sets its clock; no history yet.
+description: Syncs steps, distance, active energy, sleep, heart rate, SpO2 and stress.
 type: reference
 ---
 
@@ -9,6 +9,8 @@ Found in NoiseFit's Hybrid, ColorFit Nav and ColorFit Vision watches. Brand name
 ## What it syncs
 
 - Steps
+- Distance
+- Active energy
 - Sleep
 - Heart rate
 - SpO2
@@ -29,4 +31,5 @@ It takes only `settings` and `saved_state`.
 
 ## Limits
 
-- An activity record gives only its end time, so its steps arrive as one reading at that time.
+- An activity record gives only its end time, so its steps, distance and active energy arrive as readings at that time.
+- The watch counts energy in small calories, so each record's active energy is rounded to the nearest kilocalorie.
