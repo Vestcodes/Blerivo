@@ -28,6 +28,7 @@ pub enum Error {
     Rejected { code: ResponseCode },
     MissingPart { sn: u32, total: u32 },
     TokenMismatch,
+    TooManyKeys { count: usize },
 }
 
 impl fmt::Display for Error {
@@ -111,6 +112,9 @@ impl fmt::Display for Error {
                     formatter,
                     "watch token proof does not match the pairing key"
                 )
+            }
+            Error::TooManyKeys { count } => {
+                write!(formatter, "{count} keys exceed the 16 one delete takes")
             }
         }
     }
