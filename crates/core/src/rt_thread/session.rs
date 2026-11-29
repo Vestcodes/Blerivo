@@ -553,13 +553,29 @@ mod tests {
                 notified("fc001953000101000c407b5506726573756c7469fe7d518ecf"),
             ),
             (
+                "stress count",
+                notified("fc002254000101000d407b5506726573756c7455005505636f756e7455047d5f42cf"),
+            ),
+            (
+                "stress page",
+                notified(concat!(
+                    "fc00fc55000101000e407b5506726573756c745500550b6275665f69735f66756c6c465505636f75",
+                    "6e74550455077265636f7264735b7b550274736c6b0ba02055016453551f7b2273636f7265223a20",
+                    "34302c20226d65617375726554797065223a20317d7d7b550274736c6b0ba3a455016453551e7b22",
+                    "73636f7265223a20302c20226d65617375726554797065223a20317d7d7b550274736c6b0ba59855",
+                    "01645355207b2273636f7265223a203130312c20226d65617375726554797065223a20317d7d7b55",
+                    "0274736c6b0ba7f05501645355207b2273636f7265223a203130302c20226d656173757265547970",
+                    "65223a20317d7d5d7d8758cf",
+                )),
+            ),
+            (
                 "sleep count",
-                notified("fc002254000101000d407b5506726573756c7455005505636f756e7455077daf42cf"),
+                notified("fc002256000101000f407b5506726573756c7455005505636f756e7455077d96decf"),
             ),
             (
                 "sleep page 1",
                 notified(concat!(
-                    "fc015b55000101000e407b5506726573756c745500550b6275665f69735f66756c6c465505636f75",
+                    "fc015b570001010010407b5506726573756c745500550b6275665f69735f66756c6c465505636f75",
                     "6e74550255077265636f7264735b7b550274736c6b0b37705501645355f37b2274797065223a2030",
                     "2c20226177616b65223a20302c20226579655f6d6f7665223a20302c20226c696768745f736c6565",
                     "70223a2036302c2022646565705f736c656570223a2036302c202273636f7265223a2038302c2022",
@@ -567,14 +583,14 @@ mod tests {
                     "6565705f7374616d70223a20313739353839373230302c2022737461746573223a205b7b2274696d",
                     "657374616d70223a20313739353839303030302c202276616c7565223a20327d2c207b2274696d65",
                     "7374616d70223a20313739353839333630302c202276616c7565223a20337d5d7d7d7b550274736c",
-                    "6b0b377055016453550b7b2274797065223a20317d7d5d7dfa07cf",
+                    "6b0b377055016453550b7b2274797065223a20317d7d5d7dd184cf",
                 )),
             ),
             (
                 "sleep page 2",
                 notified(concat!(
-                    "fc003b56000101000f407b5506726573756c745500550b6275665f69735f66756c6c465505636f75",
-                    "6e74550055077265636f7264735b5d7def11cf",
+                    "fc003b580001010011407b5506726573756c745500550b6275665f69735f66756c6c465505636f75",
+                    "6e74550055077265636f7264735b5d7d4c45cf",
                 )),
             ),
         ]
@@ -708,15 +724,53 @@ mod tests {
     }
 
     #[test]
+    fn conversation_counts_stress_once_the_last_spo2_file_is_read() {
+        assert_eq!(
+            progress_after("no spo2 file").map(|progress| progress.requests),
+            Some(vec![write(concat!(
+                "fc006012000100010d10747364625f71756572795f636f756e7400017b5504706174685355222f64",
+                "6174612f73686172652f73797374656d2f61637469766974795f737472657373550466726f6d6c6b",
+                "087aa85502746f6c6b0baa487d3c07cf",
+            ))])
+        );
+    }
+
+    #[test]
+    fn conversation_reads_stress_thirty_records_a_page() {
+        assert_eq!(
+            progress_after("stress count").map(|progress| progress.requests),
+            Some(vec![write(concat!(
+                "fc00b313000100010e10747364625f717565727900017b5504706174685355222f646174612f7368",
+                "6172652f73797374656d2f61637469766974795f737472657373550466726f6d6c6b087aa8550274",
+                "6f6c6b0baa485505696e64657855005505636f756e74551e55085f6576656e744964535524303030",
+                "30303030302d303030302d343030302d383030302d30303030303030303030303055075f6d6f6475",
+                "6c6553550a747364625f71756572797d900dcf",
+            ))])
+        );
+    }
+
+    #[test]
+    fn conversation_counts_sleep_once_the_stress_page_is_read() {
+        assert_eq!(
+            progress_after("stress page").map(|progress| progress.requests),
+            Some(vec![write(concat!(
+                "fc005f14000100010f10747364625f71756572795f636f756e7400017b5504706174685355212f64",
+                "6174612f73686172652f73797374656d2f61637469766974795f736c656570550466726f6d6c6b08",
+                "7aa85502746f6c6b0baa487dc435cf",
+            ))])
+        );
+    }
+
+    #[test]
     fn conversation_reads_sleep_five_sessions_a_page() {
         assert_eq!(
             progress_after("sleep page 1").map(|progress| progress.requests),
             Some(vec![write(concat!(
-                "fc00b214000100010f10747364625f717565727900017b5504706174685355212f646174612f7368",
+                "fc00b216000100011110747364625f717565727900017b5504706174685355212f646174612f7368",
                 "6172652f73797374656d2f61637469766974795f736c656570550466726f6d6c6b087aa85502746f",
                 "6c6b0baa485505696e64657855055505636f756e74550555085f6576656e74496453552430303030",
                 "303030302d303030302d343030302d383030302d30303030303030303030303055075f6d6f64756c",
-                "6553550a747364625f71756572797dd71acf",
+                "6553550a747364625f71756572797deec5cf",
             ))])
         );
     }
@@ -752,7 +806,47 @@ mod tests {
                 sample(1_795_915_740, 1_795_915_800, Measurement::StepCount(10)),
                 sample(1_795_915_800, 1_795_915_860, Measurement::StepCount(0)),
                 sample(1_795_915_860, 1_795_915_920, Measurement::StepCount(12)),
+                sample(
+                    1_795_915_740,
+                    1_795_915_800,
+                    Measurement::Distance { meters: 8 }
+                ),
+                sample(
+                    1_795_915_800,
+                    1_795_915_860,
+                    Measurement::Distance { meters: 0 }
+                ),
+                sample(
+                    1_795_915_860,
+                    1_795_915_920,
+                    Measurement::Distance { meters: 9 }
+                ),
+                sample(
+                    1_795_915_740,
+                    1_795_915_800,
+                    Measurement::ActiveEnergy { kilocalories: 1 }
+                ),
+                sample(
+                    1_795_915_800,
+                    1_795_915_860,
+                    Measurement::ActiveEnergy { kilocalories: 0 }
+                ),
+                sample(
+                    1_795_915_860,
+                    1_795_915_920,
+                    Measurement::ActiveEnergy { kilocalories: 1 }
+                ),
                 sample(1_795_919_340, 1_795_919_400, Measurement::StepCount(5)),
+                sample(
+                    1_795_919_340,
+                    1_795_919_400,
+                    Measurement::Distance { meters: 4 }
+                ),
+                sample(
+                    1_795_919_340,
+                    1_795_919_400,
+                    Measurement::ActiveEnergy { kilocalories: 0 }
+                ),
                 sample(
                     1_795_924_800,
                     1_795_924_800,
@@ -762,6 +856,16 @@ mod tests {
                     1_795_925_700,
                     1_795_925_700,
                     Measurement::HeartRate { bpm: 75 }
+                ),
+                sample(
+                    1_795_924_000,
+                    1_795_924_000,
+                    Measurement::Stress { score: 40 }
+                ),
+                sample(
+                    1_795_926_000,
+                    1_795_926_000,
+                    Measurement::Stress { score: 100 }
                 ),
                 sample(
                     1795890000,

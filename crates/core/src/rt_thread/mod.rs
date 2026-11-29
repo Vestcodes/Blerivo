@@ -44,6 +44,6 @@ pub use tsdb::{
     MotionMinutes, SleepChange, SleepSession, StressReading, TimeSeries, TsdbPage, TsdbQuery,
     TsdbRecord, WorkoutSummary, decode_motion, decode_sleep, decode_stress, decode_tsdb_count,
     decode_tsdb_page, decode_workout, heart_rate_samples, motion_samples, sleep_samples,
-    spo2_samples, tsdb_count_request, tsdb_query_request,
+    spo2_samples, stress_samples, tsdb_count_request, tsdb_query_request,
 };
 pub use ubjson::{Ubjson, decode_ubjson, encode_ubjson};
