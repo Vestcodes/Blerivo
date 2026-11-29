@@ -1,6 +1,6 @@
 ---
 title: Ryeex
-description: Syncs steps, heart rate, resting heart rate, SpO2, stress and sleep.
+description: Syncs steps, distance, heart rate, resting heart rate, SpO2, stress and sleep.
 type: reference
 ---
 
@@ -9,6 +9,7 @@ Found in NoiseFit's Ryeex Wear watches. Brand names describe compatibility only.
 ## What it syncs
 
 - Steps
+- Distance
 - Heart rate
 - Resting heart rate
 - SpO2
@@ -34,7 +35,8 @@ Besides `settings` and `saved_state`:
 
 - The resting heart rate covers the whole day of its record, because the watch gives no time for it. A rate of 0 means none.
 - A stress of 0 means no value and is skipped, as is a stress above 100.
-- Calories and distance are not synced: the vendor does not say whether the energy is active or total, and the distance's unit is inferred.
+- Distance comes from the distance items, in metres, over the same intervals as the steps.
+- Calories are not synced: the vendor does not say whether the energy is active or total.
 - Temperature is not synced: the facts say the scale of the temperature items is not in the vendor code and give only
   an inferred one.
 - A first bind needs the watch's 6-byte Bluetooth address, which iOS cannot read. Later logins use the saved state instead.
