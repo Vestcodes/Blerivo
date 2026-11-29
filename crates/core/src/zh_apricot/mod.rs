@@ -8,6 +8,7 @@ mod packet;
 mod records;
 mod session;
 mod sewear;
+mod sync;
 mod vitals;
 
 pub use crate::zh_common::{BatteryStatus, ChargeState, SleepSession, SleepSpan};
