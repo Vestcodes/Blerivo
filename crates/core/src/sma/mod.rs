@@ -6,6 +6,7 @@ mod frame;
 mod link;
 mod records;
 mod session;
+mod sync;
 
 pub use commands::{
     BoundWatch, DeviceId, battery_request, decode_battery, decode_bound_watch, decode_status,

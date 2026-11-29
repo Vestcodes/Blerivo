@@ -6,6 +6,8 @@ use super::commands::{
 };
 use super::frame::{Frame, FrameAssembler};
 use super::link::Link;
+use super::records::ActivityRecord;
+use super::sync::HistorySync;
 use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError, Uuid};
 use crate::time::{LocalDateTime, UtcOffset};
 
@@ -37,23 +39,27 @@ pub struct SessionConfig {
     /// The offset in force now: the watch's time zone and the base of its record times.
     pub offset: UtcOffset,
     pub pairing: Pairing,
+    /// The last activity record an earlier session read, so the day's steps continue from its total.
+    pub last_activity: Option<ActivityRecord>,
 }
 
-/// One SMA session: subscribe, raise the MTU, bind or log in, then set the time zone and the time.
+/// One SMA history sync: subscribe, raise the MTU, bind or log in, set the clock, then read and delete each history.
 pub struct SmaSession {
     config: SessionConfig,
     replies: FrameAssembler,
     step: Step,
     bound_watch: Option<BoundWatch>,
+    last_activity: Option<ActivityRecord>,
 }
 
 enum Step {
     AwaitingServices,
     ExchangingMtu,
     Binding(Link),
-    LoggingIn(Link),
-    SettingTimeZone(Link),
-    SettingTime(Link),
+    LoggingIn(Link, HistorySync),
+    SettingTimeZone(Link, HistorySync),
+    SettingTime(Link, HistorySync),
+    Syncing(Link, HistorySync),
     Finished,
 }
 
@@ -62,16 +68,22 @@ type Advance = Result<(Step, Progress), SessionError>;
 impl SmaSession {
     pub fn new(config: SessionConfig) -> Self {
         SmaSession {
-            config,
             replies: FrameAssembler::default(),
             step: Step::AwaitingServices,
             bound_watch: None,
+            last_activity: config.last_activity,
+            config,
         }
     }
 
     /// What this session's bind returned; the app keeps it to log in next time.
     pub fn bound_watch(&self) -> Option<&BoundWatch> {
         self.bound_watch.as_ref()
+    }
+
+    /// The latest activity record read; the app keeps it with the samples for the next session's config.
+    pub fn last_activity(&self) -> Option<ActivityRecord> {
+        self.last_activity
     }
 
     fn advance(&mut self, step: Step, event: Event) -> Advance {
@@ -102,7 +114,8 @@ impl SmaSession {
             }
             Pairing::LogIn(watch) => {
                 let requests = link.request(session_create_request(watch.device_id)?);
-                Ok((Step::LoggingIn(link), requesting(requests)))
+                let step = Step::LoggingIn(link, self.history_of(watch));
+                Ok((step, requesting(requests)))
             }
         }
     }
@@ -143,31 +156,62 @@ impl SmaSession {
                 decode_status(&frame.payload)?;
                 unchanged(Step::Binding(link))
             }
-            Step::LoggingIn(link) if link.is_answered_by(frame) && !frame.is_nack => {
+            Step::LoggingIn(link, history) if link.is_answered_by(frame) && !frame.is_nack => {
                 decode_status(&frame.payload)?;
-                self.set_time_zone(link)
+                self.set_time_zone(link, history)
             }
-            Step::SettingTimeZone(link) if link.is_answered_by(frame) => self.set_time(link),
-            Step::SettingTime(link) if link.is_answered_by(frame) => {
-                Ok((Step::Finished, finished()))
+            Step::SettingTimeZone(link, history) if link.is_answered_by(frame) => {
+                self.set_time(link, history)
+            }
+            Step::SettingTime(link, history) if link.is_answered_by(frame) => {
+                request_history(link, history)
+            }
+            Step::Syncing(link, history) if link.is_answered_by(frame) => {
+                self.take_history_reply(link, history, frame)
             }
             step => unchanged(step),
         }
     }
 
     fn bound(&mut self, link: Link, device_info: &Frame) -> Advance {
-        self.bound_watch = Some(decode_bound_watch(&device_info.payload)?);
-        self.set_time_zone(link)
+        let watch = decode_bound_watch(&device_info.payload)?;
+        let history = self.history_of(&watch);
+        self.bound_watch = Some(watch);
+        self.set_time_zone(link, history)
     }
 
-    fn set_time_zone(&self, mut link: Link) -> Advance {
+    fn history_of(&self, watch: &BoundWatch) -> HistorySync {
+        HistorySync::new(watch, self.config.offset, self.config.last_activity)
+    }
+
+    fn set_time_zone(&self, mut link: Link, history: HistorySync) -> Advance {
         let requests = link.request(set_time_zone_request(self.config.offset)?);
-        Ok((Step::SettingTimeZone(link), requesting(requests)))
+        Ok((Step::SettingTimeZone(link, history), requesting(requests)))
     }
 
-    fn set_time(&self, mut link: Link) -> Advance {
+    fn set_time(&self, mut link: Link, history: HistorySync) -> Advance {
         let requests = link.request(set_time_request(self.config.now)?);
-        Ok((Step::SettingTime(link), requesting(requests)))
+        Ok((Step::SettingTime(link, history), requesting(requests)))
+    }
+
+    fn take_history_reply(
+        &mut self,
+        link: Link,
+        mut history: HistorySync,
+        reply: &Frame,
+    ) -> Advance {
+        let Some(samples) = history.take(reply)? else {
+            return unchanged(Step::Syncing(link, history));
+        };
+        self.last_activity = history.last_activity();
+        let (step, progress) = request_history(link, history)?;
+        Ok((
+            step,
+            Progress {
+                samples,
+                ..progress
+            },
+        ))
     }
 }
 
@@ -184,9 +228,10 @@ impl Step {
     fn link(&self) -> Option<&Link> {
         match self {
             Step::Binding(link)
-            | Step::LoggingIn(link)
-            | Step::SettingTimeZone(link)
-            | Step::SettingTime(link) => Some(link),
+            | Step::LoggingIn(link, _)
+            | Step::SettingTimeZone(link, _)
+            | Step::SettingTime(link, _)
+            | Step::Syncing(link, _) => Some(link),
             Step::AwaitingServices | Step::ExchangingMtu | Step::Finished => None,
         }
     }
@@ -205,6 +250,17 @@ fn connect(characteristics: &[Characteristic]) -> Advance {
         Request::RequestMtu { mtu: REQUESTED_MTU },
     ];
     Ok((Step::ExchangingMtu, requesting(requests)))
+}
+
+/// The next read or delete, or the end of the session once every history is read.
+fn request_history(mut link: Link, history: HistorySync) -> Advance {
+    match history.request() {
+        Some(request) => {
+            let requests = link.request(request);
+            Ok((Step::Syncing(link, history), requesting(requests)))
+        }
+        None => Ok((Step::Finished, finished())),
+    }
 }
 
 fn require(characteristics: &[Characteristic], wanted: Characteristic) -> Result<(), Error> {
@@ -235,6 +291,8 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::readings::{Measurement, Sample};
+    use crate::time::UnixSeconds;
 
     const NOVEMBER_28_2026_7_PM: LocalDateTime = LocalDateTime {
         year: 2026,
@@ -249,6 +307,7 @@ mod tests {
         now: NOVEMBER_28_2026_7_PM,
         offset: INDIA,
         pairing: Pairing::Bind(DeviceId(1)),
+        last_activity: None,
     };
     const BIND_ID_1: [u8; 13] = [
         0xAB, 0x01, 0x00, 0x07, 0xD6, 0x72, 0x03, 0x01, 0x20, 0x00, 0x00, 0x00, 0x01,
@@ -274,6 +333,12 @@ mod tests {
     const TIME_SET: [u8; 9] = [0xAB, 0x11, 0x00, 0x03, 0x50, 0xA0, 0x02, 0x01, 0x00];
     const BATTERY_PUSH: [u8; 10] = [0xAB, 0x01, 0x00, 0x04, 0x87, 0x31, 0x02, 0x03, 0x00, 0x55];
     const BATTERY_ACK: [u8; 9] = [0xAB, 0x11, 0x00, 0x03, 0x30, 0xA1, 0x02, 0x03, 0x00];
+    const ACTIVITY_READ: [u8; 9] = [0xAB, 0x01, 0x00, 0x03, 0xAD, 0x10, 0x05, 0x02, 0x10];
+    const TEMPERATURE_READ: [u8; 9] = [0xAB, 0x01, 0x00, 0x03, 0x0D, 0x16, 0x05, 0x08, 0x10];
+    const MIDNIGHT: u32 = 1_795_890_600;
+    const SEVEN_AM: u32 = 1_795_915_800;
+    const EIGHT_AM: u32 = 1_795_919_400;
+    const NINE_AM: u32 = 1_795_923_000;
 
     fn bound_watch() -> BoundWatch {
         BoundWatch {
@@ -413,17 +478,6 @@ mod tests {
     }
 
     #[test]
-    fn acknowledges_the_device_info_then_sets_the_time_zone() {
-        let mut session = session_after_mtu(NEW_WATCH);
-        let _ = session.handle(notified(&BIND_ACCEPTED));
-
-        assert_eq!(
-            requests_after(&mut session, &DEVICE_INFO),
-            Some(vec![write(&DEVICE_INFO_ACK), write(&TIME_ZONE_INDIA)])
-        );
-    }
-
-    #[test]
     fn keeps_what_the_bind_returned() {
         let mut session = session_after_mtu(NEW_WATCH);
         let _ = session.handle(notified(&DEVICE_INFO));
@@ -505,8 +559,27 @@ mod tests {
     }
 
     #[test]
-    fn finishes_once_the_time_is_set() {
+    fn reads_the_first_listed_history_once_the_time_is_set() {
         let mut session = session_after_mtu(returning_watch());
+        let _ = session.handle(notified(&LOGIN_ACCEPTED));
+        let _ = session.handle(notified(&TIME_ZONE_SET));
+
+        assert_eq!(
+            requests_after(&mut session, &TIME_SET),
+            Some(vec![write(&ACTIVITY_READ)])
+        );
+    }
+
+    #[test]
+    fn finishes_once_the_time_is_set_when_the_watch_lists_only_sleep() {
+        let sleep_only = BoundWatch {
+            data_keys: vec![0x0505],
+            ..bound_watch()
+        };
+        let mut session = session_after_mtu(SessionConfig {
+            pairing: Pairing::LogIn(sleep_only),
+            ..NEW_WATCH
+        });
         let _ = session.handle(notified(&LOGIN_ACCEPTED));
         let _ = session.handle(notified(&TIME_ZONE_SET));
 
@@ -516,6 +589,202 @@ mod tests {
                 .ok()
                 .map(|progress| progress.finished),
             Some(true)
+        );
+    }
+
+    fn conversation_events() -> Vec<(&'static str, Event)> {
+        vec![
+            (
+                "connected",
+                Event::Connected {
+                    characteristics: vec![COMMANDS, REPLIES],
+                },
+            ),
+            ("subscribed", Event::Subscribed(REPLIES)),
+            ("mtu", Event::MtuChanged { mtu: 247 }),
+            ("written", Event::Written(COMMANDS)),
+            ("bind accepted", notified(&BIND_ACCEPTED)),
+            ("device info start", notified(&DEVICE_INFO[..20])),
+            ("device info end", notified(&DEVICE_INFO[20..])),
+            ("battery push", notified(&BATTERY_PUSH)),
+            ("time zone set", notified(&TIME_ZONE_SET)),
+            ("time set", notified(&TIME_SET)),
+            (
+                "activity batch of two",
+                notified(&[
+                    0xAB, 0x11, 0x00, 0x23, 0xB1, 0x2E, 0x05, 0x02, 0x10, 0x32, 0x9E, 0x89, 0xF0,
+                    0x08, 0x00, 0x03, 0xE8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x32,
+                    0x9E, 0x98, 0x00, 0x08, 0x00, 0x04, 0xB0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00,
+                ]),
+            ),
+            (
+                "activity deleted",
+                notified(&[0xAB, 0x11, 0x00, 0x03, 0x75, 0x11, 0x05, 0x02, 0x30]),
+            ),
+            (
+                "activity batch of one",
+                notified(&[
+                    0xAB, 0x11, 0x00, 0x13, 0x90, 0x4A, 0x05, 0x02, 0x10, 0x32, 0x9E, 0xA6, 0x10,
+                    0x08, 0x00, 0x05, 0xDC, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                ]),
+            ),
+            (
+                "last activity deleted",
+                notified(&[0xAB, 0x11, 0x00, 0x03, 0x75, 0x11, 0x05, 0x02, 0x30]),
+            ),
+            (
+                "heart rate nack",
+                notified(&[0xAB, 0x31, 0x00, 0x03, 0x3D, 0x11, 0x05, 0x03, 0x10]),
+            ),
+            (
+                "heart rate batch",
+                notified(&[
+                    0xAB, 0x11, 0x00, 0x09, 0x2A, 0xDA, 0x05, 0x03, 0x10, 0x32, 0x9E, 0x98, 0x00,
+                    0x48, 0x00,
+                ]),
+            ),
+            (
+                "heart rate deleted",
+                notified(&[0xAB, 0x11, 0x00, 0x03, 0xE5, 0x10, 0x05, 0x03, 0x30]),
+            ),
+            (
+                "no blood pressure",
+                notified(&[0xAB, 0x11, 0x00, 0x03, 0x0D, 0x13, 0x05, 0x04, 0x10]),
+            ),
+            (
+                "temperature batch",
+                notified(&[
+                    0xAB, 0x11, 0x00, 0x09, 0xE4, 0x6D, 0x05, 0x08, 0x10, 0x32, 0x9E, 0x98, 0x00,
+                    0x01, 0x6D,
+                ]),
+            ),
+            (
+                "temperature deleted",
+                notified(&[0xAB, 0x11, 0x00, 0x03, 0xD5, 0x17, 0x05, 0x08, 0x30]),
+            ),
+            (
+                "oxygen batch",
+                notified(&[
+                    0xAB, 0x11, 0x00, 0x0F, 0xF7, 0x0D, 0x05, 0x09, 0x10, 0x32, 0x9E, 0x98, 0x00,
+                    0x61, 0x00, 0x32, 0x9E, 0xA6, 0x10, 0xFF, 0x00,
+                ]),
+            ),
+            (
+                "oxygen deleted",
+                notified(&[0xAB, 0x11, 0x00, 0x03, 0x45, 0x16, 0x05, 0x09, 0x30]),
+            ),
+            (
+                "no more oxygen",
+                notified(&[0xAB, 0x11, 0x00, 0x03, 0x9D, 0x17, 0x05, 0x09, 0x10]),
+            ),
+        ]
+    }
+
+    /// Plays the whole conversation; an error ends it and names the event that caused it.
+    fn converse() -> Result<Vec<(&'static str, Progress)>, String> {
+        let mut session = SmaSession::new(NEW_WATCH);
+        conversation_events()
+            .into_iter()
+            .map(|(label, event)| {
+                session
+                    .handle(event)
+                    .map(|progress| (label, progress))
+                    .map_err(|error| format!("{label}: {error}"))
+            })
+            .collect()
+    }
+
+    fn progress_after(label: &str) -> Option<Progress> {
+        converse()
+            .ok()?
+            .into_iter()
+            .find(|(event, _)| *event == label)
+            .map(|(_, progress)| progress)
+    }
+
+    fn sample(start: u32, end: u32, measurement: Measurement) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement,
+        }
+    }
+
+    #[test]
+    fn conversation_acknowledges_the_joined_device_info_then_sets_the_time_zone() {
+        assert_eq!(
+            progress_after("device info end").map(|progress| progress.requests),
+            Some(vec![write(&DEVICE_INFO_ACK), write(&TIME_ZONE_INDIA)])
+        );
+    }
+
+    #[test]
+    fn conversation_reads_activity_again_after_deleting_a_batch_of_two() {
+        assert_eq!(
+            progress_after("activity deleted").map(|progress| progress.requests),
+            Some(vec![write(&ACTIVITY_READ)])
+        );
+    }
+
+    #[test]
+    fn conversation_skips_sleep_after_blood_pressure() {
+        assert_eq!(
+            progress_after("no blood pressure").map(|progress| progress.requests),
+            Some(vec![write(&TEMPERATURE_READ)])
+        );
+    }
+
+    #[test]
+    fn conversation_ignores_what_no_step_waits_for() {
+        let ignored = [
+            "subscribed",
+            "written",
+            "device info start",
+            "heart rate nack",
+        ];
+
+        assert_eq!(
+            ignored.map(progress_after),
+            ignored.map(|_| Some(Progress::default()))
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_on_an_empty_oxygen_batch() {
+        assert_eq!(
+            progress_after("no more oxygen").map(|progress| (progress.requests, progress.finished)),
+            Some((Vec::new(), true))
+        );
+    }
+
+    #[test]
+    fn conversation_turns_every_batch_into_samples() {
+        let samples = converse().map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.samples)
+                .collect::<Vec<_>>()
+        });
+
+        assert_eq!(
+            samples,
+            Ok(vec![
+                sample(MIDNIGHT, SEVEN_AM, Measurement::StepCount(1_000)),
+                sample(SEVEN_AM, EIGHT_AM, Measurement::StepCount(200)),
+                sample(EIGHT_AM, NINE_AM, Measurement::StepCount(300)),
+                sample(EIGHT_AM, EIGHT_AM, Measurement::HeartRate { bpm: 72 }),
+                sample(
+                    EIGHT_AM,
+                    EIGHT_AM,
+                    Measurement::SkinTemperature { deci_celsius: 365 }
+                ),
+                sample(
+                    EIGHT_AM,
+                    EIGHT_AM,
+                    Measurement::OxygenSaturation { percent: 97 }
+                ),
+            ])
         );
     }
 }
