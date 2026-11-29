@@ -1,6 +1,6 @@
 ---
 title: YC/UTE
-description: Syncs steps, sleep, heart rate, SpO2 and stress.
+description: Syncs steps, distance, active energy, sleep, heart rate, SpO2 and stress.
 type: reference
 ---
 
@@ -9,6 +9,8 @@ Found in boAt GloryFit and Crossbeats SmartFit watches. Brand names describe com
 ## What it syncs
 
 - Steps
+- Distance
+- Active energy
 - Sleep
 - Heart rate
 - SpO2
@@ -16,7 +18,7 @@ Found in boAt GloryFit and Crossbeats SmartFit watches. Brand names describe com
 
 ## How a sync runs
 
-Read the feature lists, set the clock, then pull steps, sleep, heart rate, SpO2 and stress.
+Read the feature lists, set the clock, then pull steps, sleep, heart rate, SpO2 and stress. Watches that list the EB step layout also give each hour's distance and active energy.
 
 ## Constructor
 
@@ -28,6 +30,8 @@ It takes only `settings` and `saved_state`.
 
 ## Limits
 
+- Distance and active energy come only from the EB step layout, in which the watch measures them. The older layouts report steps alone, and the app works the rest out from the user's profile.
+- Resting heart rate is not synced: the watch only pushes it unasked, and the sync has no request for it.
 - Stress is read only from watches that list it. A stress of 0 means no value, and a score above 100 is skipped.
 - Mood and fatigue are not synced, because their scales are not stated.
 - Watches that only offer the older sleep command skip sleep, because its replies are not documented.

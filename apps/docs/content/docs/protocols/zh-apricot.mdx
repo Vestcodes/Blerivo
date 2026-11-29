@@ -1,6 +1,6 @@
 ---
 title: ZH Apricot
-description: Syncs steps, sleep, heart rate, SpO2, stress and temperature.
+description: Syncs steps, distance, active energy, sleep, heart rate, resting heart rate, SpO2, stress and temperature.
 type: reference
 ---
 
@@ -9,8 +9,11 @@ Found in many Noise watches. Brand names describe compatibility only.
 ## What it syncs
 
 - Steps
+- Distance
+- Active energy
 - Sleep
 - Heart rate
+- Resting heart rate
 - SpO2
 - Stress
 - Temperature
@@ -32,6 +35,8 @@ It takes only `settings` and `saved_state`.
 
 ## Limits
 
+- Distance in metres and active energy in kilocalories come from the day record, each in slots of its own length. A series whose record gives no slot length is skipped.
+- The resting heart rate covers the whole day of its record, because the watch gives no time for it. A rate of 0 means none.
 - The watch lists every record it keeps, so `history_days` is ignored.
 - Temperature arrives in hundredths of a degree and is rounded to tenths, as skin temperature.
 - HRV is not synced yet: its spacing is unsettled.

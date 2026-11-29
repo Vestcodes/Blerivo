@@ -1,6 +1,6 @@
 ---
 title: Ryeex
-description: Syncs health history.
+description: Syncs health history, including resting heart rate.
 type: reference
 ---
 
@@ -9,6 +9,7 @@ Found in NoiseFit's Ryeex Wear watches. Brand names describe compatibility only.
 ## What it syncs
 
 - Health history
+- Resting heart rate
 
 ## How a sync runs
 
@@ -27,4 +28,6 @@ Besides `settings` and `saved_state`:
 
 ## Limits
 
+- The resting heart rate covers the whole day of its record, because the watch gives no time for it. A rate of 0 means none.
+- Calories and distance are not synced: the vendor does not say whether the energy is active or total, and the distance's unit is inferred.
 - A first bind needs the watch's 6-byte Bluetooth address, which iOS cannot read. Later logins use the saved state instead.

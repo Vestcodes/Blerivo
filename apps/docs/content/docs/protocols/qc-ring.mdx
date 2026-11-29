@@ -1,6 +1,6 @@
 ---
 title: QC ring
-description: Syncs steps, sleep, heart rate, temperature and SpO2.
+description: Syncs steps, active energy, sleep, heart rate, temperature and SpO2.
 type: reference
 ---
 
@@ -9,6 +9,7 @@ Found in the boAt Smart Ring Active and other QRing rings. Brand names describe 
 ## What it syncs
 
 - Steps
+- Active energy
 - Sleep
 - Heart rate
 - Temperature
@@ -27,5 +28,8 @@ WatchSession::qc_ring(settings, saved_state)
 It takes only `settings` and `saved_state`.
 
 ## Limits
+
+- Active energy comes from the same quarter-hour records as steps, in thousandths of a kilocalorie rounded to whole kilocalories.
+- Distance is not synced: the history does not state its unit.
 
 No platform limits are documented yet.
