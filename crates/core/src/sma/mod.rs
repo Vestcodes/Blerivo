@@ -12,7 +12,8 @@ pub use commands::{
 pub use error::Error;
 pub use frame::{Frame, FrameAssembler, KeyFlag, ack_frame, decode_frame, request_frame};
 pub use records::{
-    ActivityRecord, DeviceTime, HeartRateRecord, History, SleepMode, SleepPoint,
-    decode_activity_records, decode_heart_rate_records, decode_sleep_points,
-    history_delete_request, history_read_request,
+    ActivityRecord, BloodOxygenRecord, BloodPressureRecord, DeviceTime, HeartRateRecord, History,
+    SleepMode, SleepPoint, TemperatureRecord, decode_activity_records, decode_blood_oxygen_records,
+    decode_blood_pressure_records, decode_heart_rate_records, decode_sleep_points,
+    decode_temperature_records, history_delete_request, history_read_request,
 };
