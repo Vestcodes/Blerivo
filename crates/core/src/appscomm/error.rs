@@ -7,6 +7,9 @@ pub enum Error {
     MissingHeader,
     MissingTrailer,
     LengthMismatch { declared: usize, actual: usize },
+    PayloadTooShort { length: usize, minimum: usize },
+    UnexpectedPayloadLength { length: usize, expected: usize },
+    UtcOffsetOutOfRange { minutes: i16 },
 }
 
 impl fmt::Display for Error {
@@ -24,6 +27,21 @@ impl fmt::Display for Error {
                 write!(
                     formatter,
                     "frame declares {declared} bytes but has {actual}"
+                )
+            }
+            Error::PayloadTooShort { length, minimum } => {
+                write!(
+                    formatter,
+                    "payload of {length} bytes is shorter than {minimum}"
+                )
+            }
+            Error::UnexpectedPayloadLength { length, expected } => {
+                write!(formatter, "payload has {length} bytes, expected {expected}")
+            }
+            Error::UtcOffsetOutOfRange { minutes } => {
+                write!(
+                    formatter,
+                    "UTC offset of {minutes} minutes does not fit the clock"
                 )
             }
         }
