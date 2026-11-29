@@ -1,27 +1,45 @@
 use super::records::{
     decode_activity_head, decode_activity_items, decode_heart_rate_head, decode_offset_values,
-    decode_series_head,
+    decode_series_head, decode_sleep_head, decode_sleep_items, decode_spo2_head,
+    decode_spo2_pulse_items,
 };
 use super::samples::{
-    DayRun, activity_samples, heart_rate_samples, resting_heart_rate_sample, stress_samples,
+    DayRun, NightRun, activity_samples, heart_rate_samples, resting_heart_rate_sample,
+    sleep_samples, spo2_samples, stress_samples,
 };
-use super::{DayHead, Error, Record, RecordKey, SyncChunk, SyncOffset, SyncType};
-use crate::readings::Sample;
+use super::{
+    DayHead, Error, OffsetValue, Record, RecordKey, Spo2ItemForm, SyncChunk, SyncOffset, SyncType,
+};
+use crate::readings::{InstantOutOfRange, Sample};
 use crate::session::SessionError;
 use crate::time::{LocalDate, LocalDay, UtcOffset};
 
 /// The histories whose items have a documented time base and unit, in sync-type order.
-const SYNCED_SERIES: [Series; 3] = [Series::HeartRate, Series::Stress, Series::Activity];
+const SYNCED_SERIES: [Series; 5] = [
+    Series::Days(DaySeries::HeartRate),
+    Series::Days(DaySeries::Stress),
+    Series::Days(DaySeries::Spo2),
+    Series::Night,
+    Series::Days(DaySeries::Activity),
+];
 /// The session keeps no offsets between syncs, so every history is read from its start; END_SYNC names the same
 /// offset, as the facts do not say how a new one is computed.
 const FROM_THE_START: u32 = 0;
 /// A day head with this start time replaces the stored day; any other appends to it.
 const STARTS_THE_DAY: u32 = 0;
 
+/// A history is a run of days whose items count from a day head, or the nights of the sleep history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Series {
+    Days(DaySeries),
+    Night,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DaySeries {
     HeartRate,
     Stress,
+    Spo2,
     Activity,
 }
 
@@ -32,6 +50,7 @@ struct Head {
     date: LocalDate,
     starts_day: bool,
     resting_bpm: Option<u8>,
+    spo2_item_form: Spo2ItemForm,
 }
 
 /// Reads one history after another, each from START_SYNC until a chunk without more data, then END_SYNC.
@@ -40,6 +59,8 @@ pub(super) struct HealthSync {
     series: Series,
     remaining: std::vec::IntoIter<Series>,
     run: Option<DayRun>,
+    night: Option<NightRun>,
+    spo2_item_form: Spo2ItemForm,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -67,6 +88,8 @@ impl HealthSync {
             series: first,
             remaining: series,
             run: None,
+            night: None,
+            spo2_item_form: Spo2ItemForm::Plain,
         })
     }
 
@@ -95,6 +118,7 @@ impl HealthSync {
         let next = self.remaining.next().map(|series| {
             self.series = series;
             self.run = None;
+            self.night = None;
             series.start_offset()
         });
         Ok(Some(Taken::Ended {
@@ -109,10 +133,15 @@ impl HealthSync {
         let mut samples = Vec::new();
         for record in records {
             match record.key {
+                RecordKey::Head if self.series == Series::Night => {
+                    self.begin_night(&record.data)?
+                }
                 RecordKey::Head => {
-                    let head = self.series.head(&record.data)?;
-                    samples.extend(self.resting_sample(&head)?);
-                    self.begin_day(head);
+                    if let Series::Days(days) = self.series {
+                        let head = days.head(&record.data)?;
+                        samples.extend(self.resting_sample(&head)?);
+                        self.begin_day(head);
+                    }
                 }
                 RecordKey::Items => samples.extend(self.items(&record.data)?),
                 RecordKey::LowHeartRate | RecordKey::Other(_) => {}
@@ -133,6 +162,14 @@ impl HealthSync {
         Ok(sample)
     }
 
+    /// The night's items follow its fall-asleep time, a wall clock that is read in the phone's zone.
+    fn begin_night(&mut self, data: &[u8]) -> Result<(), SessionError> {
+        let fall_asleep = decode_sleep_head(data)?.fall_asleep_time;
+        let start = fall_asleep.instant(self.offset).ok_or(InstantOutOfRange)?;
+        self.night = Some(NightRun::starting_at(start));
+        Ok(())
+    }
+
     /// A head that continues its day appends to the day already running; without one the base is unknown, so its
     /// items are skipped.
     fn begin_day(&mut self, head: Head) {
@@ -140,6 +177,7 @@ impl HealthSync {
             date: head.date,
             offset: self.offset,
         };
+        self.spo2_item_form = head.spo2_item_form;
         self.run = if head.starts_day {
             Some(DayRun::from_midnight(day))
         } else {
@@ -148,9 +186,24 @@ impl HealthSync {
     }
 
     fn items(&mut self, data: &[u8]) -> Result<Vec<Sample>, SessionError> {
-        let series = self.series;
+        match self.series {
+            Series::Days(days) => self.day_items(days, data),
+            Series::Night => self.night_items(data),
+        }
+    }
+
+    fn day_items(&mut self, days: DaySeries, data: &[u8]) -> Result<Vec<Sample>, SessionError> {
+        let spo2_item_form = self.spo2_item_form;
         match &mut self.run {
-            Some(run) => series.samples(run, data),
+            Some(run) => days.samples(run, spo2_item_form, data),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Items of a night whose head has not been seen have no start, so they are skipped.
+    fn night_items(&mut self, data: &[u8]) -> Result<Vec<Sample>, SessionError> {
+        match &mut self.night {
+            Some(night) => Ok(sleep_samples(night, &decode_sleep_items(data)?)?),
             None => Ok(Vec::new()),
         }
     }
@@ -159,9 +212,8 @@ impl HealthSync {
 impl Series {
     fn sync_type(self) -> SyncType {
         match self {
-            Series::HeartRate => SyncType::HeartRate,
-            Series::Stress => SyncType::Stress,
-            Series::Activity => SyncType::Activity,
+            Series::Days(days) => days.sync_type(),
+            Series::Night => SyncType::Sleep,
         }
     }
 
@@ -171,28 +223,53 @@ impl Series {
             data_offset: FROM_THE_START,
         }
     }
+}
 
-    /// A heart-rate or stress head starts its day when its start time is zero; activity items always count from 00:00.
+impl DaySeries {
+    fn sync_type(self) -> SyncType {
+        match self {
+            DaySeries::HeartRate => SyncType::HeartRate,
+            DaySeries::Stress => SyncType::Stress,
+            DaySeries::Spo2 => SyncType::Spo2,
+            DaySeries::Activity => SyncType::Activity,
+        }
+    }
+
+    /// A heart-rate, stress or SpO2 head starts its day when its start time is zero; activity items always count from 00:00.
     fn head(self, data: &[u8]) -> Result<Head, Error> {
         match self {
-            Series::HeartRate => {
+            DaySeries::HeartRate => {
                 let head = decode_heart_rate_head(data)?;
                 Ok(Head::of(head.day, Some(head.resting_bpm)))
             }
-            Series::Stress => Ok(Head::of(decode_series_head(data)?.day, None)),
-            Series::Activity => Ok(Head {
+            DaySeries::Stress => Ok(Head::of(decode_series_head(data)?.day, None)),
+            DaySeries::Spo2 => {
+                let head = decode_spo2_head(data)?;
+                Ok(Head {
+                    spo2_item_form: head.item_form(),
+                    ..Head::of(head.day, None)
+                })
+            }
+            DaySeries::Activity => Ok(Head {
                 date: decode_activity_head(data)?.date,
                 starts_day: true,
                 resting_bpm: None,
+                spo2_item_form: Spo2ItemForm::Plain,
             }),
         }
     }
 
-    fn samples(self, run: &mut DayRun, data: &[u8]) -> Result<Vec<Sample>, SessionError> {
+    fn samples(
+        self,
+        run: &mut DayRun,
+        spo2_item_form: Spo2ItemForm,
+        data: &[u8],
+    ) -> Result<Vec<Sample>, SessionError> {
         let samples = match self {
-            Series::HeartRate => heart_rate_samples(run, &decode_offset_values(data)?)?,
-            Series::Stress => stress_samples(run, &decode_offset_values(data)?)?,
-            Series::Activity => activity_samples(run, &decode_activity_items(data)?)?,
+            DaySeries::HeartRate => heart_rate_samples(run, &decode_offset_values(data)?)?,
+            DaySeries::Stress => stress_samples(run, &decode_offset_values(data)?)?,
+            DaySeries::Spo2 => spo2_samples(run, &spo2_offset_values(spo2_item_form, data)?)?,
+            DaySeries::Activity => activity_samples(run, &decode_activity_items(data)?)?,
         };
         Ok(samples)
     }
@@ -204,14 +281,35 @@ impl Head {
             date: day.date,
             starts_day: day.start_time == STARTS_THE_DAY,
             resting_bpm,
+            spo2_item_form: Spo2ItemForm::Plain,
         }
+    }
+}
+
+/// A record whose length is no multiple of the head's item size holds no readings.
+fn spo2_offset_values(form: Spo2ItemForm, data: &[u8]) -> Result<Vec<OffsetValue>, Error> {
+    let values = match form {
+        Spo2ItemForm::WithPulse => decode_spo2_pulse_items(data).map(|items| {
+            items
+                .into_iter()
+                .map(|item| OffsetValue {
+                    offset: item.offset,
+                    value: item.percent,
+                })
+                .collect()
+        }),
+        Spo2ItemForm::Plain => decode_offset_values(data),
+    };
+    match values {
+        Err(Error::InvalidItemLength { .. }) => Ok(Vec::new()),
+        other => other,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::readings::Measurement;
+    use crate::readings::{Measurement, SleepStage};
     use crate::time::UnixSeconds;
 
     const INDIA: UtcOffset = UtcOffset { minutes: 330 };
@@ -303,5 +401,131 @@ mod tests {
         ]);
 
         assert_eq!(after_first_day(appended), Some(Taken::Waiting(Vec::new())));
+    }
+
+    fn typed_chunk(sync_type: SyncType, records: Vec<Record>) -> SyncChunk {
+        SyncChunk {
+            sync_type,
+            ..chunk(records)
+        }
+    }
+
+    fn spo2_head(item_version: u8) -> Record {
+        let mut data = [NOVEMBER_29, START_TIME_ZERO].concat();
+        data.resize(14, 0);
+        data[13] = item_version;
+        Record {
+            key: RecordKey::Head,
+            index: 0,
+            data,
+        }
+    }
+
+    fn spo2_samples_of(item_version: u8, item_bytes: &[u8]) -> Option<Taken> {
+        let mut sync = HealthSync::for_watch(&[SyncType::Spo2], INDIA)?;
+        let records = vec![spo2_head(item_version), items(item_bytes)];
+        sync.take(&typed_chunk(SyncType::Spo2, records)).ok()?
+    }
+
+    fn saturation(seconds: u32, percent: u8) -> Sample {
+        Sample {
+            start: UnixSeconds(seconds),
+            end: UnixSeconds(seconds),
+            measurement: Measurement::OxygenSaturation { percent },
+        }
+    }
+
+    #[test]
+    fn reads_three_byte_spo2_items_when_the_head_says_version_2() {
+        assert_eq!(
+            spo2_samples_of(2, &[30, 97, 68]),
+            Some(Taken::Waiting(vec![saturation(1_795_892_400, 97)]))
+        );
+    }
+
+    #[test]
+    fn reads_two_byte_spo2_items_when_the_head_says_any_other_version() {
+        assert_eq!(
+            spo2_samples_of(1, &[30, 97]),
+            Some(Taken::Waiting(vec![saturation(1_795_892_400, 97)]))
+        );
+    }
+
+    #[test]
+    fn skips_a_spo2_record_whose_length_is_no_multiple_of_the_item_size() {
+        assert_eq!(
+            spo2_samples_of(2, &[30, 97, 68, 60]),
+            Some(Taken::Waiting(Vec::new()))
+        );
+    }
+
+    fn sleep_head() -> Record {
+        let mut data = vec![0xEA, 0x07, 0x0B, 0x1C, 23, 10, 30];
+        data.resize(29, 0);
+        Record {
+            key: RecordKey::Head,
+            index: 0,
+            data,
+        }
+    }
+
+    fn sleep_sync() -> Option<HealthSync> {
+        HealthSync::for_watch(&[SyncType::Sleep], INDIA)
+    }
+
+    fn sleeping(start: u32, end: u32, stage: SleepStage) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement: Measurement::Sleep(stage),
+        }
+    }
+
+    #[test]
+    fn continues_a_night_into_the_next_chunk() {
+        let mut sync = sleep_sync().unwrap();
+        let _ = sync.take(&typed_chunk(
+            SyncType::Sleep,
+            vec![sleep_head(), items(&[2, 90])],
+        ));
+
+        assert_eq!(
+            sync.take(&typed_chunk(SyncType::Sleep, vec![items(&[3, 60])]))
+                .ok()
+                .flatten(),
+            Some(Taken::Waiting(vec![sleeping(
+                1_795_893_030,
+                1_795_896_630,
+                SleepStage::Deep
+            )]))
+        );
+    }
+
+    #[test]
+    fn skips_sleep_items_whose_night_has_no_head() {
+        let mut sync = sleep_sync().unwrap();
+
+        assert_eq!(
+            sync.take(&typed_chunk(SyncType::Sleep, vec![items(&[2, 90])]))
+                .ok()
+                .flatten(),
+            Some(Taken::Waiting(Vec::new()))
+        );
+    }
+
+    #[test]
+    fn starts_each_night_at_its_own_fall_asleep_time() {
+        let mut second_night = sleep_head();
+        second_night.data[3] = 0x1D;
+        let mut sync = sleep_sync().unwrap();
+        let records = vec![sleep_head(), items(&[2, 90]), second_night, items(&[3, 60])];
+
+        assert_eq!(
+            sync.take(&typed_chunk(SyncType::Sleep, records))
+                .ok()
+                .flatten()
+                .map(|taken| matches!(taken, Taken::Waiting(samples) if samples[1].start == UnixSeconds(1_795_974_030))),
+            Some(true)
+        );
     }
 }

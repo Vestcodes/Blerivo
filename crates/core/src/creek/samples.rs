@@ -1,6 +1,6 @@
-use super::records::{ActivityItem, OffsetValue};
+use super::records::{ActivityItem, OffsetValue, SleepItem};
 use crate::readings::{
-    InstantOutOfRange, Measurement, Sample, day_long_sample, joules_from_kilocalories,
+    InstantOutOfRange, Measurement, Sample, SleepStage, day_long_sample, joules_from_kilocalories,
 };
 use crate::time::{LocalDay, UnixSeconds};
 
@@ -61,12 +61,67 @@ pub(super) fn stress_samples(
     run: &mut DayRun,
     items: &[OffsetValue],
 ) -> Result<Vec<Sample>, InstantOutOfRange> {
-    offset_samples(
-        run,
-        items,
-        |day, minutes| day.instant(minutes),
-        |score| Measurement::Stress { score },
-    )
+    offset_samples(run, items, at_minute, |score| Measurement::Stress { score })
+}
+
+/// SpO2 offsets count minutes.
+pub(super) fn spo2_samples(
+    run: &mut DayRun,
+    items: &[OffsetValue],
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    offset_samples(run, items, at_minute, |percent| {
+        Measurement::OxygenSaturation { percent }
+    })
+}
+
+/// Where the next sleep item of a night starts; the items lie end to end from the fall-asleep time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct NightRun {
+    next_start: UnixSeconds,
+}
+
+impl NightRun {
+    pub(super) fn starting_at(fall_asleep: UnixSeconds) -> Self {
+        NightRun {
+            next_start: fall_asleep,
+        }
+    }
+}
+
+/// An item lasts its duration in minutes; an empty one yields no sample.
+pub(super) fn sleep_samples(
+    run: &mut NightRun,
+    items: &[SleepItem],
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    let mut samples = Vec::new();
+    for item in items {
+        let start = run.next_start;
+        let end = start
+            .0
+            .checked_add(u32::from(item.duration) * SECONDS_PER_MINUTE)
+            .map(UnixSeconds)
+            .ok_or(InstantOutOfRange)?;
+        run.next_start = end;
+        if item.duration > 0 {
+            samples.push(Sample {
+                start,
+                end,
+                measurement: Measurement::Sleep(sleep_stage(item.stage)),
+            });
+        }
+    }
+    Ok(samples)
+}
+
+/// 1 awake, 2 light, 3 deep, 4 REM.
+fn sleep_stage(code: u8) -> SleepStage {
+    match code {
+        1 => SleepStage::Awake,
+        2 => SleepStage::Light,
+        3 => SleepStage::Deep,
+        4 => SleepStage::Rem,
+        other => SleepStage::Unknown(other),
+    }
 }
 
 fn offset_samples(
@@ -88,6 +143,10 @@ fn offset_samples(
         });
     }
     Ok(samples)
+}
+
+fn at_minute(day: LocalDay, minutes: u32) -> Option<UnixSeconds> {
+    day.instant(minutes)
 }
 
 fn at_second(day: LocalDay, seconds: u32) -> Option<UnixSeconds> {
@@ -341,6 +400,84 @@ mod tests {
         assert_eq!(
             heart_rate_samples(&mut DayRun::from_midnight(day), &items(&[(30, 70)])),
             Err(InstantOutOfRange)
+        );
+    }
+
+    fn night(items: &[(u8, u8)]) -> Vec<SleepItem> {
+        items
+            .iter()
+            .map(|&(stage, duration)| SleepItem { stage, duration })
+            .collect()
+    }
+
+    fn sleeping(start: u32, end: u32, stage: SleepStage) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement: Measurement::Sleep(stage),
+        }
+    }
+
+    #[test]
+    fn lays_sleep_items_end_to_end_from_the_fall_asleep_time() {
+        let mut run = NightRun::starting_at(UnixSeconds(1_000));
+
+        assert_eq!(
+            sleep_samples(&mut run, &night(&[(2, 1), (3, 2)])),
+            Ok(vec![
+                sleeping(1_000, 1_060, SleepStage::Light),
+                sleeping(1_060, 1_180, SleepStage::Deep),
+            ])
+        );
+    }
+
+    #[test]
+    fn maps_stage_codes_1_to_4_to_awake_light_deep_and_rem() {
+        let mut run = NightRun::starting_at(UnixSeconds(0));
+        let stages =
+            sleep_samples(&mut run, &night(&[(1, 1), (2, 1), (3, 1), (4, 1)])).map(|samples| {
+                samples
+                    .iter()
+                    .map(|sample| sample.measurement)
+                    .collect::<Vec<_>>()
+            });
+
+        assert_eq!(
+            stages,
+            Ok(vec![
+                Measurement::Sleep(SleepStage::Awake),
+                Measurement::Sleep(SleepStage::Light),
+                Measurement::Sleep(SleepStage::Deep),
+                Measurement::Sleep(SleepStage::Rem),
+            ])
+        );
+    }
+
+    #[test]
+    fn keeps_a_stage_code_the_facts_do_not_name() {
+        let mut run = NightRun::starting_at(UnixSeconds(0));
+
+        assert_eq!(
+            sleep_samples(&mut run, &night(&[(9, 1)])),
+            Ok(vec![sleeping(0, 60, SleepStage::Unknown(9))])
+        );
+    }
+
+    #[test]
+    fn yields_no_sample_for_an_item_of_zero_minutes() {
+        let mut run = NightRun::starting_at(UnixSeconds(0));
+
+        assert_eq!(sleep_samples(&mut run, &night(&[(2, 0)])), Ok(vec![]));
+    }
+
+    #[test]
+    fn places_spo2_gaps_in_minutes_from_local_midnight() {
+        assert_eq!(
+            spo2_samples(&mut run(), &items(&[(30, 97)])),
+            Ok(vec![at(
+                1_795_892_400,
+                Measurement::OxygenSaturation { percent: 97 }
+            )])
         );
     }
 }

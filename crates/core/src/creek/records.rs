@@ -1,5 +1,5 @@
 use super::Error;
-use crate::time::{LocalDate, MinuteOfDay};
+use crate::time::{LocalDate, LocalDateTime, MinuteOfDay};
 
 const HEART_RATE_HEAD_LENGTH: usize = 30;
 const HEART_RATE_ZONES: usize = 5;
@@ -13,6 +13,7 @@ const SERIES_HEAD_LENGTH: usize = 12;
 const HRV_HEAD_LENGTH: usize = 14;
 const SLEEP_HEAD_LENGTH: usize = 29;
 const SLEEP_TIME_LENGTH: usize = 7;
+const WITH_PULSE_ITEM_VERSION: u8 = 2;
 
 /// A day head's date and start time; the start time's unit and epoch are not documented.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,13 +55,31 @@ pub struct LowHeartRate {
     pub bpm: u8,
 }
 
-/// `item_version` picks the item form; which value means which form is not documented.
+/// `item_version` picks the item form of the records that follow, see `item_form`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Spo2Head {
     pub day: DayHead,
     pub data_size: u32,
     pub average_percent: u8,
     pub item_version: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spo2ItemForm {
+    /// Offset, saturation and pulse rate.
+    WithPulse,
+    /// Offset and saturation; also the form of records with no head before them.
+    Plain,
+}
+
+impl Spo2Head {
+    pub fn item_form(&self) -> Spo2ItemForm {
+        if self.item_version == WITH_PULSE_ITEM_VERSION {
+            Spo2ItemForm::WithPulse
+        } else {
+            Spo2ItemForm::Plain
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,11 +136,11 @@ pub struct HrvHead {
     pub baseline_minimum: u8,
 }
 
-/// The night's summary; the fall-asleep and get-up times keep their undecoded 7-byte layout.
+/// The night's summary; the fall-asleep and get-up times are the watch's wall clock, with no zone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SleepHead {
-    pub fall_asleep_time: [u8; SLEEP_TIME_LENGTH],
-    pub get_up_time: [u8; SLEEP_TIME_LENGTH],
+    pub fall_asleep_time: LocalDateTime,
+    pub get_up_time: LocalDateTime,
     pub total_minutes: u16,
     pub wake_minutes: u16,
     pub light_minutes: u16,
@@ -134,7 +153,7 @@ pub struct SleepHead {
     pub score: u8,
 }
 
-/// Stage codes and the duration unit are not documented.
+/// Stage 1 awake, 2 light, 3 deep, 4 REM; the duration is in minutes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SleepItem {
     pub stage: u8,
@@ -261,12 +280,8 @@ pub fn decode_hrv_head(data: &[u8]) -> Result<HrvHead, Error> {
 pub fn decode_sleep_head(data: &[u8]) -> Result<SleepHead, Error> {
     require_length(data, SLEEP_HEAD_LENGTH)?;
     Ok(SleepHead {
-        fall_asleep_time: data[..SLEEP_TIME_LENGTH]
-            .try_into()
-            .expect("the length check covers the sleep times"),
-        get_up_time: data[SLEEP_TIME_LENGTH..2 * SLEEP_TIME_LENGTH]
-            .try_into()
-            .expect("the length check covers the sleep times"),
+        fall_asleep_time: sleep_time(data, 0),
+        get_up_time: sleep_time(data, SLEEP_TIME_LENGTH),
         total_minutes: u16_le(data, 14),
         wake_minutes: u16_le(data, 16),
         light_minutes: u16_le(data, 18),
@@ -288,6 +303,18 @@ pub fn decode_sleep_items(data: &[u8]) -> Result<Vec<SleepItem>, Error> {
             duration: *duration,
         })
         .collect())
+}
+
+/// Year as u16 little-endian, then month, day, hour, minute and second.
+fn sleep_time(data: &[u8], offset: usize) -> LocalDateTime {
+    LocalDateTime {
+        year: u16_le(data, offset),
+        month: data[offset + 2],
+        day: data[offset + 3],
+        hour: data[offset + 4],
+        minute: data[offset + 5],
+        second: data[offset + 6],
+    }
 }
 
 fn day_head(data: &[u8]) -> DayHead {
@@ -474,6 +501,30 @@ mod tests {
     }
 
     #[test]
+    fn reads_item_version_2_as_items_with_pulse_rate() {
+        let head = Spo2Head {
+            day: DAY,
+            data_size: 0,
+            average_percent: 97,
+            item_version: 2,
+        };
+
+        assert_eq!(head.item_form(), Spo2ItemForm::WithPulse);
+    }
+
+    #[test]
+    fn reads_any_other_item_version_as_plain_items() {
+        let head = Spo2Head {
+            day: DAY,
+            data_size: 0,
+            average_percent: 97,
+            item_version: 1,
+        };
+
+        assert_eq!(head.item_form(), Spo2ItemForm::Plain);
+    }
+
+    #[test]
     fn decodes_spo2_items_with_pulse_rate() {
         assert_eq!(
             decode_spo2_pulse_items(&[0x02, 0x61, 0x44]),
@@ -599,7 +650,7 @@ mod tests {
     #[test]
     fn decodes_the_sleep_summary() {
         let data = [
-            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E,
+            0xEA, 0x07, 0x0B, 0x1C, 0x17, 0x0A, 0x1E, 0xEA, 0x07, 0x0B, 0x1D, 0x06, 0x0F, 0x00,
             0xA4, 0x01, 0x19, 0x00, 0xF0, 0x00, 0x5F, 0x00, 0x3C, 0x00, 0x03, 0x0C, 0x05, 0x04,
             0x52,
         ];
@@ -607,8 +658,22 @@ mod tests {
         assert_eq!(
             decode_sleep_head(&data),
             Ok(SleepHead {
-                fall_asleep_time: [1, 2, 3, 4, 5, 6, 7],
-                get_up_time: [8, 9, 10, 11, 12, 13, 14],
+                fall_asleep_time: LocalDateTime {
+                    year: 2026,
+                    month: 11,
+                    day: 28,
+                    hour: 23,
+                    minute: 10,
+                    second: 30
+                },
+                get_up_time: LocalDateTime {
+                    year: 2026,
+                    month: 11,
+                    day: 29,
+                    hour: 6,
+                    minute: 15,
+                    second: 0
+                },
                 total_minutes: 420,
                 wake_minutes: 25,
                 light_minutes: 240,
@@ -635,7 +700,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_sleep_items_raw() {
+    fn decodes_sleep_items() {
         assert_eq!(
             decode_sleep_items(&[0x02, 0x1E]),
             Ok(vec![SleepItem {
