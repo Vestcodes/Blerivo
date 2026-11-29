@@ -9,6 +9,7 @@ pub enum Error {
     TimeZoneNotAscii,
     UnknownPage { page: u8 },
     UnsupportedHistory { subtype: u8 },
+    MissingCharacteristic { uuid: u16 },
 }
 
 impl fmt::Display for Error {
@@ -33,6 +34,9 @@ impl fmt::Display for Error {
             }
             Error::UnsupportedHistory { subtype } => {
                 write!(formatter, "history subtype {subtype:#04x} is not supported")
+            }
+            Error::MissingCharacteristic { uuid } => {
+                write!(formatter, "watch has no {uuid:04X} characteristic")
             }
         }
     }
