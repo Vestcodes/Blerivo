@@ -8,10 +8,13 @@ mod frame;
 mod heart_rate;
 mod history;
 mod large_data;
+mod link;
 mod live;
 mod periodic;
+mod session;
 mod sleep;
 mod steps;
+mod sync;
 mod vitals;
 
 pub use commands::{
@@ -37,8 +40,10 @@ pub use live::{
 pub use periodic::{
     PeriodicHistory, decode_periodic_history, hrv_history_request, stress_history_request,
 };
+pub use session::{QcRingSession, SessionConfig};
 pub use sleep::{SleepRecord, SleepSpan, decode_sleep, sleep_request};
 pub use steps::{StepFrame, StepRecord, decode_step_frame, step_samples, steps_request};
+pub use sync::HistoryDays;
 pub use vitals::{
     HourlySpo2, Spo2Day, TemperatureDay, decode_spo2_history, decode_temperature_series,
     spo2_history_request, temperature_series_request,
