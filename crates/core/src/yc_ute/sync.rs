@@ -1,19 +1,20 @@
 use std::collections::VecDeque;
 
-use super::features::SPO2;
+use super::features::{SPO2, STRESS};
 use super::history::midnight;
 use super::{
     Command, Error, FeatureBits, HeartRateBlockSync, HeartRateFormat, MinuteSync, SleepSync,
-    Spo2BlockSync, Spo2Format, StepSync, heart_rate_block_samples, heart_rate_history_request,
-    minute_samples, sleep_history_request, sleep_samples, spo2_block_samples, spo2_history_request,
-    step_history_request, step_samples,
+    Spo2BlockSync, Spo2Format, StepSync, StressSync, heart_rate_block_samples,
+    heart_rate_history_request, minute_samples, sleep_history_request, sleep_samples,
+    spo2_block_samples, spo2_history_request, step_history_request, step_samples,
+    stress_block_samples, stress_history_request,
 };
 use crate::readings::{HeartRateSample, InstantOutOfRange, Sample, Spo2Sample};
 use crate::session::SessionError;
 use crate::time::{LocalDate, UtcOffset};
 
 /// The vendor app's history order, limited to records with a documented time and unit: workouts, legacy b3 sleep
-/// (no reply layout), e6 heart rate (no slot length) and stress (no stated scale) are left out.
+/// (no reply layout) and e6 heart rate (no slot length) are left out.
 pub(super) struct HistorySync {
     offset: UtcOffset,
     queries: VecDeque<Query>,
@@ -31,6 +32,7 @@ enum Reply {
     HeartRateMinutes(MinuteSync<HeartRateSample>),
     Spo2Blocks(Spo2BlockSync),
     Spo2Minutes(MinuteSync<Spo2Sample>),
+    Stress(StressSync),
 }
 
 impl HistorySync {
@@ -41,6 +43,7 @@ impl HistorySync {
             sleep_query(features, since),
             heart_rate_query(features, since),
             spo2_query(features, since),
+            stress_query(features, since),
         ]
         .into_iter()
         .flatten()
@@ -101,6 +104,13 @@ fn spo2_query(features: &FeatureBits, since: LocalDate) -> Option<Query> {
     })
 }
 
+fn stress_query(features: &FeatureBits, since: LocalDate) -> Option<Query> {
+    features.has(STRESS).then(|| Query {
+        command: stress_history_request(features, midnight(since)),
+        reply: Reply::Stress(StressSync::new(features)),
+    })
+}
+
 fn spo2_reply(features: &FeatureBits) -> Reply {
     match Spo2Format::from(features) {
         Spo2Format::Blocks => Reply::Spo2Blocks(Spo2BlockSync::new(features)),
@@ -129,6 +139,9 @@ impl Reply {
             Reply::Spo2Minutes(sync) => {
                 ended(sync.push(frame), |days| minute_samples(&days, offset))
             }
+            Reply::Stress(sync) => ended(sync.push(frame), |blocks| {
+                stress_block_samples(&blocks, offset)
+            }),
         }
     }
 }
@@ -212,6 +225,29 @@ mod tests {
                 Command::bulk(vec![0x34, 0xEA]),
             ]
         );
+    }
+
+    #[test]
+    fn asks_stress_with_44_fa_after_spo2() {
+        let mut history = sync(&[SPO2, STRESS]);
+        let requests = requests_answered_by(
+            &mut history,
+            &[
+                &B2_END,
+                &[0x34, 0xFA, 0xFD, 0x00],
+                &[0x44, 0xFA, 0xFD, 0x00],
+            ],
+        );
+
+        assert_eq!(requests.last(), Some(&Command::main(vec![0x44, 0xFA])));
+    }
+
+    #[test]
+    fn skips_stress_without_its_feature_bit() {
+        let mut history = sync(&[]);
+        let _ = history.take(&B2_END);
+
+        assert_eq!(history.current_request(), None);
     }
 
     #[test]

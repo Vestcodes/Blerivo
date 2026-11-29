@@ -182,9 +182,9 @@ mod tests {
     const UTE_NOTIFY: Characteristic =
         on(SERVICE_A, Uuid(0x5F78_DF94_798C_46F5_990A_B3EB_6A06_5C88));
     const JIELI_NOTIFY: Characteristic = on(Uuid::short(0xAE00), Uuid::short(0xAE02));
-    /// Lists 1 (heart rate), 2 (f7 heart rate), 4 (dated history, 31 sleep) and 5 (SpO2).
+    /// Lists 1 (heart rate), 2 (f7 heart rate), 4 (dated history, 31 sleep), 5 (SpO2) and 6 (stress).
     const COMMAND_LISTS: [u8; 20] = [
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x04, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x40, 0x04, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x40, 0x00, 0x08, 0x00, 0x00,
     ];
     /// A 244-byte write length and list 8 (five-minute blocks).
@@ -321,6 +321,14 @@ mod tests {
                 ],
             ),
             reply("spo2 end", &[0x34, 0xFA, 0xFD, 0xFA]),
+            reply(
+                "stress block",
+                &[
+                    0x44, 0xFA, 0x07, 0xEA, 0x0B, 0x1D, 0x03, 0x00, 0x0A, 0x2D, 0x1E, 0xFF, 0xFF,
+                    0xFF, 0x0B, 0x65, 0x1F, 0x0C, 0x00, 0x20, 0x0D, 0x3C, 0x21,
+                ],
+            ),
+            reply("stress end", &[0x44, 0xFA, 0xFD, 0x73]),
             reply("late frame", &[0xB2, 0xFD]),
         ]
     }
@@ -372,7 +380,7 @@ mod tests {
     }
 
     #[test]
-    fn conversation_writes_the_clock_then_steps_sleep_heart_rate_and_spo2_requests() {
+    fn conversation_writes_the_clock_then_steps_sleep_heart_rate_spo2_and_stress_requests() {
         let writes = converse().map(|transcript| {
             transcript
                 .into_iter()
@@ -394,6 +402,7 @@ mod tests {
                 write(&[0x31, 0x01]),
                 write(&[0xF7, 0xFA, 0x07, 0xEA, 0x0B, 0x1C, 0x00, 0x00]),
                 write(&[0x34, 0xFA, 0x07, 0xEA, 0x0B, 0x1C, 0x00, 0x00]),
+                write(&[0x44, 0xFA, 0x07, 0xEA, 0x0B, 0x1C, 0x00, 0x00]),
             ])
         );
     }
@@ -409,9 +418,9 @@ mod tests {
     }
 
     #[test]
-    fn conversation_finishes_after_the_spo2_reply() {
+    fn conversation_finishes_after_the_stress_reply() {
         assert_eq!(
-            progress_after("spo2 end").map(|progress| (progress.requests, progress.finished)),
+            progress_after("stress end").map(|progress| (progress.requests, progress.finished)),
             Some((Vec::new(), true))
         );
     }
@@ -434,6 +443,7 @@ mod tests {
         });
         let heart_rate = |bpm| Measurement::HeartRate { bpm };
         let spo2 = |percent| Measurement::OxygenSaturation { percent };
+        let stress = |score| Measurement::Stress { score };
         let sleep = Measurement::Sleep;
 
         assert_eq!(
@@ -447,6 +457,8 @@ mod tests {
                 sample(1_795_894_200, 1_795_894_500, heart_rate(74)),
                 sample(1_795_897_500, 1_795_897_800, spo2(97)),
                 sample(1_795_897_800, 1_795_898_100, spo2(98)),
+                sample(1_795_894_800, 1_795_895_400, stress(45)),
+                sample(1_795_897_200, 1_795_897_800, stress(60)),
             ])
         );
     }

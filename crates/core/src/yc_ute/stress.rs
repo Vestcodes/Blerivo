@@ -2,9 +2,10 @@ use std::mem::take;
 
 use super::features::FIVE_MINUTE_STRESS_BLOCKS;
 use super::frame::{require_length, unexpected};
-use super::history::{BLOCK_SLOTS, BlockEnd, BlockStep, XorCheck, history_request};
+use super::history::{BLOCK_SLOTS, BlockEnd, BlockStep, XorCheck, block_samples, history_request};
 use super::{Command, Error, FeatureBits};
-use crate::time::LocalDateTime;
+use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use crate::time::{LocalDateTime, UtcOffset};
 
 const STRESS: u8 = 0x44;
 const RECORDS: u8 = 0xFA;
@@ -13,6 +14,8 @@ const BLOCK_END_OFFSET: usize = 2;
 const TRIPLES_OFFSET: usize = 8;
 const TRIPLE_LENGTH: usize = 3;
 const EMPTY_TRIPLE: [u8; TRIPLE_LENGTH] = [0xFF; TRIPLE_LENGTH];
+const NO_SCORE: u8 = 0;
+const HIGHEST_SCORE: u8 = 100;
 
 /// 44 fa; the start keeps its hour and minute.
 pub fn stress_history_request(features: &FeatureBits, since: LocalDateTime) -> Command {
@@ -69,6 +72,29 @@ impl StressSync {
     }
 }
 
+/// The 1-100 stress score of each reading, one step long; 0 means no value and anything above 100 is skipped.
+pub fn stress_block_samples(
+    blocks: &[StressBlock],
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    blocks
+        .iter()
+        .map(|block| {
+            let measurements = block.readings.iter().map(|reading| {
+                reading
+                    .and_then(|reading| valid_score(reading.stress))
+                    .map(|score| Measurement::Stress { score })
+            });
+            block_samples(block.end, block.step, measurements, offset)
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(|samples| samples.concat())
+}
+
+fn valid_score(stress: u8) -> Option<u8> {
+    (NO_SCORE < stress && stress <= HIGHEST_SCORE).then_some(stress)
+}
+
 fn stress_block(frame: &[u8], step: BlockStep) -> Result<StressBlock, Error> {
     require_length(frame, TRIPLES_OFFSET)?;
     let triples = &frame[TRIPLES_OFFSET..];
@@ -106,7 +132,7 @@ fn stress_reading(triple: &[u8; TRIPLE_LENGTH]) -> Option<StressReading> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::time::LocalDate;
+    use crate::time::{LocalDate, UnixSeconds};
 
     const BLOCK: [u8; 17] = [
         0x44, 0xFA, 0x07, 0xEA, 0x0B, 0x1D, 0x0A, 0x00, 0x0A, 0x14, 0x1E, 0xFF, 0xFF, 0xFF, 0x0B,
@@ -222,6 +248,73 @@ mod tests {
                 length: 7,
                 minimum: 8
             })
+        );
+    }
+
+    fn block_of(scores: &[u8]) -> StressBlock {
+        StressBlock {
+            end: BlockEnd {
+                date: LocalDate {
+                    year: 2026,
+                    month: 11,
+                    day: 29,
+                },
+                hour: 10,
+            },
+            step: BlockStep::TenMinutes,
+            readings: scores
+                .iter()
+                .map(|&stress| {
+                    Some(StressReading {
+                        mood: 1,
+                        stress,
+                        fatigue: 1,
+                    })
+                })
+                .collect(),
+        }
+    }
+
+    fn scores_of(scores: &[u8]) -> Vec<Measurement> {
+        stress_block_samples(&[block_of(scores)], UtcOffset { minutes: 330 })
+            .unwrap()
+            .into_iter()
+            .map(|sample| sample.measurement)
+            .collect()
+    }
+
+    #[test]
+    fn turns_stress_readings_into_ten_minute_samples_ending_at_the_hour() {
+        let samples =
+            stress_block_samples(&blocks(&FeatureBits::default()), UtcOffset { minutes: 330 });
+
+        assert_eq!(
+            samples,
+            Ok(vec![
+                Sample {
+                    start: UnixSeconds(1_795_920_000),
+                    end: UnixSeconds(1_795_920_600),
+                    measurement: Measurement::Stress { score: 20 },
+                },
+                Sample {
+                    start: UnixSeconds(1_795_921_200),
+                    end: UnixSeconds(1_795_921_800),
+                    measurement: Measurement::Stress { score: 21 },
+                },
+            ])
+        );
+    }
+
+    #[test]
+    fn skips_a_stress_of_zero_which_means_no_value() {
+        assert_eq!(scores_of(&[0, 50]), vec![Measurement::Stress { score: 50 }]);
+    }
+
+    #[test]
+    fn skips_a_stress_above_100() {
+        assert_eq!(
+            scores_of(&[101, 100]),
+            vec![Measurement::Stress { score: 100 }]
         );
     }
 }
