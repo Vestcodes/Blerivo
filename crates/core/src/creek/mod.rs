@@ -4,6 +4,7 @@ mod error;
 mod fields;
 mod frame;
 mod health;
+mod live;
 mod records;
 mod session;
 
@@ -16,6 +17,11 @@ pub use health::{
     HEALTH, HEALTH_SYNC, PendingSize, Record, RecordKey, SyncChunk, SyncOffset, SyncType,
     decode_health_support, decode_pending_size, decode_sync_chunk, health_support_request,
     pending_size_request, sync_end_request, sync_start_request,
+};
+pub use live::{
+    BLOOD_PRESSURE, BloodPressurePage, BloodPressureRecord, HEALTH_MEASURE, HEALTH_REALTIME,
+    MeasureResult, MeasureStatus, MeasuredHealth, RealtimeTotals, blood_pressure_page_request,
+    decode_blood_pressure_page, decode_measure_result, decode_realtime_totals, realtime_request,
 };
 pub use records::{
     ActivityHead, ActivityItem, DayHead, HeartRateHead, HeartRateZone, HrvHead, LowHeartRate,
