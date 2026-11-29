@@ -187,6 +187,7 @@ impl HistorySync {
         let mut samples = Vec::new();
         for record in &records {
             samples.extend(record.steps_since(self.last_activity, self.offset)?);
+            samples.extend(record.totals_since(self.last_activity, self.offset)?);
             self.last_activity = Some(*record);
         }
         Ok(Batch {
@@ -237,7 +238,8 @@ mod tests {
     use super::*;
     use crate::readings::{Measurement, SleepStage};
     use crate::sma::{
-        DeviceId, DeviceTime, Error, KeyFlag, SleepAlgorithm, decode_frame, request_frame,
+        DailyTotals, DeviceId, DeviceTime, Error, KeyFlag, SleepAlgorithm, decode_frame,
+        request_frame,
     };
     use crate::time::UnixSeconds;
 
@@ -282,6 +284,19 @@ mod tests {
 
     fn activity(at: [u8; 4], steps: [u8; 3]) -> Vec<u8> {
         [at.as_slice(), &[0x08], &steps, &NO_CALORIES_OR_DISTANCE].concat()
+    }
+
+    fn activity_with_totals(at: [u8; 4], calories: [u8; 4], distance: [u8; 4]) -> Vec<u8> {
+        [at.as_slice(), &[0x08, 0, 0, 0], &calories, &distance].concat()
+    }
+
+    fn without_totals(samples: Option<Vec<Sample>>) -> Option<Vec<Sample>> {
+        samples.map(|samples| {
+            samples
+                .into_iter()
+                .filter(|sample| matches!(sample.measurement, Measurement::StepCount(_)))
+                .collect()
+        })
     }
 
     /// Answers every request with an empty batch and lists the requests made.
@@ -444,10 +459,10 @@ mod tests {
         let _ = sync.take(&delete_reply(ACTIVITY_KEY));
 
         assert_eq!(
-            samples_of(
+            without_totals(samples_of(
                 &mut sync,
                 &read_reply(ACTIVITY_KEY, &activity(NINE_AM, [0x00, 0x05, 0xDC]))
-            ),
+            )),
             Some(vec![Sample {
                 start: UnixSeconds(1_795_919_400),
                 end: UnixSeconds(1_795_923_000),
@@ -461,6 +476,7 @@ mod tests {
         let earlier = ActivityRecord {
             at: DeviceTime(849_250_800),
             daily_steps: 1_000,
+            daily_totals: None,
         };
         let mut sync = HistorySync::new(&watch(vec![0x0502]), INDIA, Some(earlier));
 
@@ -489,8 +505,51 @@ mod tests {
             sync.last_activity(),
             Some(ActivityRecord {
                 at: DeviceTime(849_254_400),
-                daily_steps: 1_200
+                daily_steps: 1_200,
+                daily_totals: Some(DailyTotals {
+                    calories: 0,
+                    distance: 0
+                })
             })
+        );
+    }
+
+    #[test]
+    fn counts_distance_and_energy_across_batches_from_the_previous_batch_total() {
+        let mut sync = sync_of(vec![0x0502]);
+        let first_batch = [
+            activity_with_totals(
+                SEVEN_AM,
+                100_000_u32.to_be_bytes(),
+                3_000_000_u32.to_be_bytes(),
+            ),
+            activity_with_totals(
+                EIGHT_AM,
+                250_000_u32.to_be_bytes(),
+                8_000_000_u32.to_be_bytes(),
+            ),
+        ]
+        .concat();
+        let _ = sync.take(&read_reply(ACTIVITY_KEY, &first_batch));
+        let _ = sync.take(&delete_reply(ACTIVITY_KEY));
+        let second_batch = activity_with_totals(
+            NINE_AM,
+            305_000_u32.to_be_bytes(),
+            9_500_000_u32.to_be_bytes(),
+        );
+        let hour = |measurement| Sample {
+            start: UnixSeconds(1_795_919_400),
+            end: UnixSeconds(1_795_923_000),
+            measurement,
+        };
+
+        assert_eq!(
+            samples_of(&mut sync, &read_reply(ACTIVITY_KEY, &second_batch)),
+            Some(vec![
+                hour(Measurement::StepCount(0)),
+                hour(Measurement::Distance { meters: 150 }),
+                hour(Measurement::ActiveEnergy { kilocalories: 6 }),
+            ])
         );
     }
 }

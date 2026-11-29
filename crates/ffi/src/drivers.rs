@@ -985,10 +985,10 @@ mod tests {
 
     #[test]
     fn hands_back_the_sma_login_it_was_given() {
-        // Version 2, device id 0x12345678, one data key 0x0501, sleep algorithm 0, no activity record;
+        // Version 3, device id 0x12345678, one data key 0x0501, sleep algorithm 0, no activity record;
         // integers little-endian.
         let saved_state = vec![
-            0x02, 0x78, 0x56, 0x34, 0x12, 0x01, 0x00, 0x01, 0x05, 0x00, 0x00,
+            0x03, 0x78, 0x56, 0x34, 0x12, 0x01, 0x00, 0x01, 0x05, 0x00, 0x00,
         ];
 
         assert_eq!(
