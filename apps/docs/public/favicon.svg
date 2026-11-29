@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <style>
+    .mark { fill: #000; stroke: #000; }
+    @media (prefers-color-scheme: dark) { .mark { fill: #fff; stroke: #fff; } }
+  </style>
+  <circle class="mark" cx="12" cy="12" r="4.2" stroke="none"/>
+  <circle class="mark" cx="12" cy="12" r="9.4" fill="none" stroke-width="2" opacity="0.4" style="fill: none"/>
+</svg>
