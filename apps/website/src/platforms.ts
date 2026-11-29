@@ -26,7 +26,7 @@ export const platforms: Platform[] = [
   {
     name: 'ZH NavPlus',
     foundIn: 'many older Noise watches',
-    syncs: ['Steps', 'Sleep', 'Heart rate', 'SpO2', 'Stress', 'Temperature', 'Blood pressure'],
+    syncs: ['Steps', 'Sleep', 'Heart rate', 'SpO2', 'Stress', 'Temperature', 'Blood pressure', 'Distance, from workouts', 'Active energy, from workouts'],
   },
   {
     name: 'QC ring',
@@ -68,7 +68,7 @@ export const platforms: Platform[] = [
   {
     name: 'YC/UTE',
     foundIn: 'boAt GloryFit and Crossbeats SmartFit watches',
-    syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'SpO2', 'Stress'],
+    syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress'],
   },
   {
     name: 'J-Style 1860',
