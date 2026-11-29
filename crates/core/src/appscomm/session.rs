@@ -5,6 +5,8 @@ use super::commands::{
 };
 use super::frame::{Frame, FrameAssembler};
 use super::link::{Link, Reply};
+use super::sync::{HistorySync, Taken};
+use crate::readings::Sample;
 use crate::session::{
     Characteristic, Event, Progress, Request, SavedState, Session, SessionError, Uuid,
 };
@@ -60,9 +62,7 @@ pub struct SessionConfig {
     pub pairing: Pairing,
 }
 
-/// One Appscomm connect: subscribe, bind or check the bind, then set the clock.
-///
-/// It reads no history: the facts leave open whether record times count UTC or local seconds.
+/// One Appscomm sync: subscribe, bind or check the bind, set the clock, then read the history.
 pub struct AppscommSession {
     config: SessionConfig,
     replies: FrameAssembler,
@@ -78,6 +78,7 @@ enum Step {
     Binding(Link, BindRequests),
     CheckingBind(Link),
     SettingClock(Link),
+    Syncing(Link, HistorySync),
     Finished,
 }
 
@@ -154,7 +155,10 @@ impl AppscommSession {
             (Step::CheckingBind(link), Reply::Data(init_state)) => {
                 self.checked_bind(link, init_state)
             }
-            (Step::SettingClock(_), Reply::Acknowledged) => Ok((Step::Finished, finished())),
+            (Step::SettingClock(link), Reply::Acknowledged) => {
+                request_history(link, HistorySync::new(), Vec::new())
+            }
+            (Step::Syncing(link, history), reply) => take_history_reply(link, history, reply),
             (step, _) => unchanged(step),
         }
     }
@@ -205,12 +209,42 @@ impl Session for AppscommSession {
 impl Step {
     fn link(&self) -> Option<&Link> {
         match self {
-            Step::Binding(link, _) | Step::CheckingBind(link) | Step::SettingClock(link) => {
-                Some(link)
-            }
+            Step::Binding(link, _)
+            | Step::CheckingBind(link)
+            | Step::SettingClock(link)
+            | Step::Syncing(link, _) => Some(link),
             Step::AwaitingServices | Step::Finished => None,
         }
     }
+}
+
+fn take_history_reply(link: Link, mut history: HistorySync, reply: Reply) -> Advance {
+    match history.take(reply)? {
+        Some(Taken::Waiting(samples)) => Ok((Step::Syncing(link, history), sampling(samples))),
+        Some(Taken::Answered(samples)) => request_history(link, history, samples),
+        None => unchanged(Step::Syncing(link, history)),
+    }
+}
+
+/// Sends the history's next request, or finishes once it has none.
+fn request_history(mut link: Link, history: HistorySync, samples: Vec<Sample>) -> Advance {
+    let Some(frame) = history.request() else {
+        return Ok((
+            Step::Finished,
+            Progress {
+                samples,
+                finished: true,
+                ..Progress::default()
+            },
+        ));
+    };
+    let requests = link.request(&frame);
+    let progress = Progress {
+        requests,
+        samples,
+        ..Progress::default()
+    };
+    Ok((Step::Syncing(link, history), progress))
 }
 
 fn bind_requests() -> Vec<Vec<u8>> {
@@ -281,6 +315,13 @@ fn requesting(requests: Vec<Request>) -> Progress {
     }
 }
 
+fn sampling(samples: Vec<Sample>) -> Progress {
+    Progress {
+        samples,
+        ..Progress::default()
+    }
+}
+
 fn finished() -> Progress {
     Progress {
         finished: true,
@@ -292,7 +333,8 @@ fn finished() -> Progress {
 mod tests {
     use super::*;
     use crate::appscomm::AckStatus;
-    use crate::readings::Sample;
+    use crate::readings::{Measurement, SleepStage};
+    use crate::time::UnixSeconds;
 
     const NOVEMBER_29_2026_10_AM: LocalDateTime = LocalDateTime {
         year: 2026,
@@ -328,6 +370,51 @@ mod tests {
     const BIND_END_ACKED: [u8; 8] = [0x6F, 0x01, 0x81, 0x02, 0x00, 0x94, 0x00, 0x8F];
     const INITIALISED: [u8; 7] = [0x6F, 0x94, 0x80, 0x01, 0x00, 0x01, 0x8F];
     const NOT_INITIALISED: [u8; 7] = [0x6F, 0x94, 0x80, 0x01, 0x00, 0x00, 0x8F];
+    const COUNTS_REQUEST: [u8; 7] = [0x6F, 0x52, 0x70, 0x01, 0x00, 0x00, 0x8F];
+    const SPORT_REQUEST: [u8; 8] = [0x6F, 0x54, 0x70, 0x02, 0x00, 0x00, 0x00, 0x8F];
+    const HEART_RATE_COUNT_REQUEST: [u8; 7] = [0x6F, 0x59, 0x70, 0x01, 0x00, 0x00, 0x8F];
+    const VISION_HEART_RATES_REQUEST: [u8; 8] = [0x6F, 0x5B, 0x70, 0x02, 0x00, 0x00, 0x00, 0x8F];
+    const DELETE_HEART_RATES_REQUEST: [u8; 7] = [0x6F, 0x5A, 0x71, 0x01, 0x00, 0x00, 0x8F];
+    const STRESS_REQUEST: [u8; 8] = [0x6F, 0x5F, 0x70, 0x02, 0x00, 0x00, 0x00, 0x8F];
+    const DELETE_STRESS_REQUEST: [u8; 7] = [0x6F, 0x5A, 0x71, 0x01, 0x00, 0x01, 0x8F];
+    const VISION_SLEEP_REQUEST: [u8; 8] = [0x6F, 0x56, 0x70, 0x02, 0x00, 0x00, 0x00, 0x8F];
+    const COUNTS: [u8; 16] = [
+        0x6F, 0x52, 0x80, 0x0A, 0x00, 0x02, 0x00, 0x03, 0x00, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00,
+        0x8F,
+    ];
+    const FIRST_SPORT_RECORD: [u8; 24] = [
+        0x6F, 0x54, 0x80, 0x12, 0x00, 0x01, 0x00, 0x80, 0xDB, 0x0B, 0x6B, 0xD2, 0x04, 0x00, 0x00,
+        0xC0, 0xDA, 0x00, 0x00, 0x7A, 0x03, 0x00, 0x00, 0x8F,
+    ];
+    const LAST_SPORT_RECORD: [u8; 24] = [
+        0x6F, 0x54, 0x80, 0x12, 0x00, 0x02, 0x00, 0x90, 0xE9, 0x0B, 0x6B, 0x37, 0x02, 0x00, 0x00,
+        0x08, 0x52, 0x00, 0x00, 0x90, 0x01, 0x00, 0x00, 0x8F,
+    ];
+    const VISION_HEART_RATE_COUNTS: [u8; 10] =
+        [0x6F, 0x59, 0x80, 0x04, 0x00, 0x02, 0x00, 0x01, 0x00, 0x8F];
+    const FIRST_HEART_RATE: [u8; 13] = [
+        0x6F, 0x5B, 0x80, 0x07, 0x00, 0x01, 0x00, 0xAC, 0xDC, 0x0B, 0x6B, 0x48, 0x8F,
+    ];
+    const LAST_HEART_RATE: [u8; 13] = [
+        0x6F, 0x5B, 0x80, 0x07, 0x00, 0x02, 0x00, 0xD8, 0xDD, 0x0B, 0x6B, 0x4B, 0x8F,
+    ];
+    const DELETE_ACKED: [u8; 8] = [0x6F, 0x01, 0x81, 0x02, 0x00, 0x5A, 0x00, 0x8F];
+    const STRESS_RECORD: [u8; 17] = [
+        0x6F, 0x5F, 0x80, 0x0B, 0x00, 0x01, 0x00, 0x04, 0xDF, 0x0B, 0x6B, 0x2C, 0x01, 0x2D, 0x00,
+        0x61, 0x8F,
+    ];
+    const SLEEP_START: [u8; 16] = [
+        0x6F, 0x56, 0x80, 0x0A, 0x00, 0x01, 0x00, 0xA0, 0x16, 0x0B, 0x6B, 0x10, 0x00, 0x00, 0x00,
+        0x8F,
+    ];
+    const DEEP_SLEEP: [u8; 16] = [
+        0x6F, 0x56, 0x80, 0x0A, 0x00, 0x02, 0x00, 0x24, 0x1A, 0x0B, 0x6B, 0x00, 0x00, 0x00, 0x00,
+        0x8F,
+    ];
+    const SLEEP_END: [u8; 16] = [
+        0x6F, 0x56, 0x80, 0x0A, 0x00, 0x03, 0x00, 0x8C, 0x75, 0x0B, 0x6B, 0x11, 0x00, 0x00, 0x00,
+        0x8F,
+    ];
 
     fn notified(value: &[u8]) -> Event {
         Event::Notified {
@@ -594,6 +681,26 @@ mod tests {
             reply("bind ended", &BIND_END_ACKED),
             reply("clock ack, first chunk", &[0x6F, 0x01, 0x81]),
             reply("clock set", &[0x02, 0x00, 0x04, 0x00, 0x8F]),
+            reply("counts", &COUNTS),
+            reply("first sport record, first chunk", &FIRST_SPORT_RECORD[..20]),
+            reply("first sport record", &FIRST_SPORT_RECORD[20..]),
+            (
+                "live heart rate during the history",
+                Event::Notified {
+                    characteristic: REMOTE_EVENTS_6006,
+                    value: vec![0x6F, 0xE2, 0x80, 0x01, 0x00, 0x4E, 0x8F],
+                },
+            ),
+            reply("last sport record", &LAST_SPORT_RECORD),
+            reply("heart rate counts", &VISION_HEART_RATE_COUNTS),
+            reply("first heart rate", &FIRST_HEART_RATE),
+            reply("last heart rate", &LAST_HEART_RATE),
+            reply("heart rates deleted", &DELETE_ACKED),
+            reply("stress record", &STRESS_RECORD),
+            reply("stress deleted", &DELETE_ACKED),
+            reply("sleep start", &SLEEP_START),
+            reply("deep sleep", &DEEP_SLEEP),
+            reply("sleep end", &SLEEP_END),
         ]
     }
 
@@ -667,6 +774,8 @@ mod tests {
             "live heart rate on 8004",
             "battery reply nobody asked for",
             "clock ack, first chunk",
+            "first sport record, first chunk",
+            "live heart rate during the history",
         ];
 
         assert_eq!(
@@ -676,25 +785,80 @@ mod tests {
     }
 
     #[test]
-    fn conversation_finishes_once_the_clock_is_set() {
+    fn conversation_reads_the_record_counts_once_the_clock_is_set() {
         assert_eq!(
-            progress_after("clock set"),
-            Some(Progress {
-                finished: true,
-                ..Progress::default()
-            })
+            progress_after("clock set").map(|progress| progress.requests),
+            Some(command(&COUNTS_REQUEST))
         );
     }
 
     #[test]
-    fn conversation_yields_no_samples() {
+    fn conversation_asks_the_next_history_once_each_read_is_answered() {
+        let labels = [
+            "counts",
+            "first sport record",
+            "last sport record",
+            "heart rate counts",
+            "last heart rate",
+            "heart rates deleted",
+            "stress record",
+            "stress deleted",
+            "deep sleep",
+        ];
+
+        assert_eq!(
+            labels.map(|label| progress_after(label).map(|progress| progress.requests)),
+            [
+                Some(command(&SPORT_REQUEST)),
+                Some(Vec::new()),
+                Some(command(&HEART_RATE_COUNT_REQUEST)),
+                Some(command(&VISION_HEART_RATES_REQUEST)),
+                Some(command(&DELETE_HEART_RATES_REQUEST)),
+                Some(command(&STRESS_REQUEST)),
+                Some(command(&DELETE_STRESS_REQUEST)),
+                Some(command(&VISION_SLEEP_REQUEST)),
+                Some(Vec::new()),
+            ]
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_with_the_last_sleep_record() {
+        assert_eq!(
+            progress_after("sleep end").map(|progress| progress.finished),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn conversation_turns_every_history_record_into_samples() {
         let samples = converse().map(|transcript| {
             transcript
                 .into_iter()
                 .flat_map(|(_, progress)| progress.samples)
                 .collect::<Vec<Sample>>()
         });
+        let at = |seconds, measurement| Sample {
+            start: UnixSeconds(seconds),
+            end: UnixSeconds(seconds),
+            measurement,
+        };
 
-        assert_eq!(samples, Ok(Vec::new()));
+        assert_eq!(
+            samples,
+            Ok(vec![
+                at(1_795_939_200, Measurement::StepCount(1_234)),
+                at(1_795_942_800, Measurement::StepCount(567)),
+                at(1_795_939_500, Measurement::HeartRate { bpm: 72 }),
+                at(1_795_939_800, Measurement::HeartRate { bpm: 75 }),
+                at(1_795_940_100, Measurement::Stress { score: 45 }),
+                at(1_795_940_100, Measurement::OxygenSaturation { percent: 97 }),
+                Sample {
+                    start: UnixSeconds(1_795_889_700),
+                    end: UnixSeconds(1_795_913_100),
+                    measurement: Measurement::Sleep(SleepStage::Deep),
+                },
+            ])
+        );
     }
 }

@@ -7,6 +7,7 @@ mod frame;
 mod history;
 mod link;
 mod session;
+mod sync;
 mod workouts;
 
 pub use commands::{
