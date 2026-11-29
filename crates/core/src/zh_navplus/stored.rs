@@ -1,7 +1,8 @@
 use super::Error;
 use super::clock::unpack_time;
 use super::report::{value_head, value_range};
-use crate::time::LocalDateTime;
+use crate::readings::{InstantOutOfRange, Measurement, Sample, instant_sample};
+use crate::time::{LocalDateTime, UtcOffset};
 
 const RECORDS_OFFSET: usize = 3;
 const BLOOD_PRESSURE_RECORD_LENGTH: usize = 7;
@@ -27,6 +28,34 @@ pub struct Spo2Reading {
 pub struct TemperatureReading {
     pub at: LocalDateTime,
     pub tenths_celsius: u16,
+}
+
+impl BloodPressureReading {
+    pub fn sample(&self, offset: UtcOffset) -> Result<Sample, InstantOutOfRange> {
+        let measurement = Measurement::BloodPressure {
+            systolic_mmhg: u16::from(self.systolic_mmhg),
+            diastolic_mmhg: u16::from(self.diastolic_mmhg),
+        };
+        instant_sample(self.at, offset, measurement)
+    }
+}
+
+impl Spo2Reading {
+    pub fn sample(&self, offset: UtcOffset) -> Result<Sample, InstantOutOfRange> {
+        let measurement = Measurement::OxygenSaturation {
+            percent: self.percent,
+        };
+        instant_sample(self.at, offset, measurement)
+    }
+}
+
+impl TemperatureReading {
+    pub fn sample(&self, offset: UtcOffset) -> Result<Sample, InstantOutOfRange> {
+        let measurement = Measurement::SkinTemperature {
+            deci_celsius: self.tenths_celsius,
+        };
+        instant_sample(self.at, offset, measurement)
+    }
 }
 
 /// The vendor states no unit or scale for the stress level.
@@ -99,6 +128,7 @@ fn record_time(time: [u8; 4]) -> LocalDateTime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::UnixSeconds;
 
     const NOVEMBER_29_2026_08_00: LocalDateTime = LocalDateTime {
         year: 2026,
@@ -194,6 +224,51 @@ mod tests {
                 length: 8,
                 minimum: 13
             })
+        );
+    }
+    #[test]
+    fn turns_stored_readings_into_instant_samples() {
+        let india = UtcOffset { minutes: 330 };
+        let samples = [
+            BloodPressureReading {
+                at: NOVEMBER_29_2026_08_00,
+                bpm: 70,
+                systolic_mmhg: 120,
+                diastolic_mmhg: 80,
+            }
+            .sample(india),
+            Spo2Reading {
+                at: NOVEMBER_29_2026_08_00,
+                percent: 97,
+            }
+            .sample(india),
+            TemperatureReading {
+                at: NOVEMBER_29_2026_08_00,
+                tenths_celsius: 342,
+            }
+            .sample(india),
+        ]
+        .map(|sample| sample.map(|sample| (sample.start, sample.measurement)));
+
+        assert_eq!(
+            samples,
+            [
+                Ok((
+                    UnixSeconds(1_795_919_400),
+                    Measurement::BloodPressure {
+                        systolic_mmhg: 120,
+                        diastolic_mmhg: 80
+                    }
+                )),
+                Ok((
+                    UnixSeconds(1_795_919_400),
+                    Measurement::OxygenSaturation { percent: 97 }
+                )),
+                Ok((
+                    UnixSeconds(1_795_919_400),
+                    Measurement::SkinTemperature { deci_celsius: 342 }
+                )),
+            ]
         );
     }
 }
