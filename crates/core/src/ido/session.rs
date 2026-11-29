@@ -556,9 +556,11 @@ mod tests {
     const SAVED_TODAY: &str = "020201ea070b1d010300000003780000000824000000";
     const TODAY_SPO2_START: &str = "33daaddaad0110000400030000010103008935";
     const TODAY_SPO2_STOP: &str = "33daaddaad011000040004000101010000cfd3";
-    const TODAY_SLEEP_START: &str = "33daaddaad01100004000500000701000066e6";
-    const TODAY_STEPS_START: &str = "33daaddaad0110000400070000080124004998";
-    const EARLIER_HEART_RATE_START: &str = "33daaddaad01100004000d0000030000000a88";
+    const TODAY_STRESS_START: &str = "33daaddaad011000040005000002010000235a";
+    const TODAY_STRESS_STOP: &str = "33daaddaad011000040006000102010000f028";
+    const TODAY_SLEEP_START: &str = "33daaddaad0110000400070000070100008586";
+    const TODAY_STEPS_START: &str = "33daaddaad011000040009000008012400c1aa";
+    const EARLIER_HEART_RATE_START: &str = "33daaddaad01100004000f000003000000e9e8";
 
     fn hex(text: &str) -> Vec<u8> {
         (0..text.len())
@@ -603,32 +605,42 @@ mod tests {
             health("spo2 stopped 1", "33daaddaad011900040004000101010000000000"),
             health("spo2 stopped 2", "3300000000000048c4"),
             written.clone(),
-            health("last night 1", "33daaddaad014700040005000007010000030028"),
+            health("stress today 1", "33daaddaad012e0004000500000201000004000d"),
+            health("stress today 2", "33001500000000ea070b1d680100000208000000"),
+            health("stress today 3", "3300230f000f650f6486e6"),
+            written.clone(),
+            health(
+                "stress stopped 1",
+                "33daaddaad011900040006000102010000000000",
+            ),
+            health("stress stopped 2", "33000000000000844b"),
+            written.clone(),
+            health("last night 1", "33daaddaad014700040007000007010000030028"),
             health("last night 2", "33002e000000000101ea070b1c171eea070b1d07"),
             health("last night 3", "3305c7011400fa0055006400030a020400520300"),
-            health("last night 4", "330038600e00000000021e032d01058fd9"),
+            health("last night 4", "330038600e00000000021e032d0105372e"),
             written.clone(),
             health(
                 "sleep stopped 1",
-                "33daaddaad011900040006000107010000000000",
+                "33daaddaad011900040008000107010000000000",
             ),
-            health("sleep stopped 2", "330000000000004a0b"),
+            health("sleep stopped 2", "3300000000000074da"),
             written.clone(),
-            health("steps today 1", "33daaddaad015100040007000008012400020024"),
+            health("steps today 1", "33daaddaad015100040009000008012400020024"),
             health("steps today 2", "3300380000000001ea070b1d00000f2b02000072"),
             health("steps today 3", "3306000090010000140000000200190000000000"),
             health("steps today 4", "330000000001a4010c12002c0109000187000406"),
-            health("steps today 5", "33005a000900635d"),
+            health("steps today 5", "33005a0009004296"),
             written.clone(),
             health(
                 "steps stopped 1",
-                "33daaddaad011900040008000108010000000000",
+                "33daaddaad01190004000a000108010000000000",
             ),
-            health("steps stopped 2", "33000000000000261b"),
+            health("steps stopped 2", "330000000000004f5b"),
             written.clone(),
             health(
                 "blood pressure today 1",
-                "33daaddaad013a0004000900000c01000002001b",
+                "33daaddaad013a0004000b00000c01000002001b",
             ),
             health(
                 "blood pressure today 2",
@@ -638,17 +650,17 @@ mod tests {
                 "blood pressure today 3",
                 "33060000000000000000000000000000794f1e76",
             ),
-            health("blood pressure today 4", "334c7fa5"),
+            health("blood pressure today 4", "334c96cf"),
             written.clone(),
             health(
                 "blood pressure stopped 1",
-                "33daaddaad01190004000a00010c010000000000",
+                "33daaddaad01190004000c00010c010000000000",
             ),
-            health("blood pressure stopped 2", "33000000000000e25e"),
+            health("blood pressure stopped 2", "33000000000000599e"),
             written.clone(),
             health(
                 "heart rate today 1",
-                "33daaddaad013c0004000b00000301780003001d",
+                "33daaddaad013c0004000d00000301780003001d",
             ),
             health(
                 "heart rate today 2",
@@ -658,17 +670,17 @@ mod tests {
                 "heart rate today 3",
                 "337814008c1e00a02800b42c01060000000048ff",
             ),
-            health("heart rate today 4", "33002d4bba0b"),
+            health("heart rate today 4", "33002d4bb182"),
             written.clone(),
             health(
                 "heart rate more days 1",
-                "33daaddaad01190004000c000103010000000000",
+                "33daaddaad01190004000e000103010000000000",
             ),
-            health("heart rate more days 2", "330000000000012a4f"),
+            health("heart rate more days 2", "33000000000001430f"),
             written.clone(),
             health(
                 "heart rate earlier 1",
-                "33daaddaad013a0004000d00000300000002001d",
+                "33daaddaad013a0004000f00000300000002001d",
             ),
             health(
                 "heart rate earlier 2",
@@ -678,13 +690,13 @@ mod tests {
                 "heart rate earlier 3",
                 "337814008c1e00a02800b42c010400000000405a",
             ),
-            health("heart rate earlier 4", "333dde5a"),
+            health("heart rate earlier 4", "333d3730"),
             written.clone(),
             health(
                 "heart rate stopped 1",
-                "33daaddaad01190004000e000103000000000000",
+                "33daaddaad011900040010000103000000000000",
             ),
-            health("heart rate stopped 2", "33000000000000171c"),
+            health("heart rate stopped 2", "3300000000000023ee"),
         ]
     }
 
@@ -759,9 +771,25 @@ mod tests {
     }
 
     #[test]
-    fn conversation_moves_on_to_sleep_once_no_more_spo2_days_are_pending() {
+    fn conversation_moves_on_to_stress_once_no_more_spo2_days_are_pending() {
         assert_eq!(
             requests_after_event("spo2 stopped 2"),
+            Some(vec![write_request(&hex(TODAY_STRESS_START))])
+        );
+    }
+
+    #[test]
+    fn conversation_stops_stress_once_its_record_arrived() {
+        assert_eq!(
+            requests_after_event("stress today 3"),
+            Some(vec![write_request(&hex(TODAY_STRESS_STOP))])
+        );
+    }
+
+    #[test]
+    fn conversation_moves_on_to_sleep_once_no_more_stress_days_are_pending() {
+        assert_eq!(
+            requests_after_event("stress stopped 2"),
             Some(vec![write_request(&hex(TODAY_SLEEP_START))])
         );
     }
@@ -779,7 +807,7 @@ mod tests {
         assert_eq!(
             converse().map(|(_, session)| session.saved_state()),
             Ok(Some(SavedState(hex(
-                "020201ea070b1d0105000000037b00000008260000000c02000000"
+                "020201ea070b1d01050000000204000000037b00000008260000000c02000000"
             ))))
         );
     }
@@ -825,7 +853,13 @@ mod tests {
             end: UnixSeconds(end),
             measurement: Measurement::Sleep(stage),
         };
+        let stress = |at, score| reading(at, Measurement::Stress { score });
         let heart_rate = |at, bpm| reading(at, Measurement::HeartRate { bpm });
+        let resting = |start, end| Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement: Measurement::RestingHeartRate { bpm: 58 },
+        };
         let blood_pressure = |at, systolic_mmhg, diastolic_mmhg| {
             let measurement = Measurement::BloodPressure {
                 systolic_mmhg,
@@ -839,6 +873,8 @@ mod tests {
             Ok(vec![
                 spo2(1_795_912_200, 96),
                 spo2(1_795_914_000, 97),
+                stress(1_795_912_200, 35),
+                stress(1_795_914_900, 100),
                 sleep(1_795_888_800, 1_795_890_600, SleepStage::Light),
                 sleep(1_795_890_600, 1_795_893_300, SleepStage::Deep),
                 sleep(1_795_893_300, 1_795_893_600, SleepStage::Awake),
@@ -848,8 +884,10 @@ mod tests {
                 blood_pressure(1_795_917_600, 118, 76),
                 heart_rate(1_795_923_000, 72),
                 heart_rate(1_795_923_300, 75),
+                resting(1_795_890_600, 1_795_977_000),
                 heart_rate(1_795_883_400, 64),
                 heart_rate(1_795_883_490, 61),
+                resting(1_795_804_200, 1_795_890_600),
             ])
         );
     }

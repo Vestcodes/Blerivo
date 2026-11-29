@@ -2,8 +2,8 @@ use super::state::ResumeOffsets;
 use super::{
     Error, HealthDataType, HealthQuery, HealthRecord, HealthReply, HistoryDay, LongFrame,
     decode_blood_pressure_day, decode_daily_activity, decode_health_reply, decode_health_size,
-    decode_heart_rate_day, decode_sleep, decode_spo2_day, health_size_request,
-    health_sync_start_request, health_sync_stop_request, spo2_samples,
+    decode_heart_rate_day, decode_sleep, decode_spo2_day, decode_stress_day, health_size_request,
+    health_sync_start_request, health_sync_stop_request, spo2_samples, stress_samples,
 };
 use crate::readings::Sample;
 use crate::session::SessionError;
@@ -14,8 +14,9 @@ const FROM_THE_FIRST_ITEM: u16 = 0;
 const TODAY: u8 = 0;
 
 /// The record types whose readings have documented units and times, in the order the vendor library syncs them.
-const SYNC_ORDER: [Synced; 5] = [
+const SYNC_ORDER: [Synced; 6] = [
     Synced::Spo2,
+    Synced::Stress,
     Synced::Sleep,
     Synced::DailyActivity,
     Synced::BloodPressure,
@@ -52,6 +53,7 @@ enum Stage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Synced {
     Spo2,
+    Stress,
     Sleep,
     DailyActivity,
     BloodPressure,
@@ -157,6 +159,7 @@ impl Synced {
     fn data_type(self) -> HealthDataType {
         match self {
             Synced::Spo2 => HealthDataType::Spo2,
+            Synced::Stress => HealthDataType::Stress,
             Synced::Sleep => HealthDataType::Sleep,
             Synced::DailyActivity => HealthDataType::DailyActivity,
             Synced::BloodPressure => HealthDataType::BloodPressure,
@@ -172,6 +175,7 @@ impl Synced {
         let bytes = &record.bytes;
         let samples = match self {
             Synced::Spo2 => spo2_samples(&decode_spo2_day(bytes)?, offset)?,
+            Synced::Stress => stress_samples(&decode_stress_day(bytes)?, offset)?,
             Synced::Sleep => decode_sleep(bytes)?.samples(offset)?,
             Synced::DailyActivity => daily_steps(record, offset)?,
             Synced::BloodPressure => decode_blood_pressure_day(bytes)?.samples(offset)?,
@@ -410,11 +414,25 @@ mod tests {
     }
 
     #[test]
-    fn starts_sleep_from_the_first_item_as_it_comes_by_count() {
-        let mut resume = saved(HealthDataType::Sleep, 9);
+    fn starts_todays_stress_from_its_saved_offset() {
+        let mut resume = saved(HealthDataType::Stress, 300);
 
         assert_eq!(
             start_after_stop(&NO_MORE_DAYS, &mut resume),
+            Some(vec![0x00, 0x02, 0x01, 0x2C, 0x01])
+        );
+    }
+
+    #[test]
+    fn starts_sleep_from_the_first_item_as_it_comes_by_count() {
+        let mut resume = saved(HealthDataType::Sleep, 9);
+        let mut sync = closing_sync(1, &mut resume);
+        let _ = sync.take(&reply(0x0004, 4, &NO_MORE_DAYS), &mut resume);
+        let _ = sync.take(&reply(0x0004, 5, &RECORD_HEADER), &mut resume);
+        let _ = sync.take(&reply(0x0004, 6, &NO_MORE_DAYS), &mut resume);
+
+        assert_eq!(
+            sync.request(&resume).map(|request| request.payload),
             Some(vec![0x00, 0x07, 0x01, 0x00, 0x00])
         );
     }
@@ -488,7 +506,7 @@ mod tests {
 
         assert_eq!(
             sync.request(&resume).map(|request| request.payload),
-            Some(vec![0x00, 0x07, 0x01, 0x00, 0x00])
+            Some(vec![0x00, 0x02, 0x01, 0x00, 0x00])
         );
     }
 
@@ -498,7 +516,7 @@ mod tests {
             .map(|synced| synced.data_type().code())
             .collect();
 
-        assert_eq!(order, vec![1, 7, 8, 12, 3]);
+        assert_eq!(order, vec![1, 2, 7, 8, 12, 3]);
     }
 
     #[test]

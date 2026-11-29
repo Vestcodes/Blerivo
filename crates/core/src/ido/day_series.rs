@@ -23,6 +23,10 @@ const RESTING_HEART_RATE_OFFSET: usize = 9;
 const ZONES_OFFSET: usize = 10;
 const ZONE_LENGTH: usize = 3;
 const ZONE_COUNT: usize = 5;
+const MINUTES_PER_DAY: u32 = 1_440;
+const LOWEST_STRESS_SCORE: u8 = 1;
+const HIGHEST_STRESS_SCORE: u8 = 100;
+const NO_RESTING_HEART_RATE: u8 = 0;
 const GAP_FILLER_OFFSET: u8 = 0xFF;
 const GAP_FILLER_VALUE: u8 = 0;
 
@@ -66,18 +70,33 @@ pub struct HeartRateDay {
 }
 
 impl HeartRateDay {
-    /// One instant reading per item; offsets count seconds.
+    /// One instant reading per item, offsets counting seconds, then the day's resting rate.
     pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
         let day = LocalDay {
             date: self.date,
             offset,
         };
         let clock = ItemClock::starting(day, self.start_second, TimeUnit::SECONDS)?;
-        let samples = timed_readings(&self.items, clock)?
+        let mut samples: Vec<Sample> = timed_readings(&self.items, clock)?
             .into_iter()
             .map(|(at, bpm)| reading_at(at, Measurement::HeartRate { bpm }))
             .collect();
+        samples.extend(self.resting_sample(day)?);
         Ok(samples)
+    }
+
+    /// The head's resting rate over its local day; 0 is no rate.
+    fn resting_sample(&self, day: LocalDay) -> Result<Option<Sample>, InstantOutOfRange> {
+        if self.resting_bpm == NO_RESTING_HEART_RATE {
+            return Ok(None);
+        }
+        Ok(Some(Sample {
+            start: day.instant(0).ok_or(InstantOutOfRange)?,
+            end: day.instant(MINUTES_PER_DAY).ok_or(InstantOutOfRange)?,
+            measurement: Measurement::RestingHeartRate {
+                bpm: self.resting_bpm,
+            },
+        }))
     }
 }
 
@@ -93,6 +112,28 @@ pub fn decode_spo2_day(record: &[u8]) -> Result<DaySeries, Error> {
 
 /// An SpO2 day as one instant reading per item; offsets count minutes.
 pub fn spo2_samples(day: &DaySeries, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+    minute_samples(day, offset, |percent| {
+        Some(Measurement::OxygenSaturation { percent })
+    })
+}
+
+/// A stress day as one instant reading per item; offsets count minutes, and a score outside 1 to 100 is no score.
+pub fn stress_samples(
+    day: &DaySeries,
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    minute_samples(day, offset, |score| {
+        (LOWEST_STRESS_SCORE..=HIGHEST_STRESS_SCORE)
+            .contains(&score)
+            .then_some(Measurement::Stress { score })
+    })
+}
+
+fn minute_samples(
+    day: &DaySeries,
+    offset: UtcOffset,
+    measurement: impl Fn(u8) -> Option<Measurement>,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
     let local_day = LocalDay {
         date: day.date,
         offset,
@@ -100,12 +141,12 @@ pub fn spo2_samples(day: &DaySeries, offset: UtcOffset) -> Result<Vec<Sample>, I
     let clock = ItemClock::starting(local_day, day.start_minute, TimeUnit::MINUTES)?;
     let samples = timed_readings(&day.items, clock)?
         .into_iter()
-        .map(|(at, percent)| reading_at(at, Measurement::OxygenSaturation { percent }))
+        .filter_map(|(at, value)| measurement(value).map(|found| reading_at(at, found)))
         .collect();
     Ok(samples)
 }
 
-/// Data type 2, laid out as SpO2; the vendor app shows the values as stress.
+/// Data type 2, laid out as SpO2; item values are 0 to 100 stress scores, 0 meaning no reading.
 pub fn decode_stress_day(record: &[u8]) -> Result<DaySeries, Error> {
     day_series(record, &SPO2_LAYOUT)
 }
@@ -333,6 +374,41 @@ mod tests {
             Ok(vec![
                 reading(1_795_923_030, Measurement::HeartRate { bpm: 72 }),
                 reading(1_795_923_075, Measurement::HeartRate { bpm: 75 }),
+                Sample {
+                    start: UnixSeconds(1_795_890_600),
+                    end: UnixSeconds(1_795_977_000),
+                    measurement: Measurement::RestingHeartRate { bpm: 58 }
+                },
+            ])
+        );
+    }
+
+    #[test]
+    fn skips_a_resting_rate_of_zero() {
+        let day = HeartRateDay {
+            date: date(),
+            start_second: 32_400,
+            resting_bpm: 0,
+            zones: Vec::new(),
+            items: Vec::new(),
+        };
+
+        assert_eq!(day.samples(INDIA), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn places_stress_scores_by_minutes_and_keeps_only_one_to_one_hundred() {
+        let day = DaySeries {
+            date: date(),
+            start_minute: 360,
+            items: items(&[(0, 35), (15, 0), (15, 101), (15, 100), (0xFF, 0)]),
+        };
+
+        assert_eq!(
+            stress_samples(&day, INDIA),
+            Ok(vec![
+                reading(1_795_912_200, Measurement::Stress { score: 35 }),
+                reading(1_795_914_900, Measurement::Stress { score: 100 }),
             ])
         );
     }
