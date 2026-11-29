@@ -10,6 +10,7 @@ mod message;
 mod packet;
 mod payload;
 mod properties;
+mod samples;
 mod sport;
 mod transfer;
 
@@ -45,6 +46,7 @@ pub use properties::{
     enable_auto_stress, enable_heart_rate_alert, monitor_real_time_data, read_battery, set_goals,
     set_user_profile,
 };
+pub use samples::activity_samples;
 pub use sport::{
     CurvePoint, SportCurve, SportHeartRate, SportPace, SportRecord, SportTotals,
     decode_sport_result, merge_sport_records,
