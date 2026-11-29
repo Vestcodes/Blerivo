@@ -24,6 +24,7 @@ const SEGMENT_MINUTE_OFFSET: usize = 1;
 const SEGMENT_STAGE_OFFSET: usize = 2;
 const SEGMENT_MINUTES_OFFSET: usize = 4;
 const SECTION_END_STAGE: u8 = 0xFF;
+const DEEP_STAGE: u8 = 1;
 const LAST_HOUR: u8 = 23;
 const LAST_MINUTE: u8 = 59;
 const NOON: MinuteOfDay = MinuteOfDay(720);
@@ -189,8 +190,16 @@ fn cywee_sections(segments: &[[u8; SEGMENT_LENGTH]]) -> Vec<Vec<SleepSegment>> {
         .collect::<Vec<_>>()
         .split(|bytes| bytes[SEGMENT_STAGE_OFFSET] == SECTION_END_STAGE)
         .filter(|section| !section.is_empty())
-        .map(|section| section.iter().map(|bytes| segment(bytes)).collect())
+        .map(|section| section.iter().map(|bytes| cywee_segment(bytes)).collect())
         .collect()
+}
+
+/// The EC parser floors the stage byte at deep, so 00 counts as deep.
+fn cywee_segment(bytes: &[u8; SEGMENT_LENGTH]) -> SleepSegment {
+    SleepSegment {
+        stage: sleep_stage(bytes[SEGMENT_STAGE_OFFSET].max(DEEP_STAGE)),
+        ..segment(bytes)
+    }
 }
 
 fn segments(bytes: &[u8]) -> Result<&[[u8; SEGMENT_LENGTH]], Error> {
@@ -443,6 +452,18 @@ mod tests {
                 vec![light(780, 40)],
             ]
         );
+    }
+
+    #[test]
+    fn counts_a_cywee_stage_00_as_deep() {
+        let mut sync = SleepSync::new(&FeatureBits::with(&[EB_STEPS_AND_EC_SLEEP])).unwrap();
+        let segment = [0xEC, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x1E];
+        for frame in [&[0xEC, 0x01, 0x07, 0xEA, 0x0B, 0x1D, 0x01][..], &segment] {
+            sync.push(frame).unwrap();
+        }
+        let nights = sync.push(&[0xEC, 0x03]).unwrap().unwrap();
+
+        assert_eq!(nights[0].sections[0][0].stage, SleepStage::Deep);
     }
 
     #[test]
