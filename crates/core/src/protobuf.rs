@@ -68,6 +68,35 @@ pub fn find_varint(fields: &[Field<'_>], number: u32) -> Option<u64> {
     })
 }
 
+/// Repeated scalars arrive one field each or, when packed, as one length-delimited run of varints.
+pub fn find_all_varints(fields: &[Field<'_>], number: u32) -> Result<Vec<u64>, Error> {
+    let mut values = Vec::new();
+    for field in fields.iter().filter(|field| field.number == number) {
+        match field.value {
+            WireValue::Varint(value) => values.push(value),
+            WireValue::LengthDelimited(packed) => values.extend(read_packed_varints(packed)?),
+            WireValue::Fixed64(_) | WireValue::Fixed32(_) => {}
+        }
+    }
+    Ok(values)
+}
+
+/// Undoes the zig-zag encoding of a `sint32`.
+pub fn find_sint32(fields: &[Field<'_>], number: u32) -> Option<i32> {
+    find_varint(fields, number).map(|value| {
+        let zigzag = value as u32;
+        ((zigzag >> 1) as i32) ^ -((zigzag & 1) as i32)
+    })
+}
+
+/// A `fixed32`, `sfixed32` or `float` as its raw little-endian bits.
+pub fn find_fixed32(fields: &[Field<'_>], number: u32) -> Option<u32> {
+    fields.iter().rev().find_map(|field| match field.value {
+        WireValue::Fixed32(value) if field.number == number => Some(value),
+        _ => None,
+    })
+}
+
 pub fn find_bytes<'a>(fields: &[Field<'a>], number: u32) -> Option<&'a [u8]> {
     fields.iter().rev().find_map(|field| match field.value {
         WireValue::LengthDelimited(bytes) if field.number == number => Some(bytes),
@@ -84,6 +113,15 @@ pub fn encode_varint_field(number: u32, value: u64, out: &mut Vec<u8>) {
 pub fn encode_sint32_field(number: u32, value: i32, out: &mut Vec<u8>) {
     let zigzag = ((value << 1) ^ (value >> 31)) as u32;
     encode_varint_field(number, u64::from(zigzag), out);
+}
+
+/// Writes a `fixed32`, `sfixed32` or `float` from its raw bits, little-endian.
+pub fn encode_fixed32_field(number: u32, value: u32, out: &mut Vec<u8>) {
+    encode_varint(
+        u64::from(number) << WIRE_TYPE_BITS | u64::from(FIXED32),
+        out,
+    );
+    out.extend_from_slice(&value.to_le_bytes());
 }
 
 pub fn find_all_bytes<'a>(fields: &[Field<'a>], number: u32) -> Vec<&'a [u8]> {
@@ -126,6 +164,16 @@ fn read_varint(bytes: &[u8]) -> Result<(u64, &[u8]), Error> {
     } else {
         Err(Error::Truncated)
     }
+}
+
+fn read_packed_varints(mut bytes: &[u8]) -> Result<Vec<u64>, Error> {
+    let mut values = Vec::new();
+    while !bytes.is_empty() {
+        let (value, rest) = read_varint(bytes)?;
+        values.push(value);
+        bytes = rest;
+    }
+    Ok(values)
 }
 
 fn read_value(wire_type: u8, bytes: &[u8]) -> Result<(WireValue<'_>, &[u8]), Error> {
@@ -178,6 +226,43 @@ mod tests {
         encode_sint32_field(2, -14, &mut out);
 
         assert_eq!(out, vec![0x10, 0x1B]);
+    }
+
+    #[test]
+    fn encodes_a_fixed32_field_little_endian() {
+        let mut out = Vec::new();
+        encode_fixed32_field(3, 1.0f32.to_bits(), &mut out);
+
+        assert_eq!(out, vec![0x1D, 0x00, 0x00, 0x80, 0x3F]);
+    }
+
+    #[test]
+    fn finds_the_last_fixed32_with_a_field_number() {
+        let fields = decode_fields(&[0x2D, 1, 0, 0, 0, 0x2D, 2, 0, 0, 0]).unwrap();
+
+        assert_eq!(find_fixed32(&fields, 5), Some(2));
+    }
+
+    #[test]
+    fn zigzag_decodes_a_negative_sint32() {
+        let fields = decode_fields(&[0x10, 0x1B]).unwrap();
+
+        assert_eq!(find_sint32(&fields, 2), Some(-14));
+    }
+
+    #[test]
+    fn collects_unpacked_and_packed_repeated_varints_in_order() {
+        let fields =
+            decode_fields(&[0x08, 0x01, 0x10, 0x07, 0x0A, 0x03, 0x02, 0x96, 0x01]).unwrap();
+
+        assert_eq!(find_all_varints(&fields, 1), Ok(vec![1, 2, 150]));
+    }
+
+    #[test]
+    fn rejects_a_packed_run_that_ends_mid_varint() {
+        let fields = decode_fields(&[0x0A, 0x01, 0x80]).unwrap();
+
+        assert_eq!(find_all_varints(&fields, 1), Err(Error::Truncated));
     }
 
     #[test]
