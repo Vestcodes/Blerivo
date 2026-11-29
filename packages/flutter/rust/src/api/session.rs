@@ -123,6 +123,9 @@ pub enum _KahaHistory {
     HeartRate,
     SkinTemperature,
     Spo2,
+    Stress,
+    Distance,
+    Calories,
 }
 
 /// NoiseFit binds a FitCloud watch on a new pairing and logs in on every later connect.
