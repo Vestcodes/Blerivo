@@ -1,6 +1,6 @@
 ---
 title: TouchGui
-description: Syncs steps, heart rate, sleep and SpO2.
+description: Syncs steps, distance, energy, heart rate, sleep, SpO2 and stress.
 type: reference
 ---
 
@@ -9,13 +9,17 @@ Found in Noise Evolve 2, ColorFit Pulse 2 and other NoiseFit “evolve” watche
 ## What it syncs
 
 - Steps
+- Distance
+- Active energy
 - Heart rate
+- Resting heart rate
 - Sleep
 - SpO2
+- Stress
 
 ## How a sync runs
 
-Exchange the MTU, read the device info and feature table, bind, set the clock, then pull the health history and end the sync. The watch hands over today's heart rate, steps and sleep, then each stored day of heart rate, steps and sleep, then SpO2.
+Exchange the MTU, read the device info and feature table, bind, set the clock, then pull the health history and end the sync. The watch hands over today's heart rate, steps and sleep, then each stored day of heart rate, steps and sleep, then SpO2, then stress.
 
 ## Constructor
 
@@ -28,6 +32,9 @@ It takes only `settings` and `saved_state`.
 ## Limits
 
 - Heart rate samples are single readings, not slots: each counts its minutes from the previous sample, and the first counts from the minute the day record starts at. Readings of 0 are dropped but their minutes still count. The vendor leaves that starting minute unconfirmed until a capture shows it.
+- Distance and active energy come from each steps slot, in metres and kilocalories. The day totals are not emitted, as the slots already sum to them.
+- The resting heart rate is the one in a heart rate day's header and covers that whole day. A value of 0 is read as none.
+- Stress is read only when the function table lists the stress sync and the watch holds stress records. Scores run 1 to 100; 0 is read as no value and anything above 100 is skipped.
 - The sync reads at most the stored days the configuration allows for each type.
 
 No platform limits are documented yet.

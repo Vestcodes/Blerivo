@@ -1,6 +1,6 @@
 ---
 title: ZH NavPlus
-description: Syncs steps, sleep, heart rate, SpO2, temperature and blood pressure.
+description: Syncs steps, sleep, heart rate, SpO2, stress, temperature and blood pressure.
 type: reference
 ---
 
@@ -12,6 +12,7 @@ Found in many older Noise watches. Brand names describe compatibility only.
 - Sleep
 - Heart rate
 - SpO2
+- Stress
 - Temperature
 - Blood pressure
 
@@ -29,4 +30,6 @@ It takes only `settings` and `saved_state`.
 
 ## Limits
 
+- Stress scores run 1 to 100; 0 is read as no value and anything above 100 is skipped.
+- Distance and active energy are not emitted: the daily step report carries neither, as the SDK works them out from the stored profile. The workout reports do carry them, but this sync does not read workouts.
 - The watch keeps no history depth to ask for, so `history_days` is ignored.
