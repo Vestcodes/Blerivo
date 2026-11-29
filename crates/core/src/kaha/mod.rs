@@ -16,6 +16,6 @@ pub use session::{
 };
 pub use sleep::{SleepSpan, decode_sleep_window, sleep_window_request};
 pub use steps::{
-    StepSample, TodaySteps, decode_five_minute_steps, decode_today_steps,
-    five_minute_steps_request, today_steps_request,
+    TodaySteps, decode_five_minute_steps, decode_today_steps, five_minute_steps_request,
+    today_steps_request,
 };

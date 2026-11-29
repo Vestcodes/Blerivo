@@ -30,6 +30,12 @@ pub struct HeartRateSample {
     pub bpm: u8,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StepSample {
+    pub starts_at: MinuteOfDay,
+    pub steps: u16,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
