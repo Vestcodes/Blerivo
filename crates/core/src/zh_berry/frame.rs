@@ -60,7 +60,7 @@ pub enum Initiator {
     Watch,
 }
 
-/// `[head 4][serial][event][type][length u16 LE][data]`; `frame_type` is 3 on protobuf, 2 on private.
+/// `[head 4][serial][event][type][length u16 LE][data]`; type is 3 on protobuf, 2 on private.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
     pub initiator: Initiator,
@@ -128,7 +128,8 @@ impl ChunkKind {
     }
 }
 
-/// `[kind 48 5A][length u16 LE][unread byte][data]`; `length` is read as the data alone, which the facts leave open.
+/// `[kind 48 5A][length u16 LE][unread byte][data]`; the facts leave open whether
+/// `length` counts the unread byte, so it is read as the data alone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileChunk {
     pub kind: ChunkKind,

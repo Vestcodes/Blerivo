@@ -39,7 +39,7 @@ impl From<u8> for SportDataType {
     }
 }
 
-/// `[start u32 LE][offset in quarter hours, i8][version, type][type, data type]`; `sport_type` stays raw.
+/// `[start u32 LE][quarter-hour offset i8][version, type][type, data type]`; type stays raw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SportId {
     pub started_at: UnixSeconds,

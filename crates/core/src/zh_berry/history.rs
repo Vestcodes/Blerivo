@@ -112,7 +112,7 @@ impl From<u64> for UploadOutcome {
     }
 }
 
-/// Sent by the watch once a file is through; success for a daily or sport file means it can be parsed.
+/// Sent by the watch once a file is through; success means the file can be parsed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UploadStatus {
     pub file_type: FileType,
