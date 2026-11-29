@@ -3,6 +3,7 @@ use super::Error;
 const HEADER: [u8; 2] = [0xFE, 0xEA];
 const HEADER_LENGTH: usize = 5;
 const FLAG_BEFORE_MTU_EXCHANGE: u8 = 0x10;
+const FLAG_AFTER_MTU_EXCHANGE: u8 = 0x20;
 const FLAG_INDEX: usize = 2;
 const LENGTH_INDEX: usize = 3;
 const COMMAND_INDEX: usize = 4;
@@ -11,6 +12,15 @@ const COMMAND_INDEX: usize = 4;
 pub struct Frame {
     pub command: u8,
     pub payload: Vec<u8>,
+}
+
+impl Frame {
+    /// A query's reply repeats its command and payload bytes (index, day, kind) before its own values.
+    pub fn answers(&self, query: &[u8]) -> bool {
+        decode_frame(query).is_ok_and(|query| {
+            query.command == self.command && self.payload.starts_with(&query.payload)
+        })
+    }
 }
 
 pub fn encode_frame(command: u8, payload: &[u8]) -> Result<Vec<u8>, Error> {
@@ -43,6 +53,14 @@ pub fn decode_frame(bytes: &[u8]) -> Result<Frame, Error> {
         command: bytes[COMMAND_INDEX],
         payload: bytes[HEADER_LENGTH..].to_vec(),
     })
+}
+
+/// The vendor app flags its frames 0x20 once writes are no longer cut into 20-byte chunks.
+pub fn mark_after_mtu_exchange(mut frame: Vec<u8>) -> Vec<u8> {
+    if let Some(flag) = frame.get_mut(FLAG_INDEX) {
+        *flag = FLAG_AFTER_MTU_EXCHANGE;
+    }
+    frame
 }
 
 /// The flag byte lends bit 0 as length bit 8 once the watch leaves the pre-MTU flag.
@@ -128,6 +146,43 @@ mod tests {
             decode_frame(&bytes).map(|frame| frame.payload.len()),
             Ok(251)
         );
+    }
+
+    #[test]
+    fn answers_a_query_whose_command_and_payload_it_repeats() {
+        let reply = Frame {
+            command: 0xB6,
+            payload: vec![0x01, 0x02, 0x51, 0x15],
+        };
+
+        assert!(reply.answers(&[0xFE, 0xEA, 0x10, 0x07, 0xB6, 0x01, 0x02]));
+    }
+
+    #[test]
+    fn does_not_answer_a_query_for_another_day() {
+        let reply = Frame {
+            command: 0xB6,
+            payload: vec![0x01, 0x02, 0x51, 0x15],
+        };
+
+        assert!(!reply.answers(&[0xFE, 0xEA, 0x10, 0x07, 0xB6, 0x01, 0x03]));
+    }
+
+    #[test]
+    fn does_not_answer_a_query_with_another_command() {
+        let reply = Frame {
+            command: 0x33,
+            payload: vec![0x01],
+        };
+
+        assert!(!reply.answers(&[0xFE, 0xEA, 0x10, 0x06, 0x59, 0x01]));
+    }
+
+    #[test]
+    fn flags_a_frame_0x20_after_the_mtu_exchange() {
+        let frame = mark_after_mtu_exchange(vec![0xFE, 0xEA, 0x10, 0x06, 0x5A, 0x00]);
+
+        assert_eq!(frame, vec![0xFE, 0xEA, 0x20, 0x06, 0x5A, 0x00]);
     }
 
     #[test]
