@@ -1,5 +1,5 @@
+use super::commands::{inquiry, request};
 use super::fields::{OPERATE_FIELD, SET, optional_number, required_number};
-use super::session::{inquiry, request};
 use super::{CommandId, Error, Sequence};
 use crate::protobuf::{
     Field, WireValue, decode_fields, encode_bytes_field, encode_varint_field, find_varint,

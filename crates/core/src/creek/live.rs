@@ -1,5 +1,5 @@
+use super::commands::{inquiry, request};
 use super::fields::{INQUIRE, OPERATE_FIELD, optional_number, required_number};
-use super::session::{inquiry, request};
 use super::{CommandId, Error, Sequence};
 use crate::protobuf::{decode_fields, encode_varint_field, find_all_bytes};
 use crate::time::LocalDateTime;

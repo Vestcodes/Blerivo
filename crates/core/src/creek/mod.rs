@@ -1,13 +1,19 @@
 //! Creek, the protocol behind NoiseFit's "creek" watches: protobuf-lite messages behind an 11-byte packet header.
 
+mod commands;
 mod error;
 mod fields;
 mod frame;
 mod health;
 mod live;
 mod records;
-mod session;
 
+pub use commands::{
+    BINDING, Battery, BatteryStatus, BindOutcome, BindReply, CONNECT_STATUS, DEVICE, DeviceInfo,
+    DeviceType, FirmwareVersion, TIME, WatchTime, bind_request, decode_bind_reply,
+    decode_device_info, decode_time_reply, decode_transfer_size, device_info_request,
+    set_time_request, time_request, transfer_size_request, unbind_request,
+};
 pub use error::Error;
 pub use frame::{
     CommandId, Message, MessageAssembler, Sequence, encode_bodiless_request, encode_request,
@@ -29,10 +35,4 @@ pub use records::{
     decode_activity_items, decode_heart_rate_head, decode_hrv_head, decode_low_heart_rates,
     decode_offset_values, decode_series_head, decode_sleep_head, decode_sleep_items,
     decode_spo2_head, decode_spo2_pulse_items,
-};
-pub use session::{
-    BINDING, Battery, BatteryStatus, BindOutcome, BindReply, CONNECT_STATUS, DEVICE, DeviceInfo,
-    DeviceType, FirmwareVersion, TIME, WatchTime, bind_request, decode_bind_reply,
-    decode_device_info, decode_time_reply, decode_transfer_size, device_info_request,
-    set_time_request, time_request, transfer_size_request, unbind_request,
 };
