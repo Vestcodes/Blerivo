@@ -20,13 +20,13 @@ export const platforms: Platform[] = [
   {
     name: 'KaHa',
     foundIn: 'many boAt watches',
-    syncs: ['Steps', 'Sleep', 'Heart rate', 'Skin temperature', 'SpO2'],
+    syncs: ['Steps', 'Sleep', 'Heart rate', 'Skin temperature', 'SpO2', 'Stress'],
     coverage: 'several',
   },
   {
     name: 'SMA',
     foundIn: 'boAt Wave, Lunar, Ultima and other lines',
-    syncs: ['Steps', 'Sleep', 'Heart rate', 'Blood pressure', 'Temperature', 'SpO2'],
+    syncs: ['Steps', 'Sleep', 'Heart rate', 'Blood pressure', 'Temperature', 'SpO2', 'Stress'],
     coverage: 'several',
   },
   {
@@ -82,13 +82,13 @@ export const platforms: Platform[] = [
   {
     name: 'YC/UTE',
     foundIn: 'boAt GloryFit and Crossbeats SmartFit watches',
-    syncs: ['Steps', 'Sleep', 'Heart rate', 'SpO2'],
+    syncs: ['Steps', 'Sleep', 'Heart rate', 'SpO2', 'Stress'],
     coverage: 'several',
   },
   {
     name: 'J-Style 1860',
     foundIn: 'the boAt Wanderer',
-    syncs: ['Steps', 'Sleep', 'Spot heart rate', 'SpO2'],
+    syncs: ['Steps', 'Sleep', 'Spot heart rate', 'SpO2', 'Stress', 'Heart-rate variability'],
     coverage: 'several',
   },
   {
