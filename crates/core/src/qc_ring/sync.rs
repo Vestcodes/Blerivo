@@ -8,13 +8,14 @@ use super::{
     step_samples, steps_request, temperature_series_request,
 };
 use crate::readings::{InstantOutOfRange, Sample};
-use crate::session::SessionError;
+use crate::session::{SessionError, TimerId};
 use crate::time::{LocalDateTime, LocalDay, UtcOffset};
 
 const TODAY: u8 = 0;
 const OLDEST_STEPS_DAY: u8 = 6;
 const OLDEST_HEART_RATE_DAY: u8 = 2;
 const OLDEST_TEMPERATURE_DAY: u8 = 7;
+const TEMPERATURE_TIMEOUT_MS: u32 = 5_000;
 const SECONDS_PER_DAY: u32 = 86_400;
 const RING_CLOCK: UtcOffset = UtcOffset { minutes: 0 };
 
@@ -104,6 +105,7 @@ pub(super) struct HistorySync {
     queries: VecDeque<HistoryQuery>,
     heart_rate_frames: HistoryReceiver,
     collected: Vec<Sample>,
+    answered: u32,
 }
 
 type Collected = Result<Transfer, SessionError>;
@@ -136,11 +138,32 @@ impl HistorySync {
             queries,
             heart_rate_frames: HistoryReceiver::default(),
             collected: Vec::new(),
+            answered: 0,
         })
     }
 
     pub(super) fn current_request(&self) -> Option<&Outgoing> {
         self.queries.front().map(|query| &query.request)
+    }
+
+    /// The vendor ends a temperature transfer after 5 s even when today's frame never arrives.
+    pub(super) fn current_timeout(&self) -> Option<u32> {
+        self.queries
+            .front()
+            .filter(|query| matches!(query.history, History::Temperature { .. }))
+            .map(|_| TEMPERATURE_TIMEOUT_MS)
+    }
+
+    /// Names the timer of the current request, so one started for an earlier request is told apart.
+    pub(super) fn current_timer(&self) -> TimerId {
+        TimerId(self.answered)
+    }
+
+    /// Ends the current transfer with what arrived so far.
+    pub(super) fn end_current(&mut self) -> Vec<Sample> {
+        self.queries.pop_front();
+        self.answered += 1;
+        std::mem::take(&mut self.collected)
     }
 
     /// The samples of the transfer that answers the current request once it ends, else `None`.
@@ -155,10 +178,7 @@ impl HistorySync {
         };
         match self.collect(history, reply)? {
             Transfer::Continues => Ok(None),
-            Transfer::Ends => {
-                self.queries.pop_front();
-                Ok(Some(std::mem::take(&mut self.collected)))
-            }
+            Transfer::Ends => Ok(Some(self.end_current())),
         }
     }
 
@@ -216,7 +236,7 @@ impl HistorySync {
         }
     }
 
-    /// One frame per day, oldest first; today's ends it (the vendor's 5 s fallback needs a timer the contract lacks).
+    /// One frame per day, oldest first; today's ends it, or the timeout when today's never comes.
     fn collect_temperature(&mut self, payload: &[u8]) -> Collected {
         let series = decode_temperature_series(payload)?;
         self.collected
