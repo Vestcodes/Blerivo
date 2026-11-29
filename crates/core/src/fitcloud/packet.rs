@@ -11,6 +11,19 @@ pub struct Packet {
     pub value: Vec<u8>,
 }
 
+impl Packet {
+    /// The value, once the packet is known to be `command`/`key`.
+    pub(super) fn value_of(&self, command: u8, key: u8) -> Result<&[u8], Error> {
+        if (self.command, self.key) != (command, key) {
+            return Err(Error::UnexpectedPacket {
+                command: self.command,
+                key: self.key,
+            });
+        }
+        Ok(&self.value)
+    }
+}
+
 /// `[command][version 00][key][value length u16 BE][value]`; the phone sends one key per packet.
 pub fn encode_packet(command: u8, key: u8, value: &[u8]) -> Result<Vec<u8>, Error> {
     let length = u16::try_from(value.len()).map_err(|_| Error::PayloadTooLong {
@@ -87,6 +100,23 @@ mod tests {
         assert_eq!(
             encode_packet(0x02, 0x50, &vec![0; 65_536]),
             Err(Error::PayloadTooLong { length: 65_536 })
+        );
+    }
+
+    #[test]
+    fn rejects_a_packet_with_another_command_or_key() {
+        let packet = Packet {
+            command: 0x02,
+            key: 0x1C,
+            value: vec![],
+        };
+
+        assert_eq!(
+            packet.value_of(0x02, 0x21),
+            Err(Error::UnexpectedPacket {
+                command: 0x02,
+                key: 0x1C
+            })
         );
     }
 
