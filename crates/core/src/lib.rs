@@ -2,6 +2,7 @@
 
 pub mod eastapex;
 pub mod identify;
+pub mod ido;
 pub mod kaha;
 pub mod moyoung;
 pub mod protobuf;
