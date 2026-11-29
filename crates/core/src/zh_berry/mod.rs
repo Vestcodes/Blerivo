@@ -4,11 +4,12 @@ mod error;
 mod frame;
 mod history;
 mod private;
+mod records;
 mod sewear;
 mod sport;
 mod transfer;
 
-pub use crate::zh_common::{BatteryStatus, ChargeState};
+pub use crate::zh_common::{BatteryStatus, ChargeState, SleepSession, SleepSpan};
 pub use error::Error;
 pub use frame::{
     Ask, ChunkKind, Event, FileChunk, FileHeader, FileType, Frame, Initiator, Packet, StreamReader,
@@ -24,6 +25,11 @@ pub use private::{
     BindStatus, Binding, DeviceIdentity, ProtocolInfo, SUPPORTED_PROTOCOL_VERSION, UserIdentity,
     Version, bind_command, bind_success_command, decode_bind_status, decode_bind_success_status,
     decode_device_identity, decode_protocol_info, get_protocol_command, set_user_id_command,
+};
+pub use records::{
+    ActivityDurationDay, ActivityShare, CategoryShares, DailyActivity, FitnessRecord, HeartRateDay,
+    SleepRecord, SleepType, Spo2Day, SpotSpo2, StageTotal, StandingDay, StressDay, WaterIntake,
+    decode_fitness_record, find_fitness_record,
 };
 pub use sewear::{
     CommandId, DeviceInfo, decode_battery, decode_device_info, get_battery_command,
