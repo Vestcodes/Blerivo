@@ -1,5 +1,6 @@
 use super::heart_rate::decode_spot_heart_rate;
 use super::history::{History, history_continue_command, history_start_command};
+use super::sleep::decode_sleep;
 use super::steps::decode_steps;
 use super::vitals::decode_spo2;
 use crate::jstyle::{Error, HistoryBatch, is_reply_to};
@@ -9,11 +10,15 @@ use crate::time::{LocalDateTime, UtcOffset};
 
 const NOTIFICATIONS_BEFORE_CONTINUE: u8 = 50;
 
-/// The vendor app's order without sleep, whose sample period is unknown, and vitals, whose units are not stated.
-const SYNC_ORDER: [HistoryRead; 3] = [
+/// The vendor app's order without vitals, whose units are not stated.
+const SYNC_ORDER: [HistoryRead; 4] = [
     HistoryRead {
         history: History::Steps,
         samples: step_samples,
+    },
+    HistoryRead {
+        history: History::Sleep,
+        samples: sleep_samples,
     },
     HistoryRead {
         history: History::SpotHeartRate,
@@ -133,6 +138,11 @@ fn step_samples(notification: &[u8], offset: UtcOffset) -> Result<SampleBatch, S
     Ok(sample_batch(batch, |record| record.samples(offset))?)
 }
 
+fn sleep_samples(notification: &[u8], offset: UtcOffset) -> Result<SampleBatch, SessionError> {
+    let batch = decode_sleep(notification)?;
+    Ok(sample_batch(batch, |record| record.samples(offset))?)
+}
+
 fn heart_rate_samples(notification: &[u8], offset: UtcOffset) -> Result<SampleBatch, SessionError> {
     let batch = decode_spot_heart_rate(notification)?;
     Ok(sample_batch(batch, |record| {
@@ -166,7 +176,11 @@ fn sample_batch<T>(
 mod tests {
     use super::*;
 
-    const SPOT_HEART_RATE: [u8; 10] = [0x55, 0x04, 0x00, 0x26, 0x11, 0x29, 0x08, 0x15, 0x30, 0x48];
+    const SLEEP_AT_23: [u8; 34] = [
+        0x53, 0x01, 0x00, 0x26, 0x11, 0x28, 0x23, 0x00, 0x00, 0x01, 0x0A, 0xFF, 0xFF, 0xFF, 0xFF,
+        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        0xFF, 0xFF, 0xFF, 0xFF,
+    ];
     const STEPS: [u8; 25] = [
         0x52, 0x01, 0x00, 0x26, 0x11, 0x29, 0x08, 0x00, 0x00, 0x23, 0x01, 0xD2, 0x04, 0xC8, 0x00,
         0x14, 0x19, 0x1E, 0x23, 0x28, 0x2D, 0x32, 0x2E, 0x00, 0x00,
@@ -222,7 +236,7 @@ mod tests {
     #[test]
     fn counts_each_history_from_zero() {
         let mut notifications = steps_without_end(49);
-        notifications.extend([STEPS_END.as_slice(), SPOT_HEART_RATE.as_slice()]);
+        notifications.extend([STEPS_END.as_slice(), SLEEP_AT_23.as_slice()]);
 
         assert_eq!(next_after(&notifications), Some(Next::Listen));
     }

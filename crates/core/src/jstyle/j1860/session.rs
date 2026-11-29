@@ -178,7 +178,7 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::readings::{Measurement, Sample};
+    use crate::readings::{Measurement, Sample, SleepStage};
     use crate::time::UnixSeconds;
 
     const SERVICE: Uuid = Uuid::short(0xFFF0);
@@ -330,6 +330,12 @@ mod tests {
         0x52, 0x01, 0x00, 0x26, 0x11, 0x29, 0x08, 0x00, 0x00, 0x23, 0x01, 0xD2, 0x04, 0xC8, 0x00,
         0x14, 0x19, 0x1E, 0x23, 0x28, 0x2D, 0x32, 0x2E, 0x00, 0x00,
     ];
+    /// Movement 10, 50 and FF from 23:00 on the 28th.
+    const SLEEP_AT_23: [u8; 34] = [
+        0x53, 0x01, 0x00, 0x26, 0x11, 0x28, 0x23, 0x00, 0x00, 0x03, 0x0A, 0x32, 0xFF, 0xFF, 0xFF,
+        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        0xFF, 0xFF, 0xFF, 0xFF,
+    ];
     const HEART_RATE_AT_8_15_THEN_END: [u8; 12] = [
         0x55, 0x04, 0x00, 0x26, 0x11, 0x29, 0x08, 0x15, 0x30, 0x48, 0x55, 0xFF,
     ];
@@ -351,6 +357,9 @@ mod tests {
             ("steps asked", Event::Written(FFF6)),
             ("steps", reply(&STEPS_AT_8)),
             ("steps end", reply(&[0x52, 0xFF])),
+            ("sleep asked", Event::Written(FFF6)),
+            ("sleep", reply(&SLEEP_AT_23)),
+            ("sleep end", reply(&[0x53, 0xFF])),
             ("heart rates asked", Event::Written(FFF6)),
             ("stray battery reply", reply(&[0x13, 0x55])),
             ("heart rates", reply(&HEART_RATE_AT_8_15_THEN_END)),
@@ -399,9 +408,20 @@ mod tests {
     }
 
     #[test]
-    fn conversation_asks_for_spot_heart_rates_once_steps_end() {
+    fn conversation_asks_for_sleep_once_steps_end() {
         assert_eq!(
             progress_after("steps end").map(|progress| progress.requests),
+            Some(vec![write(&[
+                0x53, 0x00, 0x00, 0x00, 0x26, 0x11, 0x29, 0x19, 0x30, 0x05, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x01
+            ])])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_spot_heart_rates_once_sleep_ends() {
+        assert_eq!(
+            progress_after("sleep end").map(|progress| progress.requests),
             Some(vec![write(&[
                 0x55, 0x00, 0x00, 0x00, 0x26, 0x11, 0x29, 0x19, 0x30, 0x05, 0x00, 0x00, 0x00, 0x00,
                 0x00, 0x03
@@ -453,6 +473,7 @@ mod tests {
                 .flat_map(|(_, progress)| progress.samples)
                 .collect::<Vec<_>>()
         });
+        let sleep = Measurement::Sleep;
 
         assert_eq!(
             samples,
@@ -467,6 +488,9 @@ mod tests {
                 minute_steps(7, 46),
                 minute_steps(8, 0),
                 minute_steps(9, 0),
+                sample(1_795_887_000, 1_795_887_300, sleep(SleepStage::Deep)),
+                sample(1_795_887_300, 1_795_887_600, sleep(SleepStage::Rem)),
+                sample(1_795_887_600, 1_795_887_900, sleep(SleepStage::Awake)),
                 sample(
                     1_795_920_330,
                     1_795_920_330,
