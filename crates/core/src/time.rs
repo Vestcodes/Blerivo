@@ -11,6 +11,17 @@ const MONTHS_PER_YEAR: i64 = 12;
 const DAYS_PER_COMMON_YEAR: i64 = 365;
 const YEARS_PER_LEAP_CYCLE: i64 = 4;
 const YEARS_PER_CENTURY: i64 = 100;
+const DAYS_PER_WEEK: i64 = 7;
+const DAYS_FROM_MONDAY_TO_EPOCH_THURSDAY: i64 = 3;
+const WEEK_FROM_MONDAY: [Weekday; 7] = [
+    Weekday::Monday,
+    Weekday::Tuesday,
+    Weekday::Wednesday,
+    Weekday::Thursday,
+    Weekday::Friday,
+    Weekday::Saturday,
+    Weekday::Sunday,
+];
 
 /// Minutes since local midnight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -35,6 +46,12 @@ pub struct LocalDate {
 }
 
 impl LocalDate {
+    pub fn weekday(&self) -> Weekday {
+        let days_from_monday = (self.days_since_epoch() + DAYS_FROM_MONDAY_TO_EPOCH_THURSDAY)
+            .rem_euclid(DAYS_PER_WEEK);
+        WEEK_FROM_MONDAY[days_from_monday as usize]
+    }
+
     /// Days since 1970-01-01 in the proleptic Gregorian calendar (Howard Hinnant's days_from_civil).
     fn days_since_epoch(&self) -> i64 {
         let month = i64::from(self.month);
@@ -48,6 +65,23 @@ impl LocalDate {
             - year_of_era / YEARS_PER_CENTURY
             + day_of_year;
         era * DAYS_PER_ERA + day_of_era - DAYS_FROM_YEAR_ZERO_TO_EPOCH
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Weekday {
+    Monday = 0,
+    Tuesday = 1,
+    Wednesday = 2,
+    Thursday = 3,
+    Friday = 4,
+    Saturday = 5,
+    Sunday = 6,
+}
+
+impl Weekday {
+    pub fn days_from_monday(self) -> u8 {
+        self as u8
     }
 }
 
@@ -151,6 +185,33 @@ mod tests {
             day(2026, 11, 29, INDIA).instant(24 * 60),
             Some(UnixSeconds(1_795_977_000))
         );
+    }
+
+    #[test]
+    fn names_the_weekday_of_a_date() {
+        let date = LocalDate {
+            year: 2026,
+            month: 11,
+            day: 29,
+        };
+
+        assert_eq!(date.weekday(), Weekday::Sunday);
+    }
+
+    #[test]
+    fn names_the_weekday_of_a_date_before_1970() {
+        let date = LocalDate {
+            year: 1969,
+            month: 12,
+            day: 31,
+        };
+
+        assert_eq!(date.weekday(), Weekday::Wednesday);
+    }
+
+    #[test]
+    fn counts_sunday_six_days_from_monday() {
+        assert_eq!(Weekday::Sunday.days_from_monday(), 6);
     }
 
     #[test]
