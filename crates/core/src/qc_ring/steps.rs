@@ -1,6 +1,8 @@
 use super::bcd::from_bcd;
 use super::{Error, Payload, encode_command_frame};
-use crate::readings::{InstantOutOfRange, Measurement, Sample, SlotReading, slot_samples};
+use crate::readings::{
+    InstantOutOfRange, Measurement, Sample, SlotReading, kilocalories_from_calories, slot_samples,
+};
 use crate::time::{LocalDate, LocalDay, MinuteOfDay, UtcOffset};
 
 const GET_STEPS: u8 = 0x43;
@@ -33,6 +35,21 @@ impl SlotReading for StepRecord {
 
     fn measurement(&self) -> Measurement {
         Measurement::StepCount(u32::from(self.steps))
+    }
+}
+
+/// The record's energy, which covers the same quarter hour as its steps.
+struct QuarterHourEnergy(StepRecord);
+
+impl SlotReading for QuarterHourEnergy {
+    fn starts_at(&self) -> MinuteOfDay {
+        self.0.starts_at
+    }
+
+    fn measurement(&self) -> Measurement {
+        Measurement::ActiveEnergy {
+            kilocalories: kilocalories_from_calories(u32::from(self.0.calories)),
+        }
     }
 }
 
@@ -98,7 +115,7 @@ fn decode_step_record(payload: &Payload) -> Result<StepFrame, Error> {
     })
 }
 
-/// Anchors each quarter hour on its record's own date.
+/// Anchors each quarter hour's steps and energy on its record's own date; the distance's unit is only inferred.
 pub fn step_samples(
     records: &[StepRecord],
     offset: UtcOffset,
@@ -110,7 +127,13 @@ pub fn step_samples(
                 date: record.date,
                 offset,
             };
-            slot_samples(day, std::slice::from_ref(record), SLOT_MINUTES)
+            let mut samples = slot_samples(day, std::slice::from_ref(record), SLOT_MINUTES)?;
+            samples.extend(slot_samples(
+                day,
+                &[QuarterHourEnergy(*record)],
+                SLOT_MINUTES,
+            )?);
+            Ok(samples)
         })
         .collect::<Result<Vec<_>, _>>()
         .map(|days| days.concat())
@@ -211,20 +234,38 @@ mod tests {
         };
         let records = [november_28_eight_am, NOVEMBER_29_EIGHT_AM];
 
+        let starts = step_samples(&records, UtcOffset { minutes: 330 }).map(|samples| {
+            samples
+                .iter()
+                .map(|sample| sample.start.0)
+                .collect::<Vec<_>>()
+        });
+
         assert_eq!(
-            step_samples(&records, UtcOffset { minutes: 330 }),
+            starts,
             Ok(vec![
-                Sample {
-                    start: UnixSeconds(1_795_833_000),
-                    end: UnixSeconds(1_795_833_900),
-                    measurement: Measurement::StepCount(100),
-                },
-                Sample {
-                    start: UnixSeconds(1_795_919_400),
-                    end: UnixSeconds(1_795_920_300),
-                    measurement: Measurement::StepCount(100),
-                },
+                1_795_833_000,
+                1_795_833_000,
+                1_795_919_400,
+                1_795_919_400
             ])
+        );
+    }
+
+    #[test]
+    fn turns_a_quarter_hours_thousandths_of_a_kilocalorie_into_rounded_energy() {
+        let record = StepRecord {
+            calories: 1_500,
+            ..NOVEMBER_29_EIGHT_AM
+        };
+
+        assert_eq!(
+            step_samples(&[record], UtcOffset { minutes: 330 }).map(|samples| samples[1]),
+            Ok(Sample {
+                start: UnixSeconds(1_795_919_400),
+                end: UnixSeconds(1_795_920_300),
+                measurement: Measurement::ActiveEnergy { kilocalories: 2 },
+            })
         );
     }
 
