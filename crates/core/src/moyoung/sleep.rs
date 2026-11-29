@@ -79,6 +79,19 @@ pub fn past_sleep_samples(
     samples_until(night, records, None)
 }
 
+/// How many midnights a night's records cross, which dates a night from the day it ends.
+pub fn midnights_crossed(records: &[SleepRecord]) -> u16 {
+    records
+        .windows(2)
+        .filter(|pair| starts_next_day(pair[0].starts_at, pair[1].starts_at))
+        .count() as u16
+}
+
+/// A record that starts earlier on the clock than the one before it starts on the next day.
+fn starts_next_day(previous: MinuteOfDay, next: MinuteOfDay) -> bool {
+    next < previous
+}
+
 fn samples_until(
     night: LocalDay,
     records: &[SleepRecord],
@@ -114,7 +127,7 @@ fn record_instants(
     records
         .iter()
         .map(|record| {
-            if previous.is_some_and(|previous| record.starts_at < previous) {
+            if previous.is_some_and(|previous| starts_next_day(previous, record.starts_at)) {
                 day_offset += MINUTES_PER_DAY;
             }
             previous = Some(record.starts_at);
@@ -205,6 +218,24 @@ mod tests {
             ),
             Ok(vec![])
         );
+    }
+
+    #[test]
+    fn counts_the_midnight_a_night_crosses() {
+        let records = [
+            record(SleepStage::Light, 1_390),
+            record(SleepStage::Deep, 65),
+            record(SleepStage::Awake, 390),
+        ];
+
+        assert_eq!(midnights_crossed(&records), 1);
+    }
+
+    #[test]
+    fn counts_no_midnight_for_records_starting_at_the_same_minute() {
+        let records = [record(SleepStage::Light, 65), record(SleepStage::Deep, 65)];
+
+        assert_eq!(midnights_crossed(&records), 0);
     }
 
     #[test]
