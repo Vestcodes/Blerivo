@@ -47,7 +47,7 @@ export const platforms: Platform[] = [
   {
     name: 'IDO V3',
     foundIn: 'Noise ColorFit Pro watches, NoiseFit Assist and boAt ProGear',
-    syncs: ['SpO2', 'Stress', 'Sleep', 'Steps', 'Blood pressure', 'Heart rate', 'Resting heart rate'],
+    syncs: ['SpO2', 'Stress', 'Sleep', 'Steps', 'Distance', 'Active energy', 'Blood pressure', 'Heart rate', 'Resting heart rate'],
   },
   {
     name: 'TouchGui',
@@ -94,7 +94,7 @@ export const platforms: Platform[] = [
   {
     name: 'Ryeex',
     foundIn: 'NoiseFit’s Ryeex Wear watches',
-    syncs: ['Steps', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Sleep'],
+    syncs: ['Steps', 'Distance', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Sleep'],
     note: `A first bind ${iosCannotReadAddress}.`,
   },
   {
@@ -105,6 +105,6 @@ export const platforms: Platform[] = [
   {
     name: 'Creek',
     foundIn: 'NoiseFit’s “creek” watches',
-    syncs: ['Heart rate', 'Resting heart rate', 'Stress', 'Steps', 'Distance', 'Active energy'],
+    syncs: ['Heart rate', 'Resting heart rate', 'Stress', 'SpO2', 'Sleep', 'Steps', 'Distance', 'Active energy'],
   },
 ];
