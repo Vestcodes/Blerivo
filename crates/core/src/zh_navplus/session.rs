@@ -6,6 +6,8 @@ use super::frame::{ChecksumMode, FrameAssembler, decode_frame};
 use super::link::{Link, Pacing};
 use super::report::{Report, decode_report};
 use super::sync::report_samples;
+use super::wear_link::{PROTOBUF_CONTROL, PROTOBUF_REPLIES, SPORT_RECORDS, WearChannel};
+use super::workouts::{Taken, WorkoutSync};
 use crate::session::{
     Characteristic, Event, Progress, Request, SavedState, Session, SessionError, Uuid,
 };
@@ -14,9 +16,6 @@ use crate::time::{LocalDateTime, UtcOffset};
 const BIG_DATA_SERVICE: Uuid = Uuid::short(0x2001);
 const LEGACY_REPLIES: Uuid = Uuid::short(0x0003);
 const BIG_DATA_REPLIES: Uuid = Uuid::short(0x2003);
-const PROTOBUF_REPLIES: Uuid = Uuid(0x1618_6F01_0000_1000_8000_0080_7F9B_34FB);
-const PROTOBUF_CONTROL: Uuid = Uuid(0x1618_6F02_0000_1000_8000_0080_7F9B_34FB);
-const SPORT_RECORDS: Uuid = Uuid(0x1618_6F03_0000_1000_8000_0080_7F9B_34FB);
 const UPLOAD_CONTROL: Uuid = Uuid(0x1618_6F04_0000_1000_8000_0080_7F9B_34FB);
 const SUBSCRIPTION_ORDER: [Uuid; 6] = [
     LEGACY_REPLIES,
@@ -76,18 +75,20 @@ pub struct SessionConfig {
     pub pairing: Pairing,
 }
 
-/// One ZH NavPlus daily sync: bind, set the clock, then take the reports the watch pushes until it is done.
+/// One ZH NavPlus sync: bind, set the clock, take the reports the watch pushes, then its stored workouts.
 pub struct ZhNavPlusSession {
     config: SessionConfig,
     replies: FrameAssembler,
     step: Step,
     bound: bool,
+    workouts: Option<WearChannel>,
 }
 
 enum Step {
     AwaitingServices,
     Binding(Link),
     Syncing(Link),
+    TakingWorkouts(Box<WorkoutSync>),
     Finished,
 }
 
@@ -95,7 +96,7 @@ impl Step {
     fn hears(&self, characteristic: Characteristic) -> bool {
         match self {
             Step::Binding(link) | Step::Syncing(link) => link.hears(characteristic),
-            Step::AwaitingServices | Step::Finished => false,
+            Step::AwaitingServices | Step::TakingWorkouts(_) | Step::Finished => false,
         }
     }
 }
@@ -116,6 +117,7 @@ impl ZhNavPlusSession {
             replies: FrameAssembler::default(),
             step: Step::AwaitingServices,
             bound: false,
+            workouts: None,
         }
     }
 
@@ -124,6 +126,16 @@ impl ZhNavPlusSession {
             (Step::Finished, _) => Ok((Step::Finished, finished())),
             (Step::AwaitingServices, Event::Connected { characteristics }) => {
                 self.connect(&characteristics)
+            }
+            (
+                Step::TakingWorkouts(mut sync),
+                Event::Notified {
+                    characteristic,
+                    value,
+                },
+            ) if sync.hears(characteristic) => {
+                let taken = sync.take(characteristic, &value)?;
+                Ok(continue_workouts(sync, taken))
             }
             (
                 step,
@@ -136,8 +148,9 @@ impl ZhNavPlusSession {
         }
     }
 
-    fn connect(&self, characteristics: &[Characteristic]) -> Advance {
+    fn connect(&mut self, characteristics: &[Characteristic]) -> Advance {
         let link = open_link(characteristics)?;
+        self.workouts = WearChannel::find(characteristics);
         let subscriptions = SUBSCRIPTION_ORDER
             .iter()
             .filter_map(|uuid| find(characteristics, *uuid))
@@ -169,6 +182,7 @@ impl ZhNavPlusSession {
     fn take_report(&mut self, step: Step, report: Report) -> Advance {
         match (step, report) {
             (Step::Binding(link), Report::Bind(answer)) => self.bound(link, answer),
+            (Step::Syncing(_), Report::SyncComplete) => self.take_workouts(),
             (Step::Syncing(link), report) => take_upload(link, report, self.config.offset),
             (step, _) => unchanged(step),
         }
@@ -183,6 +197,15 @@ impl ZhNavPlusSession {
             BindAnswer::Refused => Err(Error::BindRefused.into()),
             BindAnswer::NotBound => Err(Error::NotBound.into()),
         }
+    }
+
+    /// The workouts follow the daily reports; a watch without the protobuf service has none.
+    fn take_workouts(&self) -> Advance {
+        let Some(channel) = self.workouts else {
+            return Ok((Step::Finished, finished()));
+        };
+        let (sync, taken) = WorkoutSync::start(channel)?;
+        Ok(continue_workouts(Box::new(sync), taken))
     }
 
     /// set_time is all the vendor app sends before the watch pushes its stored reports.
@@ -211,7 +234,6 @@ impl Session for ZhNavPlusSession {
 
 fn take_upload(mut link: Link, report: Report, offset: UtcOffset) -> Advance {
     match report {
-        Report::SyncComplete => Ok((Step::Finished, finished())),
         Report::DeviceAnswer(_) => {
             let requests = link.answered();
             Ok((Step::Syncing(link), requesting(requests)))
@@ -224,6 +246,20 @@ fn take_upload(mut link: Link, report: Report, offset: UtcOffset) -> Advance {
             Ok((Step::Syncing(link), progress))
         }
     }
+}
+
+fn continue_workouts(sync: Box<WorkoutSync>, taken: Taken) -> (Step, Progress) {
+    let step = if taken.finished {
+        Step::Finished
+    } else {
+        Step::TakingWorkouts(sync)
+    };
+    let progress = Progress {
+        requests: taken.requests,
+        samples: taken.samples,
+        finished: taken.finished,
+    };
+    (step, progress)
 }
 
 fn open_link(characteristics: &[Characteristic]) -> Result<Link, Error> {
@@ -618,6 +654,27 @@ mod tests {
     ];
     const NOTIFICATION_LENGTH: usize = 20;
     const RECORD_INSTANT: u32 = 1_795_919_400;
+    const WATCH_READY: [u8; 6] = [0x00, 0x00, 0x01, 0x01, 0x00, 0x00];
+    const WATCH_CONFIRM: [u8; 6] = [0x00, 0x00, 0x01, 0x00, 0x00, 0x00];
+    const ONE_PACKET_HEADER: [u8; 6] = [0x00, 0x00, 0x00, 0x00, 0x01, 0x00];
+    const TWO_PACKET_HEADER: [u8; 6] = [0x00, 0x00, 0x00, 0x00, 0x02, 0x00];
+    const PACKET_DATA_LENGTH: usize = 18;
+    const RUN_STARTED_AT: u32 = 1_794_727_424;
+    const RIDE_STARTED_AT: u32 = 1_794_800_000;
+    const HISTORY_IDS_COMMAND: &str = "080810025200";
+    const HISTORY_IDS_REPLY: &str =
+        "08081002521e121c005ef96a160084005ef96a160085e0f2f86a1660a1406cf76a160005";
+    const RUN_REQUEST: &str = "080810035210120e005ef96a160084005ef96a160085";
+    const RUN_CONFIRM: &str = "0808100552101a0e005ef96a160084005ef96a160085";
+    const RUN_POINTS: &str = "005ef96a160084000000000000000000000000";
+    const RUN_REPORT: &str =
+        "005ef96a1600850000000000005ef96a0865f96a080700008813000038010000000000000000";
+    const TODAY_IDS_COMMAND: &str = "080810015200";
+    const TODAY_IDS_REPLY: &str = "08081001520912078079fa6a160099";
+    const RIDE_REQUEST: &str = "08081003520912078079fa6a160099";
+    const RIDE_CONFIRM: &str = "0808100552091a078079fa6a160099";
+    const RIDE_REPORT: &str =
+        "8079fa6a16009900000000008079fa6a9087fa6a100e000008520000bc020000000000000000";
 
     fn heart_rate_day() -> Vec<u8> {
         let mut slots = [0; 288];
@@ -627,6 +684,77 @@ mod tests {
     }
 
     /// The watch notifies a frame in 20-byte pieces, each labelled for the transcript.
+    fn bytes(hex: &str) -> Vec<u8> {
+        (0..hex.len())
+            .step_by(2)
+            .filter_map(|start| u8::from_str_radix(&hex[start..start + 2], 16).ok())
+            .collect()
+    }
+
+    fn indexed(index: u8, data: &[u8]) -> Vec<u8> {
+        [&[index, 0x00], data].concat()
+    }
+
+    fn packets(data: &[u8]) -> Vec<Vec<u8>> {
+        (1..)
+            .zip(data.chunks(PACKET_DATA_LENGTH))
+            .map(|(index, chunk)| indexed(index, chunk))
+            .collect()
+    }
+
+    /// The writes of a one-packet record transfer: part `part` of `parts`, then the record's bytes.
+    fn record_transfer(parts: u8, part: u8, record: &[u8]) -> Vec<u8> {
+        indexed(1, &[&[parts, 0x00, part, 0x00], record].concat())
+    }
+
+    /// A command the phone sends: header, the watch's ready, the packets, the watch's confirmation.
+    fn command_exchange(label: &str) -> Vec<(String, Event)> {
+        vec![
+            (format!("{label} ready"), notified(C6F02, &WATCH_READY)),
+            (format!("{label} accepted"), notified(C6F02, &WATCH_CONFIRM)),
+        ]
+    }
+
+    fn reply_on_6f01(label: &str, reply: &[u8]) -> Vec<(String, Event)> {
+        let header = (
+            format!("{label} header"),
+            notified(
+                C6F01,
+                &[
+                    0x00,
+                    0x00,
+                    0x00,
+                    0x00,
+                    reply.chunks(PACKET_DATA_LENGTH).count() as u8,
+                    0x00,
+                ],
+            ),
+        );
+        let packets = packets(reply)
+            .into_iter()
+            .enumerate()
+            .map(|(number, packet)| {
+                (
+                    format!("{label} packet {}", number + 1),
+                    notified(C6F01, &packet),
+                )
+            });
+        std::iter::once(header).chain(packets).collect()
+    }
+
+    fn record_on_6f03(label: &str, parts: u8, part: u8, record: &[u8]) -> Vec<(String, Event)> {
+        vec![
+            (
+                format!("{label} header"),
+                notified(C6F03, &ONE_PACKET_HEADER),
+            ),
+            (
+                label.to_owned(),
+                notified(C6F03, &record_transfer(parts, part, record)),
+            ),
+        ]
+    }
+
     fn pushed(label: &str, frame: &[u8]) -> Vec<(String, Event)> {
         frame
             .chunks(NOTIFICATION_LENGTH)
@@ -666,6 +794,18 @@ mod tests {
             pushed("invalid date", &STEPS_ON_THE_INVALID_DATE),
             pushed("activity duration", &ACTIVITY_DURATION),
             pushed("sync complete", &SYNC_COMPLETE),
+            command_exchange("history ids"),
+            reply_on_6f01("history ids", &bytes(HISTORY_IDS_REPLY)),
+            command_exchange("run request"),
+            record_on_6f03("run points", 1, 1, &bytes(RUN_POINTS)),
+            record_on_6f03("run report part 1", 2, 1, &bytes(RUN_REPORT)[..20]),
+            record_on_6f03("run report part 2", 2, 2, &bytes(RUN_REPORT)[20..]),
+            command_exchange("run confirm"),
+            command_exchange("today ids"),
+            reply_on_6f01("today ids", &bytes(TODAY_IDS_REPLY)),
+            command_exchange("ride request"),
+            record_on_6f03("ride report", 1, 1, &bytes(RIDE_REPORT)),
+            command_exchange("ride confirm"),
         ]
         .concat()
     }
@@ -743,11 +883,149 @@ mod tests {
         );
     }
 
+    fn requests_after(label: &str) -> Option<Vec<Request>> {
+        progress_after(label).map(|progress| progress.requests)
+    }
+
+    fn command_packets(command: &str) -> Vec<Request> {
+        packets(&bytes(command))
+            .iter()
+            .map(|packet| write(C6F02, packet))
+            .collect()
+    }
+
     #[test]
-    fn conversation_finishes_when_the_watch_ends_its_upload() {
+    fn conversation_asks_for_the_earlier_workouts_when_the_daily_upload_ends() {
         assert_eq!(
             progress_after("sync complete").map(|progress| (progress.requests, progress.finished)),
+            Some((vec![write(C6F02, &ONE_PACKET_HEADER)], false))
+        );
+    }
+
+    #[test]
+    fn conversation_writes_the_history_command_once_the_watch_is_ready() {
+        assert_eq!(
+            requests_after("history ids ready"),
+            Some(command_packets(HISTORY_IDS_COMMAND))
+        );
+    }
+
+    #[test]
+    fn conversation_accepts_the_id_reply_on_6f01() {
+        assert_eq!(
+            requests_after("history ids header"),
+            Some(vec![write(C6F01, &WATCH_READY)])
+        );
+    }
+
+    #[test]
+    fn conversation_requests_the_run_once_its_ids_are_in_and_skips_the_rest() {
+        assert_eq!(
+            requests_after("history ids packet 2"),
+            Some(vec![
+                write(C6F01, &WATCH_CONFIRM),
+                write(C6F02, &TWO_PACKET_HEADER)
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_writes_the_request_for_both_run_records() {
+        assert_eq!(
+            requests_after("run request ready"),
+            Some(command_packets(RUN_REQUEST))
+        );
+    }
+
+    #[test]
+    fn conversation_confirms_each_record_transfer_on_6f03() {
+        let confirm = Some(vec![write(C6F03, &WATCH_CONFIRM)]);
+
+        assert_eq!(
+            ["run points", "run report part 1"].map(requests_after),
+            [confirm.clone(), confirm]
+        );
+    }
+
+    #[test]
+    fn conversation_confirms_the_run_only_after_its_report_is_read() {
+        assert_eq!(
+            requests_after("run report part 2"),
+            Some(vec![
+                write(C6F03, &WATCH_CONFIRM),
+                write(C6F02, &TWO_PACKET_HEADER)
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_confirms_the_run_with_the_ids_it_read() {
+        assert_eq!(
+            requests_after("run confirm ready"),
+            Some(command_packets(RUN_CONFIRM))
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_todays_workouts_once_the_run_is_confirmed() {
+        assert_eq!(
+            requests_after("run confirm accepted"),
+            Some(vec![write(C6F02, &ONE_PACKET_HEADER)])
+        );
+    }
+
+    #[test]
+    fn conversation_writes_the_today_command() {
+        assert_eq!(
+            requests_after("today ids ready"),
+            Some(vec![write(C6F02, &indexed(1, &bytes(TODAY_IDS_COMMAND)))])
+        );
+    }
+
+    #[test]
+    fn conversation_requests_the_ride_and_confirms_it_after_its_report() {
+        assert_eq!(
+            [
+                requests_after("today ids packet 1"),
+                requests_after("ride request ready"),
+                requests_after("ride report"),
+                requests_after("ride confirm ready"),
+            ],
+            [
+                Some(vec![
+                    write(C6F01, &WATCH_CONFIRM),
+                    write(C6F02, &ONE_PACKET_HEADER)
+                ]),
+                Some(vec![write(C6F02, &indexed(1, &bytes(RIDE_REQUEST)))]),
+                Some(vec![
+                    write(C6F03, &WATCH_CONFIRM),
+                    write(C6F02, &ONE_PACKET_HEADER)
+                ]),
+                Some(vec![write(C6F02, &indexed(1, &bytes(RIDE_CONFIRM)))]),
+            ]
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_when_the_watch_accepts_the_last_confirmation() {
+        assert_eq!(
+            progress_after("ride confirm accepted")
+                .map(|progress| (progress.requests, progress.finished)),
             Some((Vec::new(), true))
+        );
+    }
+
+    #[test]
+    fn finishes_at_the_end_of_the_upload_when_the_watch_has_no_protobuf_service() {
+        let mut session = legacy_watch(FIRST_PAIRING);
+        let _ = session.handle(notified(C0003, &BIND_ACCEPTED));
+
+        assert_eq!(
+            session
+                .handle(notified(C0003, &SYNC_COMPLETE))
+                .ok()
+                .map(|progress| progress.finished),
+            Some(true)
         );
     }
 
@@ -801,6 +1079,26 @@ mod tests {
                         systolic_mmhg: 120,
                         diastolic_mmhg: 80
                     }
+                ),
+                sample(
+                    RUN_STARTED_AT,
+                    RUN_STARTED_AT + 1_800,
+                    Measurement::Distance { meters: 5_000 }
+                ),
+                sample(
+                    RUN_STARTED_AT,
+                    RUN_STARTED_AT + 1_800,
+                    Measurement::ActiveEnergy { joules: 1_305_408 }
+                ),
+                sample(
+                    RIDE_STARTED_AT,
+                    RIDE_STARTED_AT + 3_600,
+                    Measurement::Distance { meters: 21_000 }
+                ),
+                sample(
+                    RIDE_STARTED_AT,
+                    RIDE_STARTED_AT + 3_600,
+                    Measurement::ActiveEnergy { joules: 2_928_800 }
                 ),
             ])
         );

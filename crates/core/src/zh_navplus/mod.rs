@@ -4,12 +4,16 @@ mod clock;
 mod commands;
 mod daily;
 mod error;
+mod fitness_id;
 mod frame;
 mod link;
 mod report;
 mod session;
+mod sport_record;
 mod stored;
 mod sync;
+mod wear_link;
+mod workouts;
 
 pub use commands::{
     BasicParameters, BindAnswer, DeviceAnswer, SettingResult, basic_parameters_command,
