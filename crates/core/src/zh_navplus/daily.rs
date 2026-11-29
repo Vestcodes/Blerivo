@@ -2,8 +2,7 @@ use super::Error;
 use super::clock::unpack_date;
 use super::report::{value_head, value_range};
 use crate::readings::{
-    HeartRateSample, InstantOutOfRange, Measurement, Sample, SleepStage, StepSample,
-    heart_rate_samples, step_samples,
+    HeartRateSample, InstantOutOfRange, Measurement, Sample, SleepStage, StepSample, slot_samples,
 };
 use crate::time::{LocalDate, LocalDay, MinuteOfDay, UnixSeconds, UtcOffset};
 
@@ -36,7 +35,7 @@ impl DailySteps {
             date: self.date,
             offset,
         };
-        step_samples(day, &self.slots, MINUTES_PER_STEPS_SLOT)
+        slot_samples(day, &self.slots, MINUTES_PER_STEPS_SLOT)
     }
 }
 
@@ -107,7 +106,7 @@ impl HeartRateDay {
             date: self.date,
             offset,
         };
-        heart_rate_samples(day, &self.readings, MINUTES_PER_HEART_RATE_SLOT)
+        slot_samples(day, &self.readings, MINUTES_PER_HEART_RATE_SLOT)
     }
 }
 
