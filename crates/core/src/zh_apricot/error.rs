@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::protobuf;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     InvalidPacketSize { size: usize },
@@ -9,6 +11,11 @@ pub enum Error {
     UnexpectedControlFrame,
     PacketWithoutHeader,
     PacketIndexOutOfRange { index: u16, packet_count: u16 },
+    Protobuf(protobuf::Error),
+    UnexpectedCommand { expected: u64, actual: u64 },
+    DeviceError { code: u64 },
+    MissingField { field: &'static str },
+    ValueOutOfRange { field: &'static str, value: u64 },
 }
 
 impl fmt::Display for Error {
@@ -35,8 +42,26 @@ impl fmt::Display for Error {
                 index,
                 packet_count,
             } => write!(formatter, "packet {index} is outside 1 to {packet_count}"),
+            Error::Protobuf(error) => write!(formatter, "malformed SEWear: {error}"),
+            Error::UnexpectedCommand { expected, actual } => {
+                write!(
+                    formatter,
+                    "expected a reply to command {expected:#x} but got {actual:#x}"
+                )
+            }
+            Error::DeviceError { code } => write!(formatter, "watch returned error code {code}"),
+            Error::MissingField { field } => write!(formatter, "reply has no {field}"),
+            Error::ValueOutOfRange { field, value } => {
+                write!(formatter, "{field} {value} is out of range")
+            }
         }
     }
 }
 
 impl std::error::Error for Error {}
+
+impl From<protobuf::Error> for Error {
+    fn from(error: protobuf::Error) -> Self {
+        Error::Protobuf(error)
+    }
+}
