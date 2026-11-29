@@ -41,6 +41,7 @@ pub fn sleep_window_request(window_offset: u8, end_hour: u8) -> Result<Vec<u8>, 
 }
 
 /// 15 bytes per hour from 12:00; each byte packs four minutes as 2-bit stages, most significant first.
+/// An hour without a light or deep minute is not sleep, as the vendor app counts it, so it is left out.
 pub fn decode_sleep_window(payload: &[u8]) -> Result<Vec<SleepSpan>, Error> {
     if !payload.len().is_multiple_of(BYTES_PER_HOUR) {
         return Err(Error::InvalidRecordLength {
@@ -50,15 +51,18 @@ pub fn decode_sleep_window(payload: &[u8]) -> Result<Vec<SleepSpan>, Error> {
     }
     let window_start = MinuteOfDay::at(u16::from(WINDOW_START_HOUR), 0).0;
     let mut spans: Vec<SleepSpan> = Vec::new();
-    for (minute, stage) in (window_start..).zip(payload.iter().flat_map(|&byte| stages(byte))) {
-        match spans.last_mut() {
-            Some(span) if span.stage == stage => span.minutes += 1,
-            _ => spans.push(SleepSpan {
+    let mut previous = None;
+    for (minute, stage) in (window_start..).zip(asleep_minutes(payload)) {
+        match (stage, spans.last_mut()) {
+            (Some(stage), Some(span)) if previous == Some(stage) => span.minutes += 1,
+            (Some(stage), _) => spans.push(SleepSpan {
                 starts_at: MinuteOfDay(minute % MINUTES_PER_DAY),
                 minutes: 1,
                 stage,
             }),
+            (None, _) => {}
         }
+        previous = stage;
     }
     Ok(spans)
 }
@@ -91,6 +95,23 @@ pub fn sleep_window_samples(
             })
         })
         .collect()
+}
+
+/// Each minute's stage, or `None` in an hour that is not sleep.
+fn asleep_minutes(payload: &[u8]) -> impl Iterator<Item = Option<SleepStage>> {
+    let (hours, _) = payload.as_chunks::<BYTES_PER_HOUR>();
+    hours.iter().flat_map(|hour| {
+        let asleep = hour_stages(hour).any(is_sleep);
+        hour_stages(hour).map(move |stage| asleep.then_some(stage))
+    })
+}
+
+fn hour_stages(hour: &[u8]) -> impl Iterator<Item = SleepStage> {
+    hour.iter().flat_map(|&byte| stages(byte))
+}
+
+fn is_sleep(stage: SleepStage) -> bool {
+    matches!(stage, SleepStage::Light | SleepStage::Deep)
 }
 
 fn stages(byte: u8) -> impl Iterator<Item = SleepStage> {
@@ -170,6 +191,29 @@ mod tests {
                 minutes: 60,
                 stage: SleepStage::Deep
             })
+        );
+    }
+
+    #[test]
+    fn leaves_out_hours_without_light_or_deep_sleep_and_splits_runs_there() {
+        let mut payload = vec![0b0100_0000];
+        payload.extend([0; 2 * BYTES_PER_HOUR - 1]);
+        payload.extend([0; BYTES_PER_HOUR - 1]);
+        payload.push(0b0000_0001);
+        let span = |starts_at, minutes, stage| SleepSpan {
+            starts_at: MinuteOfDay(starts_at),
+            minutes,
+            stage,
+        };
+
+        assert_eq!(
+            decode_sleep_window(&payload),
+            Ok(vec![
+                span(720, 1, SleepStage::Light),
+                span(721, 59, SleepStage::Awake),
+                span(840, 59, SleepStage::Awake),
+                span(899, 1, SleepStage::Light),
+            ])
         );
     }
 
