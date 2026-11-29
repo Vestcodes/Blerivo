@@ -457,6 +457,7 @@ mod tests {
     fn conversation_config() -> SessionConfig {
         SessionConfig {
             histories: vec![
+                History::Stress,
                 History::Spo2,
                 History::SkinTemperature,
                 History::HeartRate,
@@ -547,6 +548,19 @@ mod tests {
                 notified(&[0x81, 0x26, 0x07, 0x00, 0x61, 0xFF, 0x5F]),
             ),
             ("spo2 today", notified(&[0x81, 0x26, 0x05, 0x00, 0x62])),
+            (
+                "stress yesterday",
+                notified(&[
+                    0x81, 0xAA, 0x28, 0x00, 0x40, 0x01, 0x34, 0x12, 0xC6, 0x11, 0x02, 0x34, 0x12,
+                    0xB8, 0x0B, 0x03, 0x34, 0x12, 0xFF, 0xFF, 0x01, 0x34, 0x12, 0xB8, 0x0B, 0x01,
+                    0x34, 0x12, 0xFF, 0xFF, 0x01, 0x34, 0x12, 0x11, 0x27, 0x00, 0x00, 0x00, 0xB8,
+                    0x0B,
+                ]),
+            ),
+            (
+                "stress today",
+                notified(&[0x81, 0xAA, 0x0A, 0x00, 0x40, 0x01, 0xFF, 0xFF, 0x34, 0x08]),
+            ),
         ]
     }
 
@@ -609,6 +623,8 @@ mod tests {
                 vec![0x01, 0x05, 0x07, 0x00, 0x00, 0x00, 0x0A],
                 vec![0x01, 0x26, 0x07, 0x00, 0x01, 0x00, 0x17],
                 vec![0x01, 0x26, 0x07, 0x00, 0x00, 0x00, 0x0A],
+                vec![0x01, 0xAA, 0x08, 0x00, 0x40, 0x01, 0x00, 0x17],
+                vec![0x01, 0xAA, 0x08, 0x00, 0x40, 0x00, 0x00, 0x0A],
             ])
         );
     }
@@ -630,9 +646,9 @@ mod tests {
     }
 
     #[test]
-    fn conversation_finishes_after_todays_spo2() {
+    fn conversation_finishes_after_todays_stress() {
         assert_eq!(
-            progress_after("spo2 today").map(|progress| (progress.requests, progress.finished)),
+            progress_after("stress today").map(|progress| (progress.requests, progress.finished)),
             Some((Vec::new(), true))
         );
     }
@@ -647,6 +663,7 @@ mod tests {
         });
         let heart_rate = |bpm| Measurement::HeartRate { bpm };
         let spo2 = |percent| Measurement::OxygenSaturation { percent };
+        let stress = |score| Measurement::Stress { score };
 
         assert_eq!(
             samples,
@@ -675,6 +692,9 @@ mod tests {
                 sample(1_795_804_200, 1_795_804_500, spo2(97)),
                 sample(1_795_804_800, 1_795_805_100, spo2(95)),
                 sample(1_795_890_600, 1_795_890_900, spo2(98)),
+                sample(1_795_804_200, 1_795_805_100, stress(46)),
+                sample(1_795_806_900, 1_795_807_800, stress(30)),
+                sample(1_795_890_600, 1_795_891_500, stress(21)),
             ])
         );
     }

@@ -1,7 +1,10 @@
 use super::history::{FITNESS_CLASS, day_history_request, u8_slots, u16_slots, validate_day_range};
 use super::{Error, encode_frame};
-use crate::readings::{SkinTemperatureSample, Spo2Sample};
-use crate::time::MinuteOfDay;
+use crate::readings::{
+    InstantOutOfRange, Measurement, Sample, SkinTemperatureSample, SlotReading, Spo2Sample,
+    slot_samples,
+};
+use crate::time::{LocalDay, MinuteOfDay};
 
 const GET_SKIN_TEMPERATURE_HISTORY: u8 = 0x05;
 const GET_SPO2_HISTORY: u8 = 0x26;
@@ -10,6 +13,11 @@ const READ_MODE: u8 = 0x40;
 const STRESS_RECORD_LENGTH: usize = 5;
 const STRESS_SLOT_MINUTES: u16 = 15;
 const NO_DATA: u16 = 0xFFFF;
+const NO_DATA_RECORD_TYPES: [u8; 2] = [0x00, 0xFF];
+const BASELINE_RECORD_TYPE: u8 = 0x02;
+const READINESS_RECORD_TYPE: u8 = 0x03;
+const HUNDREDTHS_PER_POINT: u16 = 100;
+const HIGHEST_STRESS_HUNDREDTHS: u16 = 10_000;
 
 /// One 15-minute stress record; HRV and stress are in hundredths of an undocumented unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,6 +113,56 @@ pub fn decode_stress_history(payload: &[u8], start_hour: u8) -> Result<Vec<Stres
         .collect())
 }
 
+impl StressRecord {
+    /// Baseline, readiness and no-data records are not measurements.
+    fn is_measurement(&self) -> bool {
+        !NO_DATA_RECORD_TYPES.contains(&self.record_type)
+            && self.record_type != BASELINE_RECORD_TYPE
+            && self.record_type != READINESS_RECORD_TYPE
+    }
+
+    /// Rounded to a whole point; a stress above 100 gives none.
+    fn score(&self) -> Option<u8> {
+        let hundredths = self
+            .stress_hundredths
+            .filter(|&value| value <= HIGHEST_STRESS_HUNDREDTHS)?;
+        let points = (hundredths + HUNDREDTHS_PER_POINT / 2) / HUNDREDTHS_PER_POINT;
+        self.is_measurement().then_some(points as u8)
+    }
+}
+
+struct StressScore {
+    starts_at: MinuteOfDay,
+    score: u8,
+}
+
+impl SlotReading for StressScore {
+    fn starts_at(&self) -> MinuteOfDay {
+        self.starts_at
+    }
+
+    fn measurement(&self) -> Measurement {
+        Measurement::Stress { score: self.score }
+    }
+}
+
+/// The stress of each 15-minute slot on `day`; HRV is left out, as the facts state neither its method nor its unit.
+pub fn stress_samples(
+    day: LocalDay,
+    records: &[StressRecord],
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    let scores: Vec<StressScore> = records
+        .iter()
+        .filter_map(|record| {
+            record.score().map(|score| StressScore {
+                starts_at: record.starts_at,
+                score,
+            })
+        })
+        .collect();
+    slot_samples(day, &scores, STRESS_SLOT_MINUTES)
+}
+
 fn optional(value: u16) -> Option<u16> {
     (value != NO_DATA).then_some(value)
 }
@@ -112,6 +170,7 @@ fn optional(value: u16) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::{LocalDate, UnixSeconds, UtcOffset};
 
     #[test]
     fn requests_a_days_spo2_with_class_01_command_26() {
@@ -218,5 +277,79 @@ mod tests {
                 minimum: 1
             })
         );
+    }
+
+    const NOVEMBER_29_2026_IN_INDIA: LocalDay = LocalDay {
+        date: LocalDate {
+            year: 2026,
+            month: 11,
+            day: 29,
+        },
+        offset: UtcOffset { minutes: 330 },
+    };
+
+    fn record(record_type: u8, stress_hundredths: Option<u16>) -> StressRecord {
+        StressRecord {
+            starts_at: MinuteOfDay(480),
+            record_type,
+            hrv_hundredths: Some(4_000),
+            stress_hundredths,
+        }
+    }
+
+    fn stress_scores(records: &[StressRecord]) -> Vec<Measurement> {
+        stress_samples(NOVEMBER_29_2026_IN_INDIA, records)
+            .unwrap()
+            .into_iter()
+            .map(|sample| sample.measurement)
+            .collect()
+    }
+
+    #[test]
+    fn anchors_a_stress_score_on_a_fifteen_minute_slot() {
+        assert_eq!(
+            stress_samples(NOVEMBER_29_2026_IN_INDIA, &[record(1, Some(3_000))]),
+            Ok(vec![Sample {
+                start: UnixSeconds(1_795_919_400),
+                end: UnixSeconds(1_795_920_300),
+                measurement: Measurement::Stress { score: 30 },
+            }])
+        );
+    }
+
+    #[test]
+    fn rounds_the_hundredths_of_a_point_half_up() {
+        assert_eq!(
+            stress_scores(&[record(1, Some(4_549)), record(1, Some(4_550))]),
+            vec![
+                Measurement::Stress { score: 45 },
+                Measurement::Stress { score: 46 }
+            ]
+        );
+    }
+
+    #[test]
+    fn keeps_a_stress_of_exactly_100() {
+        assert_eq!(
+            stress_scores(&[record(1, Some(10_000))]),
+            vec![Measurement::Stress { score: 100 }]
+        );
+    }
+
+    #[test]
+    fn skips_a_stress_above_100() {
+        assert_eq!(stress_scores(&[record(1, Some(10_001))]), vec![]);
+    }
+
+    #[test]
+    fn skips_a_record_without_a_stress_value() {
+        assert_eq!(stress_scores(&[record(1, None)]), vec![]);
+    }
+
+    #[test]
+    fn skips_baseline_readiness_and_no_data_records() {
+        let records = [0x02, 0x03, 0x00, 0xFF].map(|record_type| record(record_type, Some(3_000)));
+
+        assert_eq!(stress_scores(&records), vec![]);
     }
 }
