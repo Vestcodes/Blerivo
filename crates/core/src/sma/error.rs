@@ -8,6 +8,11 @@ pub enum Error {
     LengthMismatch { declared: usize, actual: usize },
     ChecksumMismatch { declared: u16, computed: u16 },
     ContinuationWithoutStart,
+    DeviceIdOutOfRange { device_id: u32 },
+    Rejected { status: u8 },
+    EmptyPayload,
+    UtcOffsetOutOfRange { minutes: i16 },
+    YearOutOfRange { year: u16 },
 }
 
 impl fmt::Display for Error {
@@ -32,6 +37,25 @@ impl fmt::Display for Error {
             ),
             Error::ContinuationWithoutStart => {
                 write!(formatter, "continuation chunk arrived before a frame start")
+            }
+            Error::DeviceIdOutOfRange { device_id } => {
+                write!(
+                    formatter,
+                    "device id {device_id} exceeds a signed 32-bit value"
+                )
+            }
+            Error::Rejected { status } => {
+                write!(formatter, "watch rejected the request with status {status}")
+            }
+            Error::EmptyPayload => write!(formatter, "reply payload is empty"),
+            Error::UtcOffsetOutOfRange { minutes } => {
+                write!(
+                    formatter,
+                    "UTC offset of {minutes} minutes does not fit a signed byte"
+                )
+            }
+            Error::YearOutOfRange { year } => {
+                write!(formatter, "year {year} is outside 2000 to 2255")
             }
         }
     }
