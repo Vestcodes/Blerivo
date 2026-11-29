@@ -1,9 +1,11 @@
 use super::Error;
+use super::bytes::byte_at;
 
 const SERIAL_OFFSET: usize = 0;
-const FIRST_ITEM_SERIAL: u8 = 3;
+const COUNT_OFFSET: usize = 1;
+const COUNTED_BYTES_OFFSET: usize = 2;
 
-/// The packet of a health day with this serial: 1 is the header, 2 the summary.
+/// The packet with this serial, wherever it arrived.
 pub(super) fn packet(packets: &[Vec<u8>], serial: u8) -> Result<&[u8], Error> {
     packets
         .iter()
@@ -12,13 +14,24 @@ pub(super) fn packet(packets: &[Vec<u8>], serial: u8) -> Result<&[u8], Error> {
         .ok_or(Error::MissingPacket { serial })
 }
 
-/// Item packets, serial 3 onwards, in the order they arrived.
-pub(super) fn item_packets(packets: &[Vec<u8>]) -> impl Iterator<Item = &[u8]> {
-    packets.iter().map(Vec::as_slice).filter(|packet| {
+/// Packets from `first_serial` onwards, in the order they arrived.
+pub(super) fn packets_from(packets: &[Vec<u8>], first_serial: u8) -> impl Iterator<Item = &[u8]> {
+    packets.iter().map(Vec::as_slice).filter(move |packet| {
         packet
-            .first()
-            .is_some_and(|&serial| serial >= FIRST_ITEM_SERIAL)
+            .get(SERIAL_OFFSET)
+            .is_some_and(|&serial| serial >= first_serial)
     })
+}
+
+/// The bytes after a packet's serial and count, as many as byte 1 counts.
+pub(super) fn counted_bytes(packet: &[u8]) -> Result<&[u8], Error> {
+    let end = COUNTED_BYTES_OFFSET + usize::from(byte_at(packet, COUNT_OFFSET)?);
+    packet
+        .get(COUNTED_BYTES_OFFSET..end)
+        .ok_or(Error::PayloadTooShort {
+            length: packet.len(),
+            needed: end,
+        })
 }
 
 /// The first `count` whole items across the item regions, or an error when they hold fewer.

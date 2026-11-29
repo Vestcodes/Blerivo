@@ -1,10 +1,11 @@
 use super::Error;
 use super::bytes::{byte_at, date_at, u16_at, u32_at};
-use super::packets::{first_items, item_packets, packet};
+use super::packets::{first_items, packet, packets_from};
 use crate::time::{LocalDate, MinuteOfDay};
 
 const HEADER_SERIAL: u8 = 1;
 const SUMMARY_SERIAL: u8 = 2;
+const FIRST_ITEM_SERIAL: u8 = 3;
 const DATE_OFFSET: usize = 2;
 const FIRST_SLOT_OFFSET: usize = 6;
 const SLOT_MINUTES_OFFSET: usize = 8;
@@ -74,8 +75,8 @@ impl BitField {
 pub fn decode_steps_day(packets: &[Vec<u8>]) -> Result<StepsDay, Error> {
     let header = packet(packets, HEADER_SERIAL)?;
     let summary = packet(packets, SUMMARY_SERIAL)?;
-    let item_regions =
-        item_packets(packets).map(|packet| packet.get(ITEMS_OFFSET..).unwrap_or_default());
+    let item_regions = packets_from(packets, FIRST_ITEM_SERIAL)
+        .map(|packet| packet.get(ITEMS_OFFSET..).unwrap_or_default());
     let item_count = usize::from(byte_at(header, ITEM_COUNT_OFFSET)?);
     let slots = first_items::<ITEM_LENGTH>(item_regions, item_count)?
         .into_iter()

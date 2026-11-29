@@ -1,16 +1,15 @@
 use super::Error;
 use super::bytes::{byte_at, date_at, u16_at};
-use super::packets::{first_items, item_packets, packet};
+use super::packets::{counted_bytes, first_items, packet, packets_from};
 use crate::time::{LocalDate, MinuteOfDay};
 
 const HEADER_SERIAL: u8 = 1;
 const ZONES_SERIAL: u8 = 2;
+const FIRST_PAIRS_SERIAL: u8 = 3;
 const DATE_OFFSET: usize = 2;
 const FIRST_MINUTE_OFFSET: usize = 6;
 const RESTING_OFFSET: usize = 8;
 const ITEM_COUNT_OFFSET: usize = 9;
-const PAIR_BYTES_OFFSET: usize = 1;
-const PAIRS_OFFSET: usize = 2;
 const PAIR_LENGTH: usize = 2;
 
 const WARM_UP: ZoneOffsets = ZoneOffsets {
@@ -75,8 +74,8 @@ struct ZoneOffsets {
 pub fn decode_heart_rate_day(packets: &[Vec<u8>]) -> Result<HeartRateDay, Error> {
     let header = packet(packets, HEADER_SERIAL)?;
     let zones = packet(packets, ZONES_SERIAL)?;
-    let pair_regions = item_packets(packets)
-        .map(pair_region)
+    let pair_regions = packets_from(packets, FIRST_PAIRS_SERIAL)
+        .map(counted_bytes)
         .collect::<Result<Vec<_>, _>>()?;
     let item_count = usize::from(u16_at(header, ITEM_COUNT_OFFSET)?);
     let pairs = first_items::<PAIR_LENGTH>(pair_regions.into_iter(), item_count)?
@@ -98,15 +97,6 @@ pub fn decode_heart_rate_day(packets: &[Vec<u8>]) -> Result<HeartRateDay, Error>
             limit: zone(zones, &LIMIT)?,
         },
         pairs,
-    })
-}
-
-/// Byte 1 of an item packet counts its pair bytes.
-fn pair_region(packet: &[u8]) -> Result<&[u8], Error> {
-    let end = PAIRS_OFFSET + usize::from(byte_at(packet, PAIR_BYTES_OFFSET)?);
-    packet.get(PAIRS_OFFSET..end).ok_or(Error::PayloadTooShort {
-        length: packet.len(),
-        needed: end,
     })
 }
 
