@@ -26,6 +26,7 @@ const tasks = [
     title: 'Sync',
     links: [
       ['Find your watch’s protocol', '/protocols'],
+      ['See what each watch syncs', '/reference/coverage'],
       ['Read samples', '/concepts/readings'],
       ['Merge sources into one timeline', '/concepts/merge'],
     ],
@@ -44,6 +45,7 @@ const sections = [
   { title: 'Concepts', folder: 'concepts' },
   { title: 'SDKs', folder: 'sdks' },
   { title: 'Protocols', folder: 'protocols' },
+  { title: 'Reference', folder: 'reference' },
   { title: 'Contributing', folder: 'contributing' },
 ] as const;
 

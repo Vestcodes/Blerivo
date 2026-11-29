@@ -1,0 +1,60 @@
+---
+title: Coverage
+description: Which readings each protocol syncs, which it does not, and why.
+type: reference
+---
+
+The 19 protocols record 170 kinds of reading between them, counting each reading type once per protocol. Blerivo
+syncs 161 of them, about 95%. Each gap below has a stated reason, usually a unit or method the vendor never gives.
+Blerivo does not guess one.
+
+## By protocol
+
+| Protocol | Syncs | Not synced | Coverage |
+| --- | --- | --- | --- |
+| [Moyoung V2](/protocols/moyoung) | Sleep, steps, distance, active energy, heart rate, SpO2, blood pressure, stress, respiratory rate, skin temperature, stored ECG | None | 11 of 11 |
+| [KaHa](/protocols/kaha) | Steps, distance, active energy, sleep, heart rate, blood pressure, skin temperature, SpO2, stress | Heart-rate variability | 9 of 10 |
+| [SMA](/protocols/sma) | Steps, distance, active energy, sleep, heart rate, blood pressure, temperature, SpO2, stress | None | 9 of 9 |
+| [ZH NavPlus](/protocols/zh-navplus) | Steps, sleep, heart rate, SpO2, stress, temperature, blood pressure, distance, active energy | None | 9 of 9 |
+| [QC ring](/protocols/qc-ring) | Steps, distance, active energy, sleep, heart rate, temperature, SpO2, stress | Heart-rate variability | 8 of 9 |
+| [RT-Thread](/protocols/rt-thread) | Steps, distance, active energy, heart rate, resting heart rate, SpO2, stress, sleep | None | 8 of 8 |
+| [EastApex](/protocols/eastapex) | Sleep, steps, distance, active energy, heart rate, resting heart rate, SpO2, stress | None | 8 of 8 |
+| [IDO V3](/protocols/ido) | SpO2, stress, sleep, steps, distance, active energy, blood pressure, heart rate, resting heart rate | Respiratory rate, heart-rate variability, temperature | 9 of 12 |
+| [TouchGui](/protocols/touchgui) | Steps, distance, active energy, heart rate, resting heart rate, sleep, SpO2, stress | None | 8 of 8 |
+| [FitCloud](/protocols/fitcloud) | Heart rate, SpO2, blood pressure, skin temperature, steps, distance, active energy, respiratory rate, stress, sleep, stored ECG | None | 11 of 11 |
+| [Wiiteer](/protocols/wiiteer) | Steps, distance, active energy, heart rate, sleep, SpO2 | None | 6 of 6 |
+| [YC/UTE](/protocols/yc-ute) | Steps, distance, active energy, sleep, heart rate, resting heart rate, SpO2, stress | None | 8 of 8 |
+| [J-Style 1860](/protocols/jstyle-1860) | Steps, distance, active energy, sleep, heart rate, SpO2, stress, heart-rate variability, blood pressure | None | 9 of 9 |
+| [ZH Berry](/protocols/zh-berry) | Steps, distance, active energy, sleep, respiratory rate, heart rate, resting heart rate, SpO2, stress | None | 9 of 9 |
+| [ZH Apricot](/protocols/zh-apricot) | Steps, distance, active energy, sleep, heart rate, resting heart rate, SpO2, stress, temperature | Heart-rate variability | 9 of 10 |
+| [Noise_Wear](/protocols/noise-wear) | Steps, distance, heart rate, resting heart rate, SpO2, stress, sleep | Active energy | 7 of 8 |
+| [Ryeex](/protocols/ryeex) | Steps, distance, heart rate, resting heart rate, SpO2, stress, sleep | Active energy, temperature | 7 of 9 |
+| [Appscomm](/protocols/appscomm) | Steps, distance, active energy, sleep, heart rate, SpO2, stress | None | 7 of 7 |
+| [Creek](/protocols/creek) | Heart rate, resting heart rate, stress, SpO2, sleep, steps, distance, active energy, blood pressure | None | 9 of 9 |
+
+A spot reading, such as a single SpO2 check, counts with the periodic readings of the same type.
+
+## Why each gap
+
+| Protocol | Not synced | Why |
+| --- | --- | --- |
+| KaHa | Heart-rate variability | The vendor states neither its method nor its unit. |
+| QC ring | Heart-rate variability | Its unit and method are not stated. |
+| IDO V3 | Respiratory rate | The vendor does not state the unit of its times. |
+| IDO V3 | Heart-rate variability, temperature | Not decoded yet. |
+| ZH Apricot | Heart-rate variability | The spacing of its values is not settled. |
+| Noise_Wear | Active energy | The vendor does not say whether the watch counts active or total energy. |
+| Ryeex | Active energy | The vendor does not say whether the energy is active or total. |
+| Ryeex | Temperature | The scale of the temperature items is not in the vendor code; only an inferred one exists. |
+
+## Partial on some watches
+
+Some readings above come only from some watches of a protocol, such as those whose firmware lists stress or stores
+an ECG. Each protocol page's limits say which. Readings with no type in Blerivo, such as YC/UTE mood and fatigue,
+are not counted.
+
+
+## See also
+
+- [Protocols](/protocols)
+- [Reading types](/reference/readings)

@@ -1,0 +1,43 @@
+---
+title: Saved-state versions
+description: What each protocol keeps in its saved state, its current version and which older versions still read.
+type: reference
+---
+
+The first byte of a saved state is its version. A constructor reads its protocol's current version and the older
+ones listed here. Anything else fails with `InvalidSavedState`: forget the bytes and connect without, which starts a
+fresh bind on watches that need one. See [Saved state](/concepts/saved-state) for when to store it.
+
+## Protocols that keep state
+
+| Protocol | What it holds | Version | Older versions |
+| --- | --- | --- | --- |
+| [Moyoung V2](/protocols/moyoung) | The bind id | 1 | None |
+| [ZH NavPlus](/protocols/zh-navplus) | That the watch is bound | 1 | None |
+| [IDO V3](/protocols/ido) | The bind, and where today's records resume | 2 | 1 still reads |
+| [SMA](/protocols/sma) | The login from the bind, and the last activity record's totals | 3 | 2 still reads; 1 is refused |
+| [Noise_Wear](/protocols/noise-wear) | The pairing key | 1 | None |
+| [Ryeex](/protocols/ryeex) | The login token | 1 | None |
+| [Appscomm](/protocols/appscomm) | That the watch is bound | 1 | None |
+| [RT-Thread](/protocols/rt-thread) | The day the last sync reached | 1 | None |
+| [ZH Berry](/protocols/zh-berry), watch and ring | The watch token | 1 | None |
+| [ZH Apricot](/protocols/zh-apricot) | The watch token | 1 | None |
+
+## What an older version loses
+
+- **IDO V3, version 1** held only the bind. It still reads; the next sync has no resume point, so it reads the day
+  from its start.
+- **SMA, version 2** held the step total but not distance or active energy. It still reads; the first activity
+  record after it gives steps only, and later records give all three.
+- **SMA, version 1** came before sleep sync and lacks what sleep needs. It is refused, so the watch binds again.
+
+## Protocols that keep nothing
+
+KaHa, EastApex, FitCloud, TouchGui, Wiiteer, YC/UTE, Creek, QC ring and J-Style 1860 keep nothing between syncs.
+`saved_state()` returns nothing for them, and their constructors refuse any bytes with `InvalidSavedState`.
+
+
+## See also
+
+- [Saved state](/concepts/saved-state)
+- [Sessions](/concepts/sessions)

@@ -16,21 +16,31 @@ the watch's local times with the UTC offset from the sync settings.
 | Measurement | Value |
 | --- | --- |
 | `StepCount` | Steps in the interval |
+| `Distance` | Metres walked or run in the interval |
+| `ActiveEnergy` | Joules burned by activity in the interval |
 | `HeartRate` | Beats per minute |
-| `Sleep` | A sleep stage: awake, light, deep or REM |
+| `RestingHeartRate` | Beats per minute at rest, usually for a whole day |
+| `HeartRateVariability` | Milliseconds |
 | `OxygenSaturation` | SpO2 percent |
-| `SkinTemperature` | Tenths of a degree Celsius |
+| `RespiratoryRate` | Breaths per minute |
 | `BloodPressure` | Systolic and diastolic, in mmHg |
+| `SkinTemperature` | Tenths of a degree Celsius |
+| `Stress` | The vendor's score, 1 to 100 |
+| `Sleep` | A sleep stage: awake, light, deep or REM |
 
-A spot reading, such as a single SpO2 check, is a sample whose start and end are the same instant.
+A spot reading, such as a single SpO2 check, is a sample whose start and end are the same instant. An ECG is a
+waveform, not one value, so it comes as an [ECG recording](/concepts/ecg-recordings) instead.
 
-<Callout type="info" title="Stub">
-A full field-by-field reference for each language is still to be written.
-</Callout>
+## Units are fixed
 
+Each measurement has one unit, whatever the watch sent. A driver converts on the way in, such as kilocalories to
+joules, and skips a value whose unit or method the vendor never states rather than guessing it. The
+[coverage](/reference/coverage) page lists those gaps, and the [reading types](/reference/readings) gives every
+field and type.
 
 ## See also
 
+- [Reading types](/reference/readings)
 - [ECG recordings](/concepts/ecg-recordings)
 - [Merge](/concepts/merge)
 - [Sessions](/concepts/sessions)

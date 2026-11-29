@@ -1,4 +1,5 @@
 ---
+import { readingCoverage, readingCoveragePercent } from '../coverage';
 import { links } from '../links';
 import { platforms } from '../platforms';
 import SectionHead from './SectionHead.astro';
@@ -9,7 +10,7 @@ import SectionHead from './SectionHead.astro';
     <SectionHead
       tagline="Protocols"
       title="The OEM platforms behind a big share of India’s wrists"
-      text={`Noise, boAt and Fire-Boltt together shipped about half of India’s smartwatches in 2025, according to IDC. Many of their watches run on a handful of OEM platforms. Blerivo has a sync session for ${platforms.length} of them.`}
+      text={`Noise, boAt and Fire-Boltt together shipped about half of India’s smartwatches in 2025, according to IDC. Many of their watches run on a handful of OEM platforms. Blerivo has a sync session for ${platforms.length} of them and syncs ${readingCoverage.synced} of the ${readingCoverage.recorded} readings they record, about ${readingCoveragePercent}%.`}
       action={{ href: links.requestWatch, label: 'Ask for a watch' }}
     />
   </div>
@@ -32,6 +33,9 @@ import SectionHead from './SectionHead.astro';
     </ul>
   </div>
   <div class="frame ticks">
+    <p class="coverage text-small">
+      <a href={links.coverage}>What each protocol syncs, and why the rest is not</a>
+    </p>
     <p class="disclaimer text-small faint">
       Brand and platform names describe compatibility only. Blerivo is an independent open-source project and is not
       affiliated with any watch brand.
@@ -72,9 +76,18 @@ import SectionHead from './SectionHead.astro';
     border-top: 1px dashed var(--line);
   }
 
+  .coverage {
+    padding: 1.5rem var(--pad) 0;
+  }
+
+  .coverage a {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+
   .disclaimer {
     max-width: 48rem;
-    padding: 1.5rem var(--pad) 3rem;
+    padding: 0.75rem var(--pad) 3rem;
   }
 
   @media (width >= 48rem) {
