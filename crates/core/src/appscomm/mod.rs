@@ -5,6 +5,7 @@ mod fields;
 mod frame;
 mod history;
 mod session;
+mod workouts;
 
 pub use error::Error;
 pub use frame::{END_OF_COMMAND, Frame, FrameAssembler, Request, decode_frame, encode_frame};
@@ -21,4 +22,9 @@ pub use session::{
     bind_start_request, check_init_request, decode_ack, decode_battery, decode_device_time,
     decode_init_state, decode_live_heart_rate, device_time_request, qr_code_bind_start_request,
     set_time_command, set_user_info_command,
+};
+pub use workouts::{
+    GpsPoint, Workout, WorkoutDetails, decode_gps_count, decode_gps_point, decode_workout,
+    decode_workout_count, delete_gps_request, delete_workouts_request, gps_count_request,
+    gps_points_request, workout_count_request, workouts_request,
 };
