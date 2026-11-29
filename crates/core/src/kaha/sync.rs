@@ -7,8 +7,8 @@ use super::history::{LAST_HOUR, OLDEST_DAY_OFFSET};
 use super::sleep::{decode_sleep_window, sleep_window_request, sleep_window_samples};
 use super::steps::{decode_five_minute_steps, five_minute_steps_request};
 use super::vitals::{
-    decode_skin_temperature_history, decode_spo2_history, skin_temperature_history_request,
-    spo2_history_request,
+    decode_skin_temperature_history, decode_spo2_history, decode_stress_history,
+    skin_temperature_history_request, spo2_history_request, stress_history_request, stress_samples,
 };
 use crate::readings::{Sample, slot_samples};
 use crate::session::SessionError;
@@ -29,15 +29,17 @@ pub enum History {
     HeartRate,
     SkinTemperature,
     Spo2,
+    Stress,
 }
 
-/// The vendor app's order, without rr, stress, manual SpO2, distance, calories and sport sessions.
-const SYNC_ORDER: [History; 5] = [
+/// The vendor app's order, without rr, manual SpO2, distance, calories and sport sessions.
+const SYNC_ORDER: [History; 6] = [
     History::Steps,
     History::Sleep,
     History::HeartRate,
     History::SkinTemperature,
     History::Spo2,
+    History::Stress,
 ];
 
 /// Days before today the sync fetches, at most the six the watch keeps.
@@ -158,6 +160,7 @@ impl History {
                 day_query(self, skin_temperature_history_request, days_ago, clock)
             }
             History::Spo2 => day_query(self, spo2_history_request, days_ago, clock),
+            History::Stress => day_query(self, stress_history_request, days_ago, clock),
         }
     }
 
@@ -182,6 +185,7 @@ impl History {
             History::Spo2 => {
                 slot_samples(day, &decode_spo2_history(payload, FIRST_HOUR), SLOT_MINUTES)
             }
+            History::Stress => stress_samples(day, &decode_stress_history(payload, FIRST_HOUR)?),
         };
         Ok(samples?)
     }
@@ -262,6 +266,17 @@ mod tests {
         assert_eq!(
             sync.current_request(),
             Some([0x01, 0x06, 0x07, 0x00, 0x00, 0x00, 0x0A].as_slice())
+        );
+    }
+
+    #[test]
+    fn asks_stress_after_spo2_with_the_read_mode() {
+        let mut sync = sync(10, 0, &[History::Stress, History::Spo2]);
+        let _ = sync.take(&reply(0x26, &[0x62]));
+
+        assert_eq!(
+            sync.current_request(),
+            Some([0x01, 0xAA, 0x08, 0x00, 0x40, 0x00, 0x00, 0x0A].as_slice())
         );
     }
 
