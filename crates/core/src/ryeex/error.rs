@@ -32,6 +32,7 @@ pub enum Error {
     InvalidDate { text: String },
     Protobuf(protobuf::Error),
     ValueOutOfRange { field: &'static str, value: u64 },
+    InvalidSavedState,
 }
 
 impl fmt::Display for Error {
@@ -112,6 +113,7 @@ impl fmt::Display for Error {
             Error::ValueOutOfRange { field, value } => {
                 write!(formatter, "{field} {value} is out of range")
             }
+            Error::InvalidSavedState => write!(formatter, "saved state is not a ryeex token"),
         }
     }
 }
