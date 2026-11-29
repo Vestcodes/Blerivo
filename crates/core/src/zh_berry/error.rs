@@ -52,6 +52,10 @@ pub enum Error {
         lengths: usize,
     },
     ChunkWithoutHeader,
+    UnsupportedRecord {
+        kind: u8,
+        version: u8,
+    },
 }
 
 impl fmt::Display for Error {
@@ -96,6 +100,10 @@ impl fmt::Display for Error {
                 write!(formatter, "{ids} sport ids but {lengths} lengths")
             }
             Error::ChunkWithoutHeader => write!(formatter, "file chunk arrived before its header"),
+            Error::UnsupportedRecord { kind, version } => write!(
+                formatter,
+                "fitness record kind {kind} version {version} has no known layout"
+            ),
         }
     }
 }
