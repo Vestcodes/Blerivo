@@ -5,6 +5,7 @@ mod cipher;
 mod clock;
 mod device;
 mod error;
+mod events;
 mod health;
 mod history;
 mod message;
@@ -28,6 +29,9 @@ pub use device::{
     get_feature_capability, set_phone_app_info, unbind,
 };
 pub use error::Error;
+pub use events::{
+    Heartbeat, SportEvent, SportUpdate, answer_sport_update, decode_heartbeat, decode_sport_event,
+};
 pub use health::{HealthData, HealthRecord, decode_health_results};
 pub use history::{
     fetch_brief, fetch_health_file, fetch_sport_file, fetch_today_health, finalize_upload,
