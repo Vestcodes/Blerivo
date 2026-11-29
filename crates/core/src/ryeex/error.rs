@@ -1,38 +1,97 @@
 use std::fmt;
 
-use super::{AckCode, ResponseCode};
+use super::{AckCode, BindAck, ResponseCode};
+use crate::session::Characteristic;
 use crate::{protobuf, ryeex_family};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
-    PacketTooShort { length: usize },
-    CommandLength { length: usize },
-    AckLength { length: usize },
-    UnknownAckCode { code: u8 },
+    PacketTooShort {
+        length: usize,
+    },
+    CommandLength {
+        length: usize,
+    },
+    AckLength {
+        length: usize,
+    },
+    UnknownAckCode {
+        code: u8,
+    },
     LossWithoutNumbers,
-    UnknownControlType { packet_type: u8 },
-    NotDataTransfer { kind: u8 },
+    UnknownControlType {
+        packet_type: u8,
+    },
+    NotDataTransfer {
+        kind: u8,
+    },
     EmptyTransfer,
-    TooManyPackets { count: usize },
-    PacketNumberOutOfRange { number: u16, total: u16 },
-    TransferRefused { code: AckCode },
-    PayloadTooShort { length: usize },
-    ChecksumMismatch { declared: u16, computed: u16 },
-    TokenLength { length: usize },
+    TooManyPackets {
+        count: usize,
+    },
+    PacketNumberOutOfRange {
+        number: u16,
+        total: u16,
+    },
+    TransferRefused {
+        code: AckCode,
+    },
+    PayloadTooShort {
+        length: usize,
+    },
+    ChecksumMismatch {
+        declared: u16,
+        computed: u16,
+    },
+    TokenLength {
+        length: usize,
+    },
     RegisterAnswerMismatch,
-    TickTooShort { length: usize },
+    TickTooShort {
+        length: usize,
+    },
     LoginRejected,
-    MissingField { field: &'static str },
-    UnexpectedRequest { cmd: u32 },
-    UnexpectedCmd { expected: u32, actual: u32 },
-    SessionMismatch { expected: u32, actual: u32 },
-    Rejected { code: ResponseCode },
-    MissingPart { sn: u32, total: u32 },
-    PropertyCount { expected: usize, actual: usize },
-    InvalidDate { text: String },
+    MissingField {
+        field: &'static str,
+    },
+    UnexpectedRequest {
+        cmd: u32,
+    },
+    UnexpectedCmd {
+        expected: u32,
+        actual: u32,
+    },
+    SessionMismatch {
+        expected: u32,
+        actual: u32,
+    },
+    Rejected {
+        code: ResponseCode,
+    },
+    MissingPart {
+        sn: u32,
+        total: u32,
+    },
+    PropertyCount {
+        expected: usize,
+        actual: usize,
+    },
+    InvalidDate {
+        text: String,
+    },
     Protobuf(protobuf::Error),
-    ValueOutOfRange { field: &'static str, value: u64 },
+    ValueOutOfRange {
+        field: &'static str,
+        value: u64,
+    },
     InvalidSavedState,
+    MissingCharacteristic(Characteristic),
+    /// The status says unbound though the app holds a token: the watch was reset or bound elsewhere.
+    WatchUnbound,
+    /// The status says bound though the app holds no token: the vendor app stops a new bind here.
+    AlreadyBound,
+    BindDeclined(BindAck),
+    ClockOutOfRange,
 }
 
 impl fmt::Display for Error {
@@ -114,6 +173,17 @@ impl fmt::Display for Error {
                 write!(formatter, "{field} {value} is out of range")
             }
             Error::InvalidSavedState => write!(formatter, "saved state is not a ryeex token"),
+            Error::MissingCharacteristic(characteristic) => write!(
+                formatter,
+                "watch lacks characteristic {:032X} of service {:032X}",
+                characteristic.uuid.0, characteristic.service.0
+            ),
+            Error::WatchUnbound => write!(formatter, "watch is no longer bound to the token"),
+            Error::AlreadyBound => write!(formatter, "watch is already bound"),
+            Error::BindDeclined(ack) => {
+                write!(formatter, "bind was not confirmed on the watch: {ack:?}")
+            }
+            Error::ClockOutOfRange => write!(formatter, "time is outside the watch clock range"),
         }
     }
 }
