@@ -1,7 +1,7 @@
 use super::history::{FITNESS_CLASS, LAST_HOUR, OLDEST_DAY_OFFSET};
 use super::{Error, encode_frame};
-use crate::readings::SleepStage;
-use crate::time::MinuteOfDay;
+use crate::readings::{InstantOutOfRange, Measurement, Sample, SleepStage};
+use crate::time::{LocalDay, MinuteOfDay, UnixSeconds};
 
 const GET_SLEEP: u8 = 0x0C;
 const WINDOW_START_HOUR: u8 = 12;
@@ -10,6 +10,7 @@ const MINUTES_PER_BYTE: usize = 4;
 const STAGE_BITS: usize = 2;
 const STAGE_MASK: u8 = 0b11;
 const MINUTES_PER_DAY: u16 = 24 * 60;
+const SECONDS_PER_MINUTE: u32 = 60;
 
 /// Consecutive minutes in one stage; a span may run past midnight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +61,36 @@ pub fn decode_sleep_window(payload: &[u8]) -> Result<Vec<SleepSpan>, Error> {
         }
     }
     Ok(spans)
+}
+
+/// Anchors a window's spans on `window_day`, the day its noon falls on; spans before noon belong to the next morning.
+pub fn sleep_window_samples(
+    window_day: LocalDay,
+    spans: &[SleepSpan],
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    let window_start = MinuteOfDay::at(u16::from(WINDOW_START_HOUR), 0).0;
+    spans
+        .iter()
+        .map(|span| {
+            let minutes_from_window_day = if span.starts_at.0 < window_start {
+                u32::from(span.starts_at.0) + u32::from(MINUTES_PER_DAY)
+            } else {
+                u32::from(span.starts_at.0)
+            };
+            let start = window_day
+                .instant(minutes_from_window_day)
+                .ok_or(InstantOutOfRange)?;
+            let end = start
+                .0
+                .checked_add(u32::from(span.minutes) * SECONDS_PER_MINUTE)
+                .ok_or(InstantOutOfRange)?;
+            Ok(Sample {
+                start,
+                end: UnixSeconds(end),
+                measurement: Measurement::Sleep(span.stage),
+            })
+        })
+        .collect()
 }
 
 fn stages(byte: u8) -> impl Iterator<Item = SleepStage> {
@@ -139,6 +170,46 @@ mod tests {
                 minutes: 60,
                 stage: SleepStage::Deep
             })
+        );
+    }
+
+    #[test]
+    fn anchors_evening_spans_on_the_window_day_and_morning_spans_on_the_next() {
+        let window_day = LocalDay {
+            date: crate::time::LocalDate {
+                year: 2026,
+                month: 11,
+                day: 28,
+            },
+            offset: crate::time::UtcOffset { minutes: 330 },
+        };
+        let spans = [
+            SleepSpan {
+                starts_at: MinuteOfDay(1_380),
+                minutes: 60,
+                stage: SleepStage::Light,
+            },
+            SleepSpan {
+                starts_at: MinuteOfDay(0),
+                minutes: 60,
+                stage: SleepStage::Deep,
+            },
+        ];
+
+        assert_eq!(
+            sleep_window_samples(window_day, &spans),
+            Ok(vec![
+                Sample {
+                    start: UnixSeconds(1_795_887_000),
+                    end: UnixSeconds(1_795_890_600),
+                    measurement: Measurement::Sleep(SleepStage::Light),
+                },
+                Sample {
+                    start: UnixSeconds(1_795_890_600),
+                    end: UnixSeconds(1_795_894_200),
+                    measurement: Measurement::Sleep(SleepStage::Deep),
+                },
+            ])
         );
     }
 
