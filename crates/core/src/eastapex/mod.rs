@@ -10,6 +10,7 @@ mod message;
 mod records;
 mod session;
 mod settings;
+mod sleep;
 mod workouts;
 
 pub use error::Error;
@@ -28,4 +29,5 @@ pub use settings::{
     Hand, Sex, UserProfile, set_heart_rate_interval_request, set_user_profile_request,
     stress_monitor_off_request, stress_monitor_on_request,
 };
+pub use sleep::sleep_samples;
 pub use workouts::{TrainingEffect, WorkoutAverages, WorkoutHeartRate, WorkoutRecord};
