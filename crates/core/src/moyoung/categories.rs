@@ -1,5 +1,5 @@
-use super::parts::{DayPart, decode_fixed_width_part, join_day_parts};
-use super::{Error, encode_frame};
+use super::Error;
+use super::parts::{DayPart, decode_fixed_width_part, join_day_parts, part_request};
 use crate::readings::{InstantOutOfRange, Sample, StepSample, slot_samples};
 use crate::time::LocalDay;
 
@@ -23,10 +23,7 @@ pub fn calories_category_request(index: u8) -> Result<Vec<u8>, Error> {
 }
 
 fn category_request(command: u8, index: u8) -> Result<Vec<u8>, Error> {
-    if index > LAST_PART_INDEX {
-        return Err(Error::InvalidPartIndex { index });
-    }
-    encode_frame(command, &[index])
+    part_request(command, index, LAST_PART_INDEX)
 }
 
 pub fn decode_steps_category(payload: &[u8]) -> Result<DayPart<u16>, Error> {

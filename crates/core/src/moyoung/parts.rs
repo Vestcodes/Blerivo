@@ -1,7 +1,7 @@
 use std::ops::RangeInclusive;
 
-use super::Error;
 use super::fields::whole_records;
+use super::{Error, encode_frame};
 use crate::readings::{InstantOutOfRange, Sample, SlotReading, slot_samples};
 use crate::time::{LocalDay, MinuteOfDay};
 
@@ -53,6 +53,14 @@ pub(super) fn split_minute_ring<T: Copy, R>(
         today: readings(today),
         yesterday: readings(yesterday),
     }
+}
+
+/// Asks for part `index` of a day series whose parts run from 0 to `last_index`.
+pub(super) fn part_request(command: u8, index: u8, last_index: u8) -> Result<Vec<u8>, Error> {
+    if index > last_index {
+        return Err(Error::InvalidPartIndex { index });
+    }
+    encode_frame(command, &[index])
 }
 
 /// An index byte, then one `N`-byte value per slot.
