@@ -1,6 +1,8 @@
 use super::Error;
 use super::bytes::{array_at, byte_at, date_at, items_at, size_at, u16_at, u32_at};
-use crate::time::{LocalDate, MinuteOfDay};
+use super::item_clock::{ItemClock, TimeUnit, reading_at};
+use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use crate::time::{LocalDate, LocalDay, MinuteOfDay, UtcOffset};
 
 const DATE_OFFSET: usize = 0;
 const START_TIME_OFFSET: usize = 4;
@@ -23,20 +25,44 @@ const MINIMUM_TEMPERATURE_OFFSET: usize = 18;
 const TEMPERATURE_HEAD_LENGTH: usize = 32;
 const TEMPERATURE_ITEM_LENGTH: usize = 3;
 
-/// `offset_from_previous` counts in the unit of the day's raw start time, which the vendor does not state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BloodPressureItem {
-    pub offset_from_previous: u8,
+    pub minutes_after_previous: u8,
     pub systolic_mmhg: u8,
     pub diastolic_mmhg: u8,
 }
 
-/// Wrist estimates; `raw_start_time` places the first item in a unit the vendor does not state.
+/// Wrist estimates; the first item lies its offset after `start_minute` of the local day. Both count minutes by
+/// inference only: the vendor sums them and caps a day at 1440 items.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BloodPressureDay {
     pub date: LocalDate,
-    pub raw_start_time: u32,
+    pub start_minute: u32,
     pub items: Vec<BloodPressureItem>,
+}
+
+impl BloodPressureDay {
+    /// One instant reading per item.
+    pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let day = LocalDay {
+            date: self.date,
+            offset,
+        };
+        let mut clock = ItemClock::starting(day, self.start_minute, TimeUnit::MINUTES)?;
+        self.items
+            .iter()
+            .map(|item| {
+                let measurement = Measurement::BloodPressure {
+                    systolic_mmhg: u16::from(item.systolic_mmhg),
+                    diastolic_mmhg: u16::from(item.diastolic_mmhg),
+                };
+                Ok(reading_at(
+                    clock.next(item.minutes_after_previous)?,
+                    measurement,
+                ))
+            })
+            .collect()
+    }
 }
 
 /// The vendor does not state the unit of `raw_time`.
@@ -78,8 +104,8 @@ pub fn decode_blood_pressure_day(record: &[u8]) -> Result<BloodPressureDay, Erro
         items_at::<BLOOD_PRESSURE_ITEM_LENGTH>(record, BLOOD_PRESSURE_HEAD_LENGTH, data_size)?
             .iter()
             .map(
-                |&[offset_from_previous, systolic_mmhg, diastolic_mmhg]| BloodPressureItem {
-                    offset_from_previous,
+                |&[minutes_after_previous, systolic_mmhg, diastolic_mmhg]| BloodPressureItem {
+                    minutes_after_previous,
                     systolic_mmhg,
                     diastolic_mmhg,
                 },
@@ -87,7 +113,7 @@ pub fn decode_blood_pressure_day(record: &[u8]) -> Result<BloodPressureDay, Erro
             .collect();
     Ok(BloodPressureDay {
         date: date_at(record, DATE_OFFSET)?,
-        raw_start_time: u32_at(record, START_TIME_OFFSET)?,
+        start_minute: u32_at(record, START_TIME_OFFSET)?,
         items,
     })
 }
@@ -147,6 +173,7 @@ fn i16_at(record: &[u8], offset: usize) -> Result<i16, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::UnixSeconds;
 
     const NOVEMBER_29_2026: [u8; 4] = [0xEA, 0x07, 0x0B, 0x1D];
 
@@ -182,9 +209,9 @@ mod tests {
             decode_blood_pressure_day(&record),
             Ok(BloodPressureDay {
                 date: date(),
-                raw_start_time: 480,
+                start_minute: 480,
                 items: vec![BloodPressureItem {
-                    offset_from_previous: 0,
+                    minutes_after_previous: 0,
                     systolic_mmhg: 121,
                     diastolic_mmhg: 79,
                 }],
@@ -262,6 +289,42 @@ mod tests {
                 length: 20,
                 needed: 32
             })
+        );
+    }
+
+    #[test]
+    fn places_blood_pressures_by_minutes() {
+        let day = BloodPressureDay {
+            date: date(),
+            start_minute: 420,
+            items: vec![
+                BloodPressureItem {
+                    minutes_after_previous: 0,
+                    systolic_mmhg: 121,
+                    diastolic_mmhg: 79,
+                },
+                BloodPressureItem {
+                    minutes_after_previous: 30,
+                    systolic_mmhg: 118,
+                    diastolic_mmhg: 76,
+                },
+            ],
+        };
+        let reading = |at, systolic_mmhg, diastolic_mmhg| Sample {
+            start: UnixSeconds(at),
+            end: UnixSeconds(at),
+            measurement: Measurement::BloodPressure {
+                systolic_mmhg,
+                diastolic_mmhg,
+            },
+        };
+
+        assert_eq!(
+            day.samples(UtcOffset { minutes: 330 }),
+            Ok(vec![
+                reading(1_795_915_800, 121, 79),
+                reading(1_795_917_600, 118, 76),
+            ])
         );
     }
 }
