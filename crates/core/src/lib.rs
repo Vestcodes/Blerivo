@@ -9,3 +9,4 @@ pub mod readings;
 pub mod sma;
 pub mod time;
 pub mod zh_apricot;
+pub mod zh_navplus;
