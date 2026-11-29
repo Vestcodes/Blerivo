@@ -1,16 +1,19 @@
 //! Noise_Wear, Noise's own watch protocol (NoiseFit SDK `com.noise.wear`): characteristic B901 of service B167.
 
 mod bind;
+mod call;
 mod cipher;
 mod clock;
 mod error;
 mod health;
 mod history;
+mod link;
 mod message;
 mod packet;
 mod payload;
 mod properties;
 mod samples;
+mod session;
 mod sport;
 mod transfer;
 
@@ -25,6 +28,7 @@ pub use clock::{ClockTime, HourFormat, TimeZone, set_clock_time, sync_runtime};
 pub use error::Error;
 pub use health::{Activity, ActivityData, Energy, decode_health_result};
 pub use history::{delete_fitness_data, fetch_fitness_brief, fetch_health_data, fetch_sport_data};
+pub use link::SessionNumbers;
 pub use message::{
     Cmd, Message, MessageKind, MessageSession, Request, ResponseCode, decode_message, join_parts,
     success_response,
@@ -40,6 +44,7 @@ pub use properties::{
     set_user_profile,
 };
 pub use samples::activity_samples;
+pub use session::{NoiseWearSession, Pairing, SessionConfig};
 pub use sport::{SportRecord, decode_sport_result};
 pub use transfer::{ChunkSize, IncomingTransfer, OutgoingTransfer};
 
