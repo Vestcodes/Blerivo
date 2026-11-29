@@ -598,6 +598,15 @@ mod tests {
                     "6e74550055077265636f7264735b5d7d4c45cf",
                 )),
             ),
+            (
+                "resting heart rate reply",
+                notified(concat!(
+                    "fc0088590001010012407b226865617274726174652e6872546f6461794c696d69744f626a656374",
+                    "223a207b2261766572616765486561727452617465223a2037302c20226d61784865617274526174",
+                    "65223a203132302c20226d696e486561727452617465223a2035302c202272657374696e67486561",
+                    "727452617465223a2035387d7d5272cf",
+                )),
+            ),
         ]
     }
 
@@ -781,9 +790,24 @@ mod tests {
     }
 
     #[test]
-    fn conversation_finishes_after_the_last_sleep_page() {
+    fn conversation_reads_the_resting_heart_rate_after_the_last_sleep_page() {
         assert_eq!(
             progress_after("sleep page 2").map(|progress| (progress.requests, progress.finished)),
+            Some((
+                vec![write(concat!(
+                    "fc004e170001000112107376635f73797374656d73746f726167655f67657400017b226b65797322",
+                    "3a205b226865617274726174652e6872546f6461794c696d69744f626a656374225d7d95ffcf",
+                ))],
+                false
+            ))
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_after_the_resting_heart_rate() {
+        assert_eq!(
+            progress_after("resting heart rate reply")
+                .map(|progress| (progress.requests, progress.finished)),
             Some((Vec::new(), true))
         );
     }
@@ -882,14 +906,19 @@ mod tests {
                     1_795_897_200,
                     Measurement::Sleep(SleepStage::Deep)
                 ),
+                sample(
+                    1_795_890_600,
+                    1_795_977_000,
+                    Measurement::RestingHeartRate { bpm: 58 }
+                ),
             ])
         );
     }
 
     #[test]
-    fn keeps_no_checkpoint_until_the_history_is_read() {
+    fn keeps_no_checkpoint_until_the_resting_heart_rate_is_read() {
         assert_eq!(
-            converse_until("sleep page 1")
+            converse_until("sleep page 2")
                 .ok()
                 .map(|(session, _)| session.saved_state()),
             Some(None)
@@ -899,7 +928,7 @@ mod tests {
     #[test]
     fn saves_the_sync_date_as_the_next_checkpoint() {
         assert_eq!(
-            converse_until("sleep page 2")
+            converse_until("resting heart rate reply")
                 .ok()
                 .map(|(session, _)| session.saved_state()),
             Some(Some(SavedState(vec![0x01, 0xEA, 0x07, 0x0B, 0x1D])))

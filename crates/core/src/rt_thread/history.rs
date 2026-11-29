@@ -2,11 +2,12 @@ use serde_json::Value;
 
 use super::state::SyncCheckpoint;
 use super::{
-    Error, TimeSeries, TsdbQuery, TsdbRecord, decode_motion, decode_sleep, decode_tsdb_count,
-    decode_tsdb_page, heart_rate_samples, motion_samples, sleep_samples, spo2_samples,
-    stress_samples, tsdb_count_request, tsdb_query_request,
+    Error, TimeSeries, TsdbQuery, TsdbRecord, decode_motion, decode_resting_heart_rate,
+    decode_sleep, decode_tsdb_count, decode_tsdb_page, heart_rate_samples, motion_samples,
+    sleep_samples, spo2_samples, stress_samples, today_heart_rate_request, tsdb_count_request,
+    tsdb_query_request,
 };
-use crate::readings::{InstantOutOfRange, Sample};
+use crate::readings::{InstantOutOfRange, Measurement, Sample, day_long_sample};
 use crate::time::{LocalDateTime, LocalDay, UnixSeconds, UtcOffset};
 
 const MIDNIGHT: u32 = 0;
@@ -31,6 +32,7 @@ pub enum HistoryStart {
 pub(super) struct Window {
     from: UnixSeconds,
     to: UnixSeconds,
+    today: LocalDay,
 }
 
 impl Window {
@@ -50,6 +52,10 @@ impl Window {
         Ok(Window {
             from: midnight.instant(MIDNIGHT).ok_or(InstantOutOfRange)?,
             to: now.instant(offset).ok_or(InstantOutOfRange)?,
+            today: LocalDay {
+                date: now.date(),
+                offset,
+            },
         })
     }
 }
@@ -74,6 +80,8 @@ enum Fetch {
         index: u32,
         count: u64,
     },
+    /// The watch's resting heart rate for today, kept in system storage after the series.
+    TodaysHeartRate,
 }
 
 /// The series read page by page after a count, in the vendor's order.
@@ -110,6 +118,7 @@ impl HistorySync {
             Fetch::Page { series, index, .. } => {
                 self.records_query(packet_id, series.file(), index, Some(series.page_size()))
             }
+            Fetch::TodaysHeartRate => today_heart_rate_request(packet_id),
         }
     }
 
@@ -123,8 +132,19 @@ impl HistorySync {
                 index,
                 count,
             } => take_page(series, index, count, reply)?,
+            Fetch::TodaysHeartRate => (self.resting_heart_rate_samples(reply)?, None),
         };
         Ok((samples, next.map(|fetch| HistorySync { fetch, ..self })))
+    }
+
+    fn resting_heart_rate_samples(&self, reply: &[u8]) -> Result<Vec<Sample>, Error> {
+        let Some(bpm) = decode_resting_heart_rate(reply)? else {
+            return Ok(Vec::new());
+        };
+        let measurement = Measurement::RestingHeartRate { bpm };
+        let sample = day_long_sample(self.window.today, measurement)
+            .map_err(|_| Error::InstantOutOfRange)?;
+        Ok(vec![sample])
     }
 
     fn records_query(
@@ -201,11 +221,11 @@ impl PagedSeries {
         }
     }
 
-    /// Sleep follows stress and ends the sync.
+    /// Sleep follows stress and the resting heart rate ends the sync.
     fn next_fetch(self) -> Option<Fetch> {
         match self {
             PagedSeries::Stress => Some(Fetch::Counting(PagedSeries::Sleep)),
-            PagedSeries::Sleep => None,
+            PagedSeries::Sleep => Some(Fetch::TodaysHeartRate),
         }
     }
 }
@@ -286,6 +306,7 @@ fn is_kept_sleep(record: &TsdbRecord) -> bool {
 mod tests {
     use super::*;
     use crate::rt_thread::{Ubjson, encode_ubjson};
+    use crate::time::LocalDate;
 
     const INDIA: UtcOffset = UtcOffset { minutes: 330 };
     const NOVEMBER_29_2026_10_AM: LocalDateTime = LocalDateTime {
@@ -301,6 +322,14 @@ mod tests {
     const WINDOW: Window = Window {
         from: NOVEMBER_27_MIDNIGHT_IN_INDIA,
         to: NOW,
+        today: LocalDay {
+            date: LocalDate {
+                year: 2026,
+                month: 11,
+                day: 29,
+            },
+            offset: INDIA,
+        },
     };
 
     fn sync(fetch: Fetch) -> HistorySync {
@@ -475,30 +504,33 @@ mod tests {
     }
 
     #[test]
-    fn ends_when_no_sleep_is_counted() {
+    fn reads_the_resting_rate_when_no_sleep_is_counted() {
         assert_eq!(
             next_fetch(Fetch::Counting(PagedSeries::Sleep), &record_count(0)),
-            Ok(None)
+            Ok(Some(Fetch::TodaysHeartRate))
         );
     }
 
     #[test]
-    fn ends_when_the_sleep_file_is_missing() {
+    fn reads_the_resting_rate_when_the_sleep_file_is_missing() {
         assert_eq!(
             next_fetch(Fetch::Counting(PagedSeries::Sleep), &missing_file()),
-            Ok(None)
+            Ok(Some(Fetch::TodaysHeartRate))
         );
     }
 
     #[test]
-    fn ends_after_the_page_that_reaches_the_count() {
+    fn reads_the_resting_rate_after_the_page_that_reaches_the_count() {
         let fetch = Fetch::Page {
             series: PagedSeries::Sleep,
             index: 5,
             count: 10,
         };
 
-        assert_eq!(next_fetch(fetch, &page(Vec::new(), false)), Ok(None));
+        assert_eq!(
+            next_fetch(fetch, &page(Vec::new(), false)),
+            Ok(Some(Fetch::TodaysHeartRate))
+        );
     }
 
     #[test]
@@ -517,5 +549,49 @@ mod tests {
                 name: "enter_sleep_stamp"
             })
         );
+    }
+
+    const TODAYS_RESTING_RATE: &[u8] =
+        br#"{"heartrate.hrTodayLimitObject": {"restingHeartRate": 58}}"#;
+
+    #[test]
+    fn asks_for_the_storage_key_that_holds_the_resting_rate() {
+        assert_eq!(
+            sync(Fetch::TodaysHeartRate).query(0x01),
+            today_heart_rate_request(0x01)
+        );
+    }
+
+    #[test]
+    fn turns_the_resting_rate_into_a_sample_of_the_whole_day() {
+        let (samples, _) = sync(Fetch::TodaysHeartRate)
+            .take(TODAYS_RESTING_RATE)
+            .expect("a valid reply");
+
+        assert_eq!(
+            samples,
+            vec![Sample {
+                start: UnixSeconds(1_795_890_600),
+                end: UnixSeconds(1_795_977_000),
+                measurement: Measurement::RestingHeartRate { bpm: 58 },
+            }]
+        );
+    }
+
+    #[test]
+    fn ends_after_the_resting_rate() {
+        assert_eq!(
+            next_fetch(Fetch::TodaysHeartRate, TODAYS_RESTING_RATE),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    fn emits_no_sample_for_a_missing_resting_rate() {
+        let (samples, _) = sync(Fetch::TodaysHeartRate)
+            .take(br#"{"heartrate.hrTodayLimitObject": {"restingHeartRate": 0}}"#)
+            .expect("a valid reply");
+
+        assert_eq!(samples, Vec::new());
     }
 }

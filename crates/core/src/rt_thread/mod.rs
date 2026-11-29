@@ -34,9 +34,9 @@ pub use packet::{
 };
 pub use services::{
     DeviceIdentity, MonitoringSwitch, Sex, UnitSystem, UserProfile, decode_device_identity,
-    decode_firmware_version, device_identity_request, firmware_version_request, link_up_2_request,
-    store_clock_request, store_monitoring_request, store_units_request, store_user_profile_request,
-    time_sync_request,
+    decode_firmware_version, decode_resting_heart_rate, device_identity_request,
+    firmware_version_request, link_up_2_request, store_clock_request, store_monitoring_request,
+    store_units_request, store_user_profile_request, time_sync_request, today_heart_rate_request,
 };
 pub use session::{RtThreadSession, SessionConfig};
 pub use state::SyncCheckpoint;
