@@ -53,6 +53,12 @@ pub enum Error {
         declared: u32,
         received: usize,
     },
+    MissingCharacteristic {
+        uuid: u16,
+    },
+    FrameRefused {
+        sequence: u16,
+    },
 }
 
 impl fmt::Display for Error {
@@ -123,6 +129,15 @@ impl fmt::Display for Error {
                 formatter,
                 "transfer declares {declared} bytes but {received} arrived"
             ),
+            Error::MissingCharacteristic { uuid } => {
+                write!(
+                    formatter,
+                    "watch lacks characteristic {uuid:04X} in service 01FF"
+                )
+            }
+            Error::FrameRefused { sequence } => {
+                write!(formatter, "watch refused frame {sequence} on every attempt")
+            }
         }
     }
 }

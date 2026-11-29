@@ -7,10 +7,12 @@ mod device;
 mod error;
 mod frame;
 mod history;
+mod link;
 mod live;
 mod packet;
 mod records;
 mod samples;
+mod session;
 
 pub use cipher::{MacAddress, SequenceId, SessionKey, UserId};
 pub use clock::{RecordTime, set_time_request};
@@ -47,3 +49,4 @@ pub use samples::{
     heart_rate_samples, measured_heart_rate_samples, measured_spo2_samples, sleep_change_samples,
     sleep_slot_samples, spo2_samples, step_samples,
 };
+pub use session::{AuthMode, FitCloudSession, SessionConfig};
