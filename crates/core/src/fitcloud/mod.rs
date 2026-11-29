@@ -2,6 +2,7 @@
 
 mod cipher;
 mod clock;
+mod commands;
 mod device;
 mod error;
 mod frame;
@@ -10,10 +11,13 @@ mod live;
 mod packet;
 mod records;
 mod samples;
-mod session;
 
 pub use cipher::{MacAddress, SequenceId, SessionKey, UserId};
 pub use clock::{RecordTime, set_time_request};
+pub use commands::{
+    Sex, UserProfile, bind_request, decode_bind_result, decode_login_result, decode_unbind_result,
+    login_request, sdk_functions_request, unbind_request, user_profile_request,
+};
 pub use device::{
     BatteryStatus, DeviceInfo, Feature, battery_request, config_request, decode_battery,
     decode_battery_message, decode_device_info, extra_firmware_request,
@@ -39,7 +43,3 @@ pub use records::{
     decode_step_history, decode_timed_sleep_history,
 };
 pub use samples::{sleep_change_samples, sleep_slot_samples};
-pub use session::{
-    Sex, UserProfile, bind_request, decode_bind_result, decode_login_result, decode_unbind_result,
-    login_request, sdk_functions_request, unbind_request, user_profile_request,
-};
