@@ -1,9 +1,7 @@
 use super::Error;
-use crate::protobuf::{
-    Field, decode_fields, encode_bytes_field, encode_sint32_field, encode_varint_field, find_bytes,
-    find_varint,
-};
+use crate::protobuf::{Field, decode_fields, encode_bytes_field, encode_varint_field, find_varint};
 use crate::time::{UnixSeconds, UtcOffset};
+use crate::zh_common::{BatteryStatus, battery_status, nested, system_time_message};
 
 const COMMAND_ID_FIELD: u32 = 1;
 const BIND_ACCOUNT_FIELD: u32 = 3;
@@ -11,42 +9,11 @@ const DEVICE_FIELD: u32 = 4;
 const ERROR_CODE_FIELD: u32 = 100;
 const REQUEST_BINDING_STATUS_FIELD: u32 = 1;
 const BATTERY_STATUS_FIELD: u32 = 2;
-const CAPACITY_FIELD: u32 = 1;
-const CHARGE_STATUS_FIELD: u32 = 2;
 const NO_ERROR: u64 = 0;
 const INQUIRY_BINDING_STATUS: u64 = 0x10;
 const GET_BATTERY: u64 = 0x21;
 const SET_SYSTEM_TIME: u64 = 0x30;
 const SYSTEM_TIME_FIELD: u32 = 5;
-const TIME_SET_FIELD: u32 = 1;
-const TIMESTAMP_FIELD: u32 = 1;
-const OFFSET_FIELD: u32 = 2;
-const MINUTES_PER_QUARTER_HOUR: i16 = 15;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChargeState {
-    Unknown,
-    Charging,
-    NotCharging,
-    Full,
-}
-
-impl From<u64> for ChargeState {
-    fn from(code: u64) -> Self {
-        match code {
-            1 => ChargeState::Charging,
-            2 => ChargeState::NotCharging,
-            3 => ChargeState::Full,
-            _ => ChargeState::Unknown,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BatteryStatus {
-    pub percent: u8,
-    pub charge: ChargeState,
-}
 
 /// Asked right after connecting: `true` means the watch already holds a user id.
 pub fn inquiry_binding_status_command() -> Vec<u8> {
@@ -59,14 +26,12 @@ pub fn get_battery_command() -> Vec<u8> {
 
 /// Written after every connect: the current time and the UTC offset in quarter hours.
 pub fn set_time_command(now: UnixSeconds, offset: UtcOffset) -> Vec<u8> {
-    let mut time_set = Vec::new();
-    encode_varint_field(TIMESTAMP_FIELD, u64::from(now.0), &mut time_set);
-    let quarter_hours = i32::from(offset.minutes / MINUTES_PER_QUARTER_HOUR);
-    encode_sint32_field(OFFSET_FIELD, quarter_hours, &mut time_set);
-    let mut system_time = Vec::new();
-    encode_bytes_field(TIME_SET_FIELD, &time_set, &mut system_time);
     let mut sewear = command(SET_SYSTEM_TIME);
-    encode_bytes_field(SYSTEM_TIME_FIELD, &system_time, &mut sewear);
+    encode_bytes_field(
+        SYSTEM_TIME_FIELD,
+        &system_time_message(now, offset),
+        &mut sewear,
+    );
     sewear
 }
 
@@ -86,13 +51,7 @@ pub fn decode_battery(sewear: &[u8]) -> Result<BatteryStatus, Error> {
     let fields = reply_fields(sewear, GET_BATTERY)?;
     let device = nested(&fields, DEVICE_FIELD, "device")?;
     let battery = nested(&device, BATTERY_STATUS_FIELD, "device_battery_status")?;
-    let capacity = find_varint(&battery, CAPACITY_FIELD).unwrap_or(0);
-    let percent = u8::try_from(capacity).map_err(|_| Error::ValueOutOfRange {
-        field: "capacity",
-        value: capacity,
-    })?;
-    let charge = ChargeState::from(find_varint(&battery, CHARGE_STATUS_FIELD).unwrap_or(0));
-    Ok(BatteryStatus { percent, charge })
+    Ok(battery_status(&battery)?)
 }
 
 /// Checks the reply answers `expected_id` and carries no error code; proto3 omits zero values.
@@ -112,19 +71,11 @@ pub(super) fn reply_fields(sewear: &[u8], expected_id: u64) -> Result<Vec<Field<
     Ok(fields)
 }
 
-pub(super) fn nested<'a>(
-    fields: &[Field<'a>],
-    number: u32,
-    name: &'static str,
-) -> Result<Vec<Field<'a>>, Error> {
-    let bytes = find_bytes(fields, number).ok_or(Error::MissingField { field: name })?;
-    Ok(decode_fields(bytes)?)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::protobuf;
+    use crate::zh_common::ChargeState;
 
     #[test]
     fn encodes_requests_as_a_bare_command_id() {
@@ -198,21 +149,6 @@ mod tests {
                 percent: 85,
                 charge: ChargeState::Charging
             })
-        );
-    }
-
-    #[test]
-    fn maps_the_other_charge_codes() {
-        let states: Vec<ChargeState> = [0, 2, 3, 9].into_iter().map(ChargeState::from).collect();
-
-        assert_eq!(
-            states,
-            vec![
-                ChargeState::Unknown,
-                ChargeState::NotCharging,
-                ChargeState::Full,
-                ChargeState::Unknown
-            ]
         );
     }
 

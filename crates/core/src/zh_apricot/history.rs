@@ -1,9 +1,8 @@
 use super::Error;
-use super::sewear::{command, nested, reply_fields};
-use crate::protobuf::{
-    Field, decode_fields, encode_bytes_field, find_all_bytes, find_bytes, find_varint,
-};
+use super::sewear::{command, reply_fields};
+use crate::protobuf::{decode_fields, encode_bytes_field, find_all_bytes, find_bytes, find_varint};
 use crate::time::LocalDateTime;
+use crate::zh_common::{decode_time, nested};
 
 const GET_FITNESS_ID_LIST: u64 = 0x70;
 const REQUEST_FITNESS_RECORD: u64 = 0x71;
@@ -14,12 +13,6 @@ const TYPE_ID_LIST_FIELD: u32 = 2;
 const LIST_ENTRY_FIELD: u32 = 1;
 const TIME_FIELD: u32 = 1;
 const FUNCTION_TYPE_FIELD: u32 = 2;
-const YEAR_FIELD: u32 = 1;
-const MONTH_FIELD: u32 = 2;
-const DAY_FIELD: u32 = 3;
-const HOUR_FIELD: u32 = 4;
-const MINUTE_FIELD: u32 = 5;
-const SECOND_FIELD: u32 = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FitnessKind {
@@ -93,28 +86,6 @@ fn record_id(encoded: &[u8]) -> Result<FitnessRecordId, Error> {
         recorded_at: decode_time(&nested(&fields, TIME_FIELD, "time")?)?,
         encoded: encoded.to_vec(),
     })
-}
-
-/// `SETime`: year, month, day, hour, minute and second as fields 1 to 6.
-pub(super) fn decode_time(fields: &[Field<'_>]) -> Result<LocalDateTime, Error> {
-    Ok(LocalDateTime {
-        year: number(fields, YEAR_FIELD, "year")?,
-        month: number(fields, MONTH_FIELD, "month")?,
-        day: number(fields, DAY_FIELD, "day")?,
-        hour: number(fields, HOUR_FIELD, "hour")?,
-        minute: number(fields, MINUTE_FIELD, "minute")?,
-        second: number(fields, SECOND_FIELD, "second")?,
-    })
-}
-
-/// Reads an unsigned field, absent meaning zero as in proto3, into the narrower type.
-pub(super) fn number<T: TryFrom<u64>>(
-    fields: &[Field<'_>],
-    field_number: u32,
-    name: &'static str,
-) -> Result<T, Error> {
-    let value = find_varint(fields, field_number).unwrap_or(0);
-    T::try_from(value).map_err(|_| Error::ValueOutOfRange { field: name, value })
 }
 
 #[cfg(test)]

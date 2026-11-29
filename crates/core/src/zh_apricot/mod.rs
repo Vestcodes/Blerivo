@@ -7,6 +7,7 @@ mod records;
 mod sewear;
 mod vitals;
 
+pub use crate::zh_common::{BatteryStatus, ChargeState, SleepSession, SleepSpan};
 pub use error::Error;
 pub use history::{
     FitnessKind, FitnessRecordId, confirm_fitness_record_command, decode_fitness_id_list,
@@ -16,12 +17,10 @@ pub use packet::{
     ControlFrame, DEFAULT_PACKET_SIZE, READY_FRAME, RECEIVED_FRAME, TransferEvent,
     TransferReceiver, command_writes, decode_control_frame,
 };
-pub use records::{
-    DailyActivity, FitnessRecord, HeartRateDay, SleepSession, SleepSpan, decode_fitness_record,
-};
+pub use records::{DailyActivity, FitnessRecord, HeartRateDay, decode_fitness_record};
 pub use sewear::{
-    BatteryStatus, ChargeState, decode_battery, decode_binding_status, get_battery_command,
-    inquiry_binding_status_command, set_time_command,
+    decode_battery, decode_binding_status, get_battery_command, inquiry_binding_status_command,
+    set_time_command,
 };
 pub use vitals::{
     ContinuousSpo2Day, SleepHrv, SpotMeasurement, StressDay, TemperatureDay,
