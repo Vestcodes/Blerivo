@@ -452,7 +452,9 @@ export enum Measurement_Tags {
     Sleep = "Sleep",
     OxygenSaturation = "OxygenSaturation",
     SkinTemperature = "SkinTemperature",
-    BloodPressure = "BloodPressure"
+    BloodPressure = "BloodPressure",
+    Stress = "Stress",
+    HeartRateVariability = "HeartRateVariability"
 }
 export const Measurement = (() => {
 
@@ -645,6 +647,74 @@ inner: {systolicMmhg: number; diastolicMmhg: number }): BloodPressure_ {
 
     }
 
+    type Stress__interface = {
+        tag: Measurement_Tags.Stress;
+        inner: 
+Readonly<{score: number}>
+    };
+    /**
+     * A vendor's stress score; scales differ between vendors.
+     */
+    class Stress_ extends UniffiEnum implements Stress__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "Measurement";
+        readonly tag = Measurement_Tags.Stress;
+        readonly inner: 
+Readonly<{score: number}>;
+        constructor(
+inner: {score: number }) {
+            super("Measurement", "Stress");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {score: number }): Stress_ {
+            return new Stress_(inner);
+        }
+
+        static instanceOf(obj: any): obj is Stress_ {
+            return obj.tag === Measurement_Tags.Stress;
+        }
+
+    }
+
+    type HeartRateVariability__interface = {
+        tag: Measurement_Tags.HeartRateVariability;
+        inner: 
+Readonly<{milliseconds: number}>
+    };
+    /**
+     * Heart-rate variability in milliseconds; vendors rarely say which measure it is.
+     */
+    class HeartRateVariability_ extends UniffiEnum implements HeartRateVariability__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "Measurement";
+        readonly tag = Measurement_Tags.HeartRateVariability;
+        readonly inner: 
+Readonly<{milliseconds: number}>;
+        constructor(
+inner: {milliseconds: number }) {
+            super("Measurement", "HeartRateVariability");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {milliseconds: number }): HeartRateVariability_ {
+            return new HeartRateVariability_(inner);
+        }
+
+        static instanceOf(obj: any): obj is HeartRateVariability_ {
+            return obj.tag === Measurement_Tags.HeartRateVariability;
+        }
+
+    }
+
     function instanceOf(obj: any): obj is Measurement {
         return obj[uniffiTypeNameSymbol] === "Measurement";
     }
@@ -656,12 +726,14 @@ inner: {systolicMmhg: number; diastolicMmhg: number }): BloodPressure_ {
   Sleep: Sleep_, 
   OxygenSaturation: OxygenSaturation_, 
   SkinTemperature: SkinTemperature_, 
-  BloodPressure: BloodPressure_
+  BloodPressure: BloodPressure_, 
+  Stress: Stress_, 
+  HeartRateVariability: HeartRateVariability_
     });
 
 })();
 export type Measurement = InstanceType<
-    typeof Measurement['StepCount' | 'HeartRate' | 'Sleep' | 'OxygenSaturation' | 'SkinTemperature' | 'BloodPressure']
+    typeof Measurement['StepCount' | 'HeartRate' | 'Sleep' | 'OxygenSaturation' | 'SkinTemperature' | 'BloodPressure' | 'Stress' | 'HeartRateVariability']
 >;
 
 // FfiConverter for enum Measurement
@@ -676,6 +748,8 @@ const FfiConverterTypeMeasurement = (() => {
                 case 4: return new Measurement.OxygenSaturation({percent: FfiConverterUInt8.readFromCursor(c) });
                 case 5: return new Measurement.SkinTemperature({deciCelsius: FfiConverterUInt16.readFromCursor(c) });
                 case 6: return new Measurement.BloodPressure({systolicMmhg: FfiConverterUInt16.readFromCursor(c), diastolicMmhg: FfiConverterUInt16.readFromCursor(c) });
+                case 7: return new Measurement.Stress({score: FfiConverterUInt8.readFromCursor(c) });
+                case 8: return new Measurement.HeartRateVariability({milliseconds: FfiConverterUInt16.readFromCursor(c) });
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
@@ -716,6 +790,18 @@ const FfiConverterTypeMeasurement = (() => {
                     const inner = value.inner;
                     FfiConverterUInt16.writeIntoCursor(inner.systolicMmhg, c);
                     FfiConverterUInt16.writeIntoCursor(inner.diastolicMmhg, c);
+                    return;
+                }
+                case Measurement_Tags.Stress: {
+                    c.writeI32(7);
+                    const inner = value.inner;
+                    FfiConverterUInt8.writeIntoCursor(inner.score, c);
+                    return;
+                }
+                case Measurement_Tags.HeartRateVariability: {
+                    c.writeI32(8);
+                    const inner = value.inner;
+                    FfiConverterUInt16.writeIntoCursor(inner.milliseconds, c);
                     return;
                 }
                 default:
@@ -760,6 +846,18 @@ const FfiConverterTypeMeasurement = (() => {
                     let size = 4;
                     size += FfiConverterUInt16.allocationSize(inner.systolicMmhg);
                     size += FfiConverterUInt16.allocationSize(inner.diastolicMmhg);
+                    return size;
+                }
+                case Measurement_Tags.Stress: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterUInt8.allocationSize(inner.score);
+                    return size;
+                }
+                case Measurement_Tags.HeartRateVariability: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterUInt16.allocationSize(inner.milliseconds);
                     return size;
                 }
                 default: throw new UniffiInternalError.UnexpectedEnumCase();

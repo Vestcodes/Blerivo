@@ -70,6 +70,14 @@ pub enum Measurement {
         systolic_mmhg: u16,
         diastolic_mmhg: u16,
     },
+    /// A vendor's stress score; scales differ between vendors.
+    Stress {
+        score: u8,
+    },
+    /// Heart-rate variability in milliseconds; vendors rarely say which measure it is.
+    HeartRateVariability {
+        milliseconds: u16,
+    },
 }
 
 /// One reading over `[start, end)` in absolute time, whatever protocol it came from.

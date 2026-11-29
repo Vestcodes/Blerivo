@@ -1289,6 +1289,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           systolicMmhg: dco_decode_u_16(raw[1]),
           diastolicMmhg: dco_decode_u_16(raw[2]),
         );
+      case 6:
+        return Measurement_Stress(score: dco_decode_u_8(raw[1]));
+      case 7:
+        return Measurement_HeartRateVariability(
+          milliseconds: dco_decode_u_16(raw[1]),
+        );
       default:
         throw Exception("unreachable");
     }
@@ -1913,6 +1919,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           systolicMmhg: var_systolicMmhg,
           diastolicMmhg: var_diastolicMmhg,
         );
+      case 6:
+        var var_score = sse_decode_u_8(deserializer);
+        return Measurement_Stress(score: var_score);
+      case 7:
+        var var_milliseconds = sse_decode_u_16(deserializer);
+        return Measurement_HeartRateVariability(milliseconds: var_milliseconds);
       default:
         throw UnimplementedError('');
     }
@@ -2553,6 +2565,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_i_32(5, serializer);
         sse_encode_u_16(systolicMmhg, serializer);
         sse_encode_u_16(diastolicMmhg, serializer);
+      case Measurement_Stress(score: final score):
+        sse_encode_i_32(6, serializer);
+        sse_encode_u_8(score, serializer);
+      case Measurement_HeartRateVariability(milliseconds: final milliseconds):
+        sse_encode_i_32(7, serializer);
+        sse_encode_u_16(milliseconds, serializer);
     }
   }
 
