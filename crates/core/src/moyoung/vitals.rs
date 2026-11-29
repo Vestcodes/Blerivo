@@ -1,6 +1,8 @@
 use super::clock::WatchSeconds;
 use super::records::single_value_records;
 use super::{Error, encode_frame};
+use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use crate::time::UtcOffset;
 
 const VITALS_COMMAND: u8 = 0xB9;
 const MEASURE: u8 = 0x00;
@@ -19,6 +21,7 @@ const REPLY_GROUP_OFFSET: u8 = 0x10;
 const LAST_SCHEDULED_DAY: u8 = 1;
 const HEADER_LENGTH: usize = 3;
 const NOT_SUPPORTED: u8 = 0;
+const HIGHEST_BREATH_RATE: u8 = i8::MAX as u8;
 
 /// Values the watch computes and the facts leave without a scale: a stress score, an HRV value of an
 /// unstated method and unit, and a breath rate per minute.
@@ -127,6 +130,40 @@ pub fn hrv_support_request() -> Vec<u8> {
     vitals_command(&[Vital::Hrv.reply_group(), SUPPORT])
 }
 
+impl VitalRecord {
+    /// The facts store a breath rate in a signed byte, so a value above 127 is negative and has no sample.
+    pub fn breath_rate_sample(
+        &self,
+        offset: UtcOffset,
+    ) -> Result<Option<Sample>, InstantOutOfRange> {
+        if self.value > HIGHEST_BREATH_RATE {
+            return Ok(None);
+        }
+        let instant = self.at.instant(offset).ok_or(InstantOutOfRange)?;
+        Ok(Some(Sample {
+            start: instant,
+            end: instant,
+            measurement: Measurement::RespiratoryRate {
+                breaths_per_minute: self.value,
+            },
+        }))
+    }
+}
+
+/// The records of a breath-rate reply: group, subcommand, an unread byte, then five-byte records.
+pub fn decode_breath_rate_records(payload: &[u8]) -> Result<Vec<VitalRecord>, Error> {
+    if payload.len() < HEADER_LENGTH {
+        return Err(Error::PayloadTooShort {
+            length: payload.len(),
+            minimum: HEADER_LENGTH,
+        });
+    }
+    single_value_records(&payload[HEADER_LENGTH..], |value, at| VitalRecord {
+        value,
+        at,
+    })
+}
+
 fn vitals_command(payload: &[u8]) -> Vec<u8> {
     encode_frame(VITALS_COMMAND, payload).expect("a short payload always fits a frame")
 }
@@ -160,6 +197,7 @@ pub fn decode_vital_reply(payload: &[u8]) -> Result<VitalReply, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::UnixSeconds;
 
     #[test]
     fn builds_the_documented_stress_start() {
@@ -365,6 +403,75 @@ mod tests {
                 length: 2,
                 minimum: 3
             })
+        );
+    }
+
+    const EIGHT_AM_WATCH: WatchSeconds = WatchSeconds(1_795_910_400);
+    const INDIA: UtcOffset = UtcOffset { minutes: 330 };
+
+    fn breath_rate_at_eight(value: u8) -> VitalRecord {
+        VitalRecord {
+            value,
+            at: EIGHT_AM_WATCH,
+        }
+    }
+
+    #[test]
+    fn reads_breath_rate_records_after_the_unread_byte() {
+        let payload = [
+            0x1A, 0x02, 0x07, 16, 0x00, 0x6B, 0x0B, 0x6B, 18, 0x18, 0x80, 0x0B, 0x6B,
+        ];
+
+        assert_eq!(
+            decode_breath_rate_records(&payload),
+            Ok(vec![
+                breath_rate_at_eight(16),
+                VitalRecord {
+                    value: 18,
+                    at: WatchSeconds(1_795_915_800)
+                }
+            ])
+        );
+    }
+
+    #[test]
+    fn rejects_a_breath_rate_reply_without_its_header() {
+        assert_eq!(
+            decode_breath_rate_records(&[0x1A, 0x02]),
+            Err(Error::PayloadTooShort {
+                length: 2,
+                minimum: 3
+            })
+        );
+    }
+
+    #[test]
+    fn places_a_breath_rate_at_its_watch_time() {
+        assert_eq!(
+            breath_rate_at_eight(16).breath_rate_sample(INDIA),
+            Ok(Some(Sample {
+                start: UnixSeconds(1_795_919_400),
+                end: UnixSeconds(1_795_919_400),
+                measurement: Measurement::RespiratoryRate {
+                    breaths_per_minute: 16
+                }
+            }))
+        );
+    }
+
+    #[test]
+    fn keeps_the_highest_value_a_signed_byte_holds() {
+        assert!(matches!(
+            breath_rate_at_eight(127).breath_rate_sample(INDIA),
+            Ok(Some(_))
+        ));
+    }
+
+    #[test]
+    fn drops_a_breath_rate_that_is_negative_as_a_signed_byte() {
+        assert_eq!(
+            breath_rate_at_eight(128).breath_rate_sample(INDIA),
+            Ok(None)
         );
     }
 }

@@ -103,10 +103,10 @@ pub use temperature::{
     timing_temperature_state_request,
 };
 pub use vitals::{
-    ScheduledVital, Vital, VitalContent, VitalRecord, VitalReply, decode_vital_reply,
-    hrv_support_request, scheduled_vital_day_request, scheduled_vital_off_command,
-    scheduled_vital_on_command, stress_support_request, vital_measurement_start,
-    vital_measurement_stop, vital_records_request,
+    ScheduledVital, Vital, VitalContent, VitalRecord, VitalReply, decode_breath_rate_records,
+    decode_vital_reply, hrv_support_request, scheduled_vital_day_request,
+    scheduled_vital_off_command, scheduled_vital_on_command, stress_support_request,
+    vital_measurement_start, vital_measurement_stop, vital_records_request,
 };
 pub use workouts::{
     WorkoutEntry, WorkoutHeartRatePart, WorkoutProgress, WorkoutReply, WorkoutSummary,

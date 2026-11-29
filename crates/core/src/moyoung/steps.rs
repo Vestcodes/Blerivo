@@ -1,5 +1,7 @@
 use super::Error;
 use super::fields::{require_length, u24_le};
+use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use crate::time::LocalDay;
 
 const TOTALS_LENGTH: usize = 9;
 const TOTALS_WITH_ACTIVE_TIME_LENGTH: usize = 12;
@@ -9,6 +11,7 @@ const SLOTTED_TOTALS_LENGTH: usize = 12;
 const SLOTTED_TOTALS_WITH_ACTIVE_TIME_LENGTH: usize = 16;
 const ACTIVE_TIME_FIELD: usize = 3;
 const UNSET_FIELD: u32 = 0x00FF_FFFF;
+const MINUTES_PER_DAY: u32 = 1_440;
 
 /// A day's totals; active time comes only in the longer forms, and its unit is not stated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +36,22 @@ pub fn decode_today_activity(value: &[u8]) -> Result<ActivityTotals, Error> {
         active_time: (value.len() == TOTALS_WITH_ACTIVE_TIME_LENGTH)
             .then(|| packed_total(value, ACTIVE_TIME_FIELD)),
     })
+}
+
+impl ActivityTotals {
+    /// The day's distance over the whole local day; 0 is also what an unset total reads as, so it has no sample.
+    pub fn distance_sample(&self, day: LocalDay) -> Result<Option<Sample>, InstantOutOfRange> {
+        if self.distance_metres == 0 {
+            return Ok(None);
+        }
+        Ok(Some(Sample {
+            start: day.instant(0).ok_or(InstantOutOfRange)?,
+            end: day.instant(MINUTES_PER_DAY).ok_or(InstantOutOfRange)?,
+            measurement: Measurement::Distance {
+                meters: self.distance_metres,
+            },
+        }))
+    }
 }
 
 /// Each total is an unsigned 24-bit little-endian value; FF FF FF means no value yet.
@@ -60,6 +79,7 @@ fn slotted_total(values: &[u8], index: usize) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::{LocalDate, UnixSeconds, UtcOffset};
 
     const TEN_THOUSAND_STEPS_ONE_KM_FIFTY_KCAL: [u8; 9] =
         [0x10, 0x27, 0x00, 0xE8, 0x03, 0x00, 0x32, 0x00, 0x00];
@@ -157,5 +177,36 @@ mod tests {
                 minimum: 12
             })
         );
+    }
+
+    const NOVEMBER_28_2026_IN_INDIA: LocalDay = LocalDay {
+        date: LocalDate {
+            year: 2026,
+            month: 11,
+            day: 28,
+        },
+        offset: UtcOffset { minutes: 330 },
+    };
+
+    #[test]
+    fn spreads_a_days_distance_over_the_whole_local_day() {
+        let totals = decode_today_activity(&TEN_THOUSAND_STEPS_ONE_KM_FIFTY_KCAL).unwrap();
+
+        assert_eq!(
+            totals.distance_sample(NOVEMBER_28_2026_IN_INDIA),
+            Ok(Some(Sample {
+                start: UnixSeconds(1_795_804_200),
+                end: UnixSeconds(1_795_890_600),
+                measurement: Measurement::Distance { meters: 1_000 },
+            }))
+        );
+    }
+
+    #[test]
+    fn gives_a_day_with_no_distance_no_sample() {
+        let totals =
+            decode_today_activity(&[0x10, 0x27, 0x00, 0xFF, 0xFF, 0xFF, 0x32, 0x00, 0x00]).unwrap();
+
+        assert_eq!(totals.distance_sample(NOVEMBER_28_2026_IN_INDIA), Ok(None));
     }
 }
