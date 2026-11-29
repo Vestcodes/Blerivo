@@ -1,6 +1,6 @@
 ---
 title: ZH Berry
-description: Syncs steps, distance, energy, sleep, heart rate, SpO2 and stress.
+description: Syncs steps, distance, energy, sleep, breathing rate, heart rate, SpO2 and stress.
 type: reference
 ---
 
@@ -12,6 +12,7 @@ Found in ZH Berry watches and rings. Brand names describe compatibility only.
 - Distance
 - Active energy
 - Sleep
+- Respiratory rate
 - Heart rate
 - Resting heart rate
 - SpO2
@@ -46,5 +47,5 @@ WatchSession::zh_berry_ring(settings, saved_state)
 - Distance and active energy come from the hourly arrays of the daily record, in metres and joules, for watches and rings alike. Hours with none are left out, and the day sums are not emitted.
 - The resting heart rate is the one in the heart rate record and covers that whole day. A value of 0 or 255 is read as none.
 - Stress scores run 1 to 100; anything above 100 is skipped.
-- Respiratory rate is not emitted: the sleep record's average has no settled unit.
+- The respiratory rate is each sleep session's average breath rate, spanning the session's start to end, for watches and rings alike. The facts do not settle its unit: breaths per minute is taken from the field name `sleep_breath_rate_avg` only, on the owner's decision. It is rounded half up and skipped unless it is finite and between 4 and 60.
 - The watch lists every record it holds, so `history_days` is ignored.
