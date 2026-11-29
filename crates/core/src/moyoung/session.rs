@@ -938,6 +938,11 @@ mod tests {
                     1_795_890_600,
                     Measurement::Distance { meters: 1_000 }
                 ),
+                sample(
+                    1_795_804_200,
+                    1_795_890_600,
+                    Measurement::ActiveEnergy { joules: 209_200 }
+                ),
                 sample(1_795_890_600, 1_795_890_900, heart_rate(72)),
                 sample(1_795_890_900, 1_795_891_200, heart_rate(75)),
                 sample(1_795_891_500, 1_795_891_800, heart_rate(80)),

@@ -109,7 +109,7 @@ struct Plan {
 enum Fetch {
     LastNight,
     EarlierNight(u8),
-    DayDistance(u8),
+    DayTotals(u8),
     ScheduledHeartRate {
         form: HeartRateForm,
         parts: Vec<HeartRatePart>,
@@ -190,24 +190,24 @@ impl Plan {
         }
     }
 
-    /// Day totals start at yesterday, as today's distance is still growing.
+    /// Day totals start at yesterday, as today's totals are still growing.
     fn after_nights(&self) -> Fetch {
         if self.history_days.0 >= YESTERDAY {
-            Fetch::DayDistance(YESTERDAY)
+            Fetch::DayTotals(YESTERDAY)
         } else {
-            self.after_day_distances()
+            self.after_day_totals_done()
         }
     }
 
-    fn after_day_distance(&self, days_ago: u8) -> Fetch {
+    fn after_day_totals(&self, days_ago: u8) -> Fetch {
         if days_ago < self.history_days.0 {
-            Fetch::DayDistance(days_ago + 1)
+            Fetch::DayTotals(days_ago + 1)
         } else {
-            self.after_day_distances()
+            self.after_day_totals_done()
         }
     }
 
-    fn after_day_distances(&self) -> Fetch {
+    fn after_day_totals_done(&self) -> Fetch {
         Fetch::ScheduledHeartRate {
             form: HeartRateForm::Undecided,
             parts: Vec::new(),
@@ -220,7 +220,7 @@ impl Fetch {
         match self {
             Fetch::LastNight => frames(last_night_queries()),
             Fetch::EarlierNight(days_ago) => frames(earlier_night_queries(*days_ago)),
-            Fetch::DayDistance(days_ago) => frames(day_distance_queries(*days_ago)),
+            Fetch::DayTotals(days_ago) => frames(day_totals_queries(*days_ago)),
             Fetch::ScheduledHeartRate { form, parts } => {
                 frames(scheduled_heart_rate_queries(*form, next_index(parts)))
             }
@@ -241,7 +241,7 @@ impl Fetch {
         match self {
             Fetch::LastNight => take_last_night(reply, plan),
             Fetch::EarlierNight(days_ago) => take_earlier_night(days_ago, reply, plan),
-            Fetch::DayDistance(days_ago) => take_day_distance(days_ago, reply, plan),
+            Fetch::DayTotals(days_ago) => take_day_totals(days_ago, reply, plan),
             Fetch::ScheduledHeartRate { form, parts } => {
                 take_scheduled_heart_rate(form, parts, reply, plan)
             }
@@ -283,15 +283,15 @@ fn take_earlier_night(days_ago: u8, reply: &Frame, plan: Plan) -> Result<Taken, 
     })
 }
 
-/// Distance is the only reading of a day total with a stated unit; the day's calories are left out.
-fn take_day_distance(days_ago: u8, reply: &Frame, plan: Plan) -> Result<Taken, SessionError> {
-    let Some(totals) = read_reply(day_distance_queries(days_ago), reply)? else {
-        return Ok(Taken::Unanswered(Fetch::DayDistance(days_ago)));
+/// A day's distance and kilocalories, which the vendor app reads as metres and activity energy.
+fn take_day_totals(days_ago: u8, reply: &Frame, plan: Plan) -> Result<Taken, SessionError> {
+    let Some(totals) = read_reply(day_totals_queries(days_ago), reply)? else {
+        return Ok(Taken::Unanswered(Fetch::DayTotals(days_ago)));
     };
     let day = plan.clock.day(u16::from(days_ago));
     Ok(Taken::Answered {
-        samples: totals.distance_sample(day)?.into_iter().collect(),
-        next: plan.after_day_distance(days_ago),
+        samples: totals.day_samples(day)?,
+        next: plan.after_day_totals(days_ago),
     })
 }
 
@@ -498,7 +498,7 @@ fn earlier_night_queries(days_ago: u8) -> Vec<Query<Vec<SleepRecord>>> {
 }
 
 /// 0x33 keeps only the three days up to the day before yesterday; 0xB6 keeps all seven.
-fn day_distance_queries(days_ago: u8) -> Vec<Query<ActivityTotals>> {
+fn day_totals_queries(days_ago: u8) -> Vec<Query<ActivityTotals>> {
     let legacy = legacy_steps_request(days_ago).ok().map(|frame| Query {
         frame,
         read: legacy_day_totals,
@@ -812,10 +812,17 @@ mod tests {
         }
     }
 
+    fn yesterdays_energy() -> Sample {
+        Sample {
+            measurement: Measurement::ActiveEnergy { joules: 209_200 },
+            ..yesterdays_distance()
+        }
+    }
+
     #[test]
     fn asks_both_forms_of_yesterdays_day_totals_once_the_nights_are_in() {
         assert_eq!(
-            sync_at(Fetch::DayDistance(1), 1).queries(),
+            sync_at(Fetch::DayTotals(1), 1).queries(),
             vec![
                 vec![0xFE, 0xEA, 0x10, 0x06, 0x33, 0x01],
                 vec![0xFE, 0xEA, 0x10, 0x07, 0xB6, 0x00, 0x01],
@@ -826,34 +833,34 @@ mod tests {
     #[test]
     fn asks_only_0xb6_for_day_totals_0x33_does_not_keep() {
         assert_eq!(
-            frames(day_distance_queries(3)),
+            frames(day_totals_queries(3)),
             vec![vec![0xFE, 0xEA, 0x10, 0x07, 0xB6, 0x00, 0x03]]
         );
     }
 
     #[test]
-    fn reads_a_days_distance_from_the_0x33_form() {
-        let mut sync = sync_at(Fetch::DayDistance(1), 1);
+    fn reads_a_days_distance_and_energy_from_the_0x33_form() {
+        let mut sync = sync_at(Fetch::DayTotals(1), 1);
 
         assert_eq!(
             sync.take(&reply(0x33, &YESTERDAY_ONE_KM)).ok(),
-            Some(Some(vec![yesterdays_distance()]))
+            Some(Some(vec![yesterdays_distance(), yesterdays_energy()]))
         );
     }
 
     #[test]
-    fn reads_a_days_distance_from_the_0xb6_form() {
-        let mut sync = sync_at(Fetch::DayDistance(1), 1);
+    fn reads_a_days_distance_and_energy_from_the_0xb6_form() {
+        let mut sync = sync_at(Fetch::DayTotals(1), 1);
 
         assert_eq!(
             sync.take(&reply(0xB6, &YESTERDAY_ONE_KM_SLOTTED)).ok(),
-            Some(Some(vec![yesterdays_distance()]))
+            Some(Some(vec![yesterdays_distance(), yesterdays_energy()]))
         );
     }
 
     #[test]
     fn asks_the_next_days_totals_until_the_last_history_day() {
-        let mut sync = sync_at(Fetch::DayDistance(1), 2);
+        let mut sync = sync_at(Fetch::DayTotals(1), 2);
         answer(&mut sync, &[reply(0x33, &YESTERDAY_ONE_KM)]);
 
         assert_eq!(
@@ -867,7 +874,7 @@ mod tests {
 
     #[test]
     fn asks_the_scheduled_heart_rate_after_the_last_day_total() {
-        let mut sync = sync_at(Fetch::DayDistance(2), 2);
+        let mut sync = sync_at(Fetch::DayTotals(2), 2);
         answer(
             &mut sync,
             &[reply(
@@ -887,7 +894,7 @@ mod tests {
 
     #[test]
     fn ignores_a_day_total_of_another_day() {
-        let mut sync = sync_at(Fetch::DayDistance(2), 2);
+        let mut sync = sync_at(Fetch::DayTotals(2), 2);
 
         assert_eq!(sync.take(&reply(0x33, &YESTERDAY_ONE_KM)).ok(), Some(None));
     }

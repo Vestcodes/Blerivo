@@ -1,6 +1,8 @@
 use super::Error;
 use super::fields::{require_length, u24_le};
-use crate::readings::{InstantOutOfRange, Measurement, Sample, day_long_sample};
+use crate::readings::{
+    InstantOutOfRange, Measurement, Sample, day_long_sample, joules_from_kilocalories,
+};
 use crate::time::LocalDay;
 
 const TOTALS_LENGTH: usize = 9;
@@ -38,8 +40,15 @@ pub fn decode_today_activity(value: &[u8]) -> Result<ActivityTotals, Error> {
 }
 
 impl ActivityTotals {
-    /// The day's distance over the whole local day; 0 is also what an unset total reads as, so it has no sample.
-    pub fn distance_sample(&self, day: LocalDay) -> Result<Option<Sample>, InstantOutOfRange> {
+    /// The day's distance and active energy, each over the whole local day.
+    pub fn day_samples(&self, day: LocalDay) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let distance = self.distance_sample(day)?;
+        let energy = self.energy_sample(day)?;
+        Ok(distance.into_iter().chain(energy).collect())
+    }
+
+    /// 0 is also what an unset total reads as, so it has no sample.
+    fn distance_sample(&self, day: LocalDay) -> Result<Option<Sample>, InstantOutOfRange> {
         if self.distance_metres == 0 {
             return Ok(None);
         }
@@ -47,6 +56,20 @@ impl ActivityTotals {
             day,
             Measurement::Distance {
                 meters: self.distance_metres,
+            },
+        )
+        .map(Some)
+    }
+
+    /// Kilocalories as the app treats them: activity energy, with no resting share added.
+    fn energy_sample(&self, day: LocalDay) -> Result<Option<Sample>, InstantOutOfRange> {
+        if self.calories_kcal == 0 {
+            return Ok(None);
+        }
+        day_long_sample(
+            day,
+            Measurement::ActiveEnergy {
+                joules: joules_from_kilocalories(self.calories_kcal),
             },
         )
         .map(Some)
@@ -202,10 +225,44 @@ mod tests {
     }
 
     #[test]
+    fn spreads_a_days_kilocalories_over_the_whole_local_day() {
+        let totals = decode_today_activity(&TEN_THOUSAND_STEPS_ONE_KM_FIFTY_KCAL).unwrap();
+
+        assert_eq!(
+            totals.energy_sample(NOVEMBER_28_2026_IN_INDIA),
+            Ok(Some(Sample {
+                start: UnixSeconds(1_795_804_200),
+                end: UnixSeconds(1_795_890_600),
+                measurement: Measurement::ActiveEnergy { joules: 209_200 },
+            }))
+        );
+    }
+
+    #[test]
+    fn gives_a_day_with_no_calories_no_sample() {
+        let totals =
+            decode_today_activity(&[0x10, 0x27, 0x00, 0xE8, 0x03, 0x00, 0xFF, 0xFF, 0xFF]).unwrap();
+
+        assert_eq!(totals.energy_sample(NOVEMBER_28_2026_IN_INDIA), Ok(None));
+    }
+
+    #[test]
     fn gives_a_day_with_no_distance_no_sample() {
         let totals =
             decode_today_activity(&[0x10, 0x27, 0x00, 0xFF, 0xFF, 0xFF, 0x32, 0x00, 0x00]).unwrap();
 
         assert_eq!(totals.distance_sample(NOVEMBER_28_2026_IN_INDIA), Ok(None));
+    }
+
+    #[test]
+    fn lists_the_distance_then_the_energy_of_a_day() {
+        let totals = decode_today_activity(&TEN_THOUSAND_STEPS_ONE_KM_FIFTY_KCAL).unwrap();
+
+        assert_eq!(
+            totals
+                .day_samples(NOVEMBER_28_2026_IN_INDIA)
+                .map(|samples| samples.len()),
+            Ok(2)
+        );
     }
 }
