@@ -1,4 +1,5 @@
 use super::Error;
+use crate::crc::crc16_arc;
 
 const HEADER: u8 = 0xAB;
 const HEADER_LENGTH: usize = 9;
@@ -9,7 +10,6 @@ const REQUEST_FLAGS: u8 = 0x01;
 const ACK_FLAGS: u8 = 0x11;
 const REPLY_BIT: u8 = 0x10;
 const NACK_BIT: u8 = 0x20;
-const CRC_ARC_POLYNOMIAL: u16 = 0xA001;
 
 /// What the frame does with its key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,7 +62,7 @@ fn build_frame(
     body.extend_from_slice(payload);
     let mut frame = vec![HEADER, flags];
     frame.extend_from_slice(&length.to_be_bytes());
-    frame.extend_from_slice(&crc_arc(&body).to_be_bytes());
+    frame.extend_from_slice(&crc16_arc(&body).to_be_bytes());
     frame.extend_from_slice(&body);
     Ok(frame)
 }
@@ -76,7 +76,7 @@ pub fn decode_frame(bytes: &[u8]) -> Result<Frame, Error> {
         });
     }
     let declared = u16::from_be_bytes([bytes[4], bytes[5]]);
-    let computed = crc_arc(&bytes[CHECKSUMMED_FROM..]);
+    let computed = crc16_arc(&bytes[CHECKSUMMED_FROM..]);
     if declared != computed {
         return Err(Error::ChecksumMismatch { declared, computed });
     }
@@ -100,19 +100,6 @@ fn declared_length(bytes: &[u8]) -> Result<usize, Error> {
         });
     }
     Ok(usize::from(u16::from_be_bytes([bytes[2], bytes[3]])) + LENGTH_OVERHEAD)
-}
-
-/// CRC-16/ARC: reflected polynomial 0x8005, initial value 0, no final XOR.
-fn crc_arc(bytes: &[u8]) -> u16 {
-    bytes.iter().fold(0u16, |crc, &byte| {
-        (0..8).fold(crc ^ u16::from(byte), |crc, _| {
-            if crc & 1 == 1 {
-                (crc >> 1) ^ CRC_ARC_POLYNOMIAL
-            } else {
-                crc >> 1
-            }
-        })
-    })
 }
 
 /// Joins notification chunks: a frame starts on a chunk beginning AB and ends at its declared length.
@@ -146,11 +133,6 @@ mod tests {
     use super::*;
 
     const BATTERY_READ: [u8; 9] = [0xAB, 0x01, 0x00, 0x03, 0xFC, 0xA0, 0x02, 0x03, 0x10];
-
-    #[test]
-    fn computes_the_crc_16_arc_check_value() {
-        assert_eq!(crc_arc(b"123456789"), 0xBB3D);
-    }
 
     #[test]
     fn builds_the_documented_battery_read_request() {
