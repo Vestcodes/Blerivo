@@ -13,6 +13,7 @@ mod packet;
 mod records;
 mod samples;
 mod session;
+mod sync;
 
 pub use cipher::{MacAddress, SequenceId, SessionKey, UserId};
 pub use clock::{RecordTime, set_time_request};
