@@ -1,10 +1,14 @@
 use super::{
-    HeartRateRecord, MeasuredValue, RecordTime, SleepChange, SleepSlot, Spo2Record, StepRecord,
+    HeartRateRecord, MeasuredValue, RecordTime, RespirationRecord, SleepChange, SleepSlot,
+    Spo2Record, StepRecord, StressRecord,
 };
 use crate::readings::{InstantOutOfRange, Measurement, Sample, instant_sample};
 use crate::time::{UnixSeconds, UtcOffset};
 
 const SLEEP_SLOT_SECONDS: u32 = 5 * 60;
+const CENTIMETRES_PER_METRE: u32 = 100;
+const MILLIKILOCALORIES_PER_KILOCALORIE: u32 = 1_000;
+const HIGHEST_STRESS_SCORE: u8 = 100;
 
 /// Each slot covers the 5 minutes that end at its time.
 pub fn sleep_slot_samples(
@@ -83,16 +87,74 @@ pub fn spo2_samples(
         .collect()
 }
 
-/// Step history (type 1) as instant counts; the facts do not say whether a count covers the interval before or
-/// after its record time.
+/// Step history (type 1) as instant readings at each record time: the count, then the distance in metres and the
+/// active energy in kilocalories (rounded half up) when the layout carries them. The facts do not say whether a
+/// reading covers the interval before or after its record time.
 pub fn step_samples(
     records: &[StepRecord],
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    let mut samples = Vec::new();
+    for record in records {
+        let readings = [
+            Some(Measurement::StepCount(u32::from(record.steps))),
+            record.distance_centimetres.map(distance),
+            record.calories.map(active_energy),
+        ];
+        for measurement in readings.into_iter().flatten() {
+            samples.push(record_sample(record.at, offset, measurement)?);
+        }
+    }
+    Ok(samples)
+}
+
+fn distance(centimetres: u16) -> Measurement {
+    Measurement::Distance {
+        meters: rounded_quotient(u32::from(centimetres), CENTIMETRES_PER_METRE),
+    }
+}
+
+fn active_energy(millikilocalories: u16) -> Measurement {
+    Measurement::ActiveEnergy {
+        kilocalories: rounded_quotient(
+            u32::from(millikilocalories),
+            MILLIKILOCALORIES_PER_KILOCALORIE,
+        ),
+    }
+}
+
+fn rounded_quotient(dividend: u32, divisor: u32) -> u32 {
+    (dividend + divisor / 2) / divisor
+}
+
+/// Stress history (type 18) as instant scores; a score above 100 is not a score.
+pub fn stress_samples(
+    records: &[StressRecord],
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    records
+        .iter()
+        .filter(|record| record.score <= HIGHEST_STRESS_SCORE)
+        .map(|record| {
+            let measurement = Measurement::Stress {
+                score: record.score,
+            };
+            record_sample(record.at, offset, measurement)
+        })
+        .collect()
+}
+
+/// Respiratory-rate history (type 6) as instant rates.
+pub fn respiration_samples(
+    records: &[RespirationRecord],
     offset: UtcOffset,
 ) -> Result<Vec<Sample>, InstantOutOfRange> {
     records
         .iter()
         .map(|record| {
-            let measurement = Measurement::StepCount(u32::from(record.steps));
+            let measurement = Measurement::RespiratoryRate {
+                breaths_per_minute: record.breaths_per_minute,
+            };
             record_sample(record.at, offset, measurement)
         })
         .collect()
@@ -335,6 +397,136 @@ mod tests {
             Ok(vec![instant(
                 NOVEMBER_28_2026_AT_23_00,
                 Measurement::StepCount(1_234)
+            )])
+        );
+    }
+
+    fn step_record(distance_centimetres: Option<u16>, calories: Option<u16>) -> StepRecord {
+        StepRecord {
+            at: at(1_380),
+            steps: 10,
+            distance_centimetres,
+            calories,
+            active_minutes: None,
+        }
+    }
+
+    fn step_measurements(record: StepRecord) -> Vec<Measurement> {
+        step_samples(&[record], INDIA)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|sample| sample.measurement)
+            .collect()
+    }
+
+    #[test]
+    fn turns_a_step_records_distance_into_meters_at_its_time() {
+        assert_eq!(
+            step_samples(&[step_record(Some(250), None)], INDIA),
+            Ok(vec![
+                instant(NOVEMBER_28_2026_AT_23_00, Measurement::StepCount(10)),
+                instant(
+                    NOVEMBER_28_2026_AT_23_00,
+                    Measurement::Distance { meters: 3 }
+                ),
+            ])
+        );
+    }
+
+    #[test]
+    fn rounds_a_distance_of_149_centimetres_down_to_a_meter() {
+        assert_eq!(
+            step_measurements(step_record(Some(149), None))[1],
+            Measurement::Distance { meters: 1 }
+        );
+    }
+
+    #[test]
+    fn turns_a_step_records_calories_into_kilocalories_rounded_half_up() {
+        assert_eq!(
+            step_measurements(step_record(None, Some(1_500)))[1],
+            Measurement::ActiveEnergy { kilocalories: 2 }
+        );
+    }
+
+    #[test]
+    fn rounds_499_millikilocalories_down_to_zero() {
+        assert_eq!(
+            step_measurements(step_record(None, Some(499)))[1],
+            Measurement::ActiveEnergy { kilocalories: 0 }
+        );
+    }
+
+    #[test]
+    fn keeps_the_largest_distance_and_calorie_counts_within_their_types() {
+        assert_eq!(
+            step_measurements(step_record(Some(u16::MAX), Some(u16::MAX)))[1..],
+            [
+                Measurement::Distance { meters: 655 },
+                Measurement::ActiveEnergy { kilocalories: 66 }
+            ]
+        );
+    }
+
+    #[test]
+    fn turns_stress_records_into_instant_scores_up_to_100() {
+        let records = [
+            StressRecord {
+                at: at(1_380),
+                score: 35,
+            },
+            StressRecord {
+                at: at(1_395),
+                score: 100,
+            },
+        ];
+
+        assert_eq!(
+            stress_samples(&records, INDIA).map(|samples| samples.len()),
+            Ok(2)
+        );
+    }
+
+    #[test]
+    fn skips_a_stress_score_above_100() {
+        let records = [StressRecord {
+            at: at(1_380),
+            score: 101,
+        }];
+
+        assert_eq!(stress_samples(&records, INDIA), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn places_a_stress_score_at_its_record_time() {
+        let records = [StressRecord {
+            at: at(1_380),
+            score: 35,
+        }];
+
+        assert_eq!(
+            stress_samples(&records, INDIA),
+            Ok(vec![instant(
+                NOVEMBER_28_2026_AT_23_00,
+                Measurement::Stress { score: 35 }
+            )])
+        );
+    }
+
+    #[test]
+    fn turns_a_respiration_record_into_an_instant_rate() {
+        let records = [RespirationRecord {
+            at: at(1_380),
+            breaths_per_minute: 16,
+        }];
+
+        assert_eq!(
+            respiration_samples(&records, INDIA),
+            Ok(vec![instant(
+                NOVEMBER_28_2026_AT_23_00,
+                Measurement::RespiratoryRate {
+                    breaths_per_minute: 16
+                }
             )])
         );
     }

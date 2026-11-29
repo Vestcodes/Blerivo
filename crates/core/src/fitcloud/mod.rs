@@ -42,12 +42,13 @@ pub use live::{
 };
 pub use packet::{Packet, decode_packets, encode_packet};
 pub use records::{
-    HeartRateRecord, MeasuredValue, SleepChange, SleepSlot, Spo2Record, StepLayout, StepRecord,
-    decode_heart_rate_history, decode_measured_history, decode_sleep_history, decode_spo2_history,
-    decode_step_history, decode_timed_sleep_history,
+    HeartRateRecord, MeasuredValue, RespirationRecord, SleepChange, SleepSlot, Spo2Record,
+    StepLayout, StepRecord, StressRecord, decode_heart_rate_history, decode_measured_history,
+    decode_respiration_history, decode_sleep_history, decode_spo2_history, decode_step_history,
+    decode_stress_history, decode_timed_sleep_history,
 };
 pub use samples::{
-    heart_rate_samples, measured_heart_rate_samples, measured_spo2_samples, sleep_change_samples,
-    sleep_slot_samples, spo2_samples, step_samples,
+    heart_rate_samples, measured_heart_rate_samples, measured_spo2_samples, respiration_samples,
+    sleep_change_samples, sleep_slot_samples, spo2_samples, step_samples, stress_samples,
 };
 pub use session::{AuthMode, FitCloudSession, SessionConfig};

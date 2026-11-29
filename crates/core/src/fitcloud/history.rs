@@ -35,6 +35,8 @@ pub enum SyncType {
     Sleep = 2,
     HeartRate = 3,
     Spo2 = 4,
+    Respiration = 6,
+    Stress = 18,
     MeasuredHeartRate = 131,
     MeasuredSpo2 = 132,
 }
