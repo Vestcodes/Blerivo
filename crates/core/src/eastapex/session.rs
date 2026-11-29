@@ -5,7 +5,9 @@ use super::commands::{
 };
 use super::events::{WatchEvent, decode_event};
 use super::frame::Frame;
+use super::history::history_ack;
 use super::link::{COMMANDS, Channel, EVENTS, HISTORY, Link, OTA_CONTROL};
+use super::sync::HistorySync;
 use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError};
 use crate::time::{LocalDateTime, UtcOffset};
 
@@ -28,7 +30,8 @@ pub struct SessionConfig {
     pub bluetooth_address: [u8; 6],
 }
 
-/// One EastApex history sync: set the clock, read the features and watch info, and bind an unbound watch.
+/// One EastApex history sync: set the clock, read the features and watch info, bind an unbound watch, then
+/// ack and take the upload until the watch reports its end.
 pub struct EastApexSession {
     config: SessionConfig,
     link: Link,
@@ -41,6 +44,7 @@ enum Step {
     ReadingFeatures,
     ReadingWatchInfo,
     Binding,
+    Syncing(HistorySync),
     Finished,
 }
 
@@ -109,10 +113,11 @@ impl EastApexSession {
     }
 
     fn take_frame(&mut self, step: Step, channel: Channel, frame: &Frame) -> Advance {
-        match channel {
-            Channel::Commands => self.take_reply(step, frame),
-            Channel::Events => self.take_event(step, frame),
-            Channel::History => unchanged(step),
+        match (channel, step) {
+            (Channel::Commands, step) => self.take_reply(step, frame),
+            (Channel::Events, step) => self.take_event(step, frame),
+            (Channel::History, Step::Syncing(sync)) => self.take_history(sync, frame),
+            (Channel::History, step) => unchanged(step),
         }
     }
 
@@ -129,6 +134,10 @@ impl EastApexSession {
                 self.bind_when_unbound(info.binding)
             }),
             Step::Binding => on_answer(frame, decode_respond, step, |()| self.bound()),
+            Step::Syncing(sync) => {
+                answer(frame, decode_respond)?;
+                unchanged(Step::Syncing(sync))
+            }
             step => unchanged(step),
         }
     }
@@ -145,16 +154,33 @@ impl EastApexSession {
     }
 
     fn bound(&self) -> Advance {
-        Ok((Step::Finished, finished()))
+        let sync = HistorySync::default();
+        let upload = sync.request();
+        self.ask(Step::Syncing(sync), &upload)
+    }
+
+    /// Every history frame is acked as soon as it is parsed, decoded or not.
+    fn take_history(&self, mut sync: HistorySync, frame: &Frame) -> Advance {
+        let ack = self.link.ack(&history_ack(frame)?);
+        let samples = sync.take(frame)?;
+        let progress = Progress {
+            requests: ack,
+            samples,
+            finished: false,
+        };
+        Ok((Step::Syncing(sync), progress))
     }
 
     fn take_event(&mut self, step: Step, frame: &Frame) -> Advance {
-        match decode_event(frame)? {
-            WatchEvent::MtuReported(piece_size) => {
+        match (decode_event(frame)?, step) {
+            (WatchEvent::MtuReported(piece_size), step) => {
                 self.link.resize(piece_size);
                 unchanged(step)
             }
-            _ => unchanged(step),
+            (WatchEvent::HistoryUploadFinished, Step::Syncing(_)) => {
+                Ok((Step::Finished, finished()))
+            }
+            (_, step) => unchanged(step),
         }
     }
 
@@ -179,10 +205,18 @@ fn on_answer<T>(
     waiting: Step,
     next: impl FnOnce(T) -> Advance,
 ) -> Advance {
+    match answer(frame, decode)? {
+        Some(reply) => next(reply),
+        None => unchanged(waiting),
+    }
+}
+
+/// The decoded reply, or `None` when the frame carries another command.
+fn answer<T>(frame: &Frame, decode: fn(&Frame) -> Result<T, Error>) -> Result<Option<T>, Error> {
     match decode(frame) {
-        Ok(reply) => next(reply),
-        Err(Error::UnexpectedCommand { .. }) => unchanged(waiting),
-        Err(error) => Err(error.into()),
+        Ok(reply) => Ok(Some(reply)),
+        Err(Error::UnexpectedCommand { .. }) => Ok(None),
+        Err(error) => Err(error),
     }
 }
 
@@ -225,6 +259,8 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::readings::{Measurement, Sample, SleepStage};
+    use crate::time::UnixSeconds;
 
     const NOVEMBER_29_2026_10_AM: LocalDateTime = LocalDateTime {
         year: 2026,
@@ -255,6 +291,7 @@ mod tests {
     const UNBOUND_WATCH_INFO: [u8; 8] = [0xEA, 0x04, 0x00, 0x03, 0x00, 0x20, 0x01, 0xEF];
     const BOUND_WATCH_INFO: [u8; 6] = [0xEA, 0x02, 0x00, 0x03, 0x00, 0xEF];
     const MTU_REPORT_128: [u8; 9] = [0xEA, 0x05, 0x00, 0xD6, 0x07, 0x08, 0x80, 0x01, 0xEF];
+    const UPLOAD: [u8; 8] = [0xEA, 0x04, 0x00, 0x1D, 0x00, 0x40, 0x08, 0xEF];
 
     fn reply(value: &[u8]) -> Event {
         Event::Notified {
@@ -418,15 +455,12 @@ mod tests {
     }
 
     #[test]
-    fn does_not_bind_a_bound_watch() {
+    fn asks_for_the_upload_without_binding_a_bound_watch() {
         let mut session = session_reading_watch_info();
 
         assert_eq!(
-            session
-                .handle(reply(&BOUND_WATCH_INFO))
-                .ok()
-                .map(|progress| progress.finished),
-            Some(true)
+            requests_after(&mut session, reply(&BOUND_WATCH_INFO)),
+            Some(vec![write(&UPLOAD)])
         );
     }
 
@@ -441,6 +475,218 @@ mod tests {
         assert_eq!(
             error_after(&mut session, reply(&REJECTED)),
             Some(Error::Rejected { code: 1 })
+        );
+    }
+
+    #[test]
+    fn fails_when_the_watch_rejects_the_upload() {
+        let mut session = session_reading_watch_info();
+        let _ = session.handle(reply(&BOUND_WATCH_INFO));
+
+        assert_eq!(
+            error_after(&mut session, reply(&REJECTED)),
+            Some(Error::Rejected { code: 1 })
+        );
+    }
+
+    const CAMERA_EVENT: [u8; 8] = [0xEA, 0x04, 0x00, 0xD1, 0x07, 0x08, 0x02, 0xEF];
+    const UPLOAD_FINISHED: [u8; 8] = [0xEA, 0x04, 0x00, 0xD1, 0x07, 0x08, 0x08, 0xEF];
+    const SLEEP_BEGIN: [u8; 36] = [
+        0xEA, 0x20, 0x00, 0xBA, 0x0B, 0x12, 0x08, 0x08, 0x98, 0x9F, 0xAC, 0xD8, 0x06, 0x10, 0x01,
+        0x12, 0x08, 0x08, 0xF0, 0xA3, 0xAC, 0xD8, 0x06, 0x10, 0x04, 0x12, 0x08, 0x08, 0xB0, 0xC9,
+        0xAC, 0xD8, 0x06, 0x10, 0x05, 0xEF,
+    ];
+    const SLEEP_END: [u8; 38] = [
+        0xEA, 0x22, 0x00, 0xBA, 0x0B, 0x08, 0x02, 0x12, 0x08, 0x08, 0xC8, 0xF3, 0xAC, 0xD8, 0x06,
+        0x10, 0x03, 0x12, 0x08, 0x08, 0x88, 0xE4, 0xAD, 0xD8, 0x06, 0x10, 0x02, 0x12, 0x08, 0x08,
+        0x8C, 0xEB, 0xAD, 0xD8, 0x06, 0x10, 0x06, 0xEF,
+    ];
+    const ACTIVITY: [u8; 38] = [
+        0xEA, 0x22, 0x00, 0xB9, 0x0B, 0x08, 0x03, 0x12, 0x12, 0x08, 0xA8, 0x9C, 0xAE, 0xD8, 0x06,
+        0x10, 0x78, 0x18, 0x94, 0x23, 0x20, 0xA8, 0x46, 0x28, 0x3C, 0x30, 0x5C, 0x12, 0x08, 0x08,
+        0xE4, 0x9C, 0xAE, 0xD8, 0x06, 0x10, 0x50, 0xEF,
+    ];
+    const HEART_RATE: [u8; 29] = [
+        0xEA, 0x19, 0x00, 0xBB, 0x0B, 0x08, 0x03, 0x12, 0x08, 0x08, 0xA8, 0x9C, 0xAE, 0xD8, 0x06,
+        0x10, 0x48, 0x12, 0x09, 0x08, 0xD4, 0x9E, 0xAE, 0xD8, 0x06, 0x10, 0xAC, 0x02, 0xEF,
+    ];
+    const SPO2: [u8; 18] = [
+        0xEA, 0x0E, 0x00, 0xBE, 0x0B, 0x08, 0x03, 0x12, 0x08, 0x08, 0xA8, 0x9C, 0xAE, 0xD8, 0x06,
+        0x10, 0x61, 0xEF,
+    ];
+    const STRESS: [u8; 20] = [
+        0xEA, 0x10, 0x00, 0xBF, 0x0B, 0x08, 0x03, 0x12, 0x0A, 0x08, 0xA8, 0x9C, 0xAE, 0xD8, 0x06,
+        0x10, 0x2A, 0x18, 0x02, 0xEF,
+    ];
+    const ACK_HEART_RATE: [u8; 11] = [
+        0xEA, 0x07, 0x00, 0xB8, 0x0B, 0x08, 0xBB, 0x17, 0x10, 0x03, 0xEF,
+    ];
+    const ACK_SPO2: [u8; 11] = [
+        0xEA, 0x07, 0x00, 0xB8, 0x0B, 0x08, 0xBE, 0x17, 0x10, 0x03, 0xEF,
+    ];
+
+    fn notified(characteristic: Characteristic, value: &[u8]) -> Event {
+        Event::Notified {
+            characteristic,
+            value: value.to_vec(),
+        }
+    }
+
+    fn conversation_events() -> Vec<(&'static str, Event)> {
+        vec![
+            (
+                "connected",
+                Event::Connected {
+                    characteristics: vec![COMMANDS, EVENTS, HISTORY, OTA_CONTROL],
+                },
+            ),
+            ("subscribed", Event::Subscribed(COMMANDS)),
+            ("mtu changed", Event::MtuChanged { mtu: 128 }),
+            ("written", Event::Written(COMMANDS)),
+            ("mtu report", notified(EVENTS, &MTU_REPORT_128)),
+            ("clock set", reply(&RESPOND)),
+            ("camera", notified(EVENTS, &CAMERA_EVENT)),
+            ("features", reply(&FEATURES_REPLY)),
+            ("watch info", reply(&UNBOUND_WATCH_INFO)),
+            ("bound", reply(&RESPOND)),
+            ("upload accepted", reply(&RESPOND)),
+            ("sleep begin", notified(HISTORY, &SLEEP_BEGIN)),
+            ("sleep end first piece", notified(HISTORY, &SLEEP_END[..20])),
+            ("sleep end last piece", notified(HISTORY, &SLEEP_END[20..])),
+            ("activity", notified(HISTORY, &ACTIVITY)),
+            (
+                "heart rate and spo2",
+                notified(HISTORY, &[&HEART_RATE[..], &SPO2[..]].concat()),
+            ),
+            ("stress", notified(HISTORY, &STRESS)),
+            ("upload finished", notified(EVENTS, &UPLOAD_FINISHED)),
+        ]
+    }
+
+    /// Plays the whole conversation; an error ends it and names the event that caused it.
+    fn converse() -> Result<Vec<(&'static str, Progress)>, String> {
+        let mut session = EastApexSession::new(CONFIG);
+        conversation_events()
+            .into_iter()
+            .map(|(label, event)| {
+                session
+                    .handle(event)
+                    .map(|progress| (label, progress))
+                    .map_err(|error| format!("{label}: {error}"))
+            })
+            .collect()
+    }
+
+    fn progress_after(label: &str) -> Option<Progress> {
+        converse()
+            .ok()?
+            .into_iter()
+            .find(|(event, _)| *event == label)
+            .map(|(_, progress)| progress)
+    }
+
+    fn ack(value: &[u8]) -> Request {
+        Request::Write {
+            characteristic: HISTORY,
+            value: value.to_vec(),
+            with_response: true,
+        }
+    }
+
+    fn sample(start: u32, end: u32, measurement: Measurement) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement,
+        }
+    }
+
+    #[test]
+    fn conversation_asks_for_the_upload_once_bound() {
+        assert_eq!(
+            progress_after("bound").map(|progress| progress.requests),
+            Some(vec![write(&UPLOAD)])
+        );
+    }
+
+    #[test]
+    fn conversation_acks_each_frame_glued_into_one_notification() {
+        assert_eq!(
+            progress_after("heart rate and spo2").map(|progress| progress.requests),
+            Some(vec![ack(&ACK_HEART_RATE), ack(&ACK_SPO2)])
+        );
+    }
+
+    #[test]
+    fn conversation_ignores_events_no_step_waits_for() {
+        let ignored = [
+            "subscribed",
+            "mtu changed",
+            "written",
+            "mtu report",
+            "camera",
+            "upload accepted",
+            "sleep end first piece",
+        ];
+
+        assert_eq!(
+            ignored.map(progress_after),
+            ignored.map(|_| Some(Progress::default()))
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_once_the_watch_reports_the_upload_over() {
+        assert_eq!(
+            progress_after("upload finished")
+                .map(|progress| (progress.requests, progress.finished)),
+            Some((Vec::new(), true))
+        );
+    }
+
+    #[test]
+    fn conversation_turns_the_upload_into_samples() {
+        let samples = converse().map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.samples)
+                .collect::<Vec<_>>()
+        });
+        let at_8_00 = 1_795_919_400;
+        let at_8_01 = 1_795_919_460;
+
+        assert_eq!(
+            samples,
+            Ok(vec![
+                sample(
+                    1_795_887_600,
+                    1_795_892_400,
+                    Measurement::Sleep(SleepStage::Light)
+                ),
+                sample(
+                    1_795_892_400,
+                    1_795_897_800,
+                    Measurement::Sleep(SleepStage::Deep)
+                ),
+                sample(
+                    1_795_897_800,
+                    1_795_912_200,
+                    Measurement::Sleep(SleepStage::Rem)
+                ),
+                sample(
+                    1_795_912_200,
+                    1_795_913_100,
+                    Measurement::Sleep(SleepStage::Awake)
+                ),
+                sample(at_8_00, at_8_00, Measurement::StepCount(120)),
+                sample(at_8_01, at_8_01, Measurement::StepCount(80)),
+                sample(at_8_00, at_8_00, Measurement::HeartRate { bpm: 72 }),
+                sample(
+                    at_8_00,
+                    at_8_00,
+                    Measurement::OxygenSaturation { percent: 97 }
+                ),
+            ])
         );
     }
 }

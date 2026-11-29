@@ -58,6 +58,10 @@ impl Link {
         self.writes(COMMANDS, frame)
     }
 
+    pub(super) fn ack(&self, frame: &[u8]) -> Vec<Request> {
+        self.writes(HISTORY, frame)
+    }
+
     fn writes(&self, characteristic: Characteristic, frame: &[u8]) -> Vec<Request> {
         self.piece_size
             .pieces(frame)
@@ -121,6 +125,17 @@ mod tests {
                 with_response: true,
             }]
         );
+    }
+
+    #[test]
+    fn writes_an_ack_to_8803() {
+        assert!(matches!(
+            Link::new().ack(&WATCH_INFO_READ)[..],
+            [Request::Write {
+                characteristic: HISTORY,
+                ..
+            }]
+        ));
     }
 
     #[test]
