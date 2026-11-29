@@ -12,6 +12,8 @@ pub enum Error {
     InvalidRecordLength { length: usize, record_length: usize },
     InvalidPartIndex { index: u8 },
     EmptyPayload,
+    PayloadTooShort { length: usize, minimum: usize },
+    UnexpectedSubcommand { subcommand: u8 },
 }
 
 impl fmt::Display for Error {
@@ -48,6 +50,18 @@ impl fmt::Display for Error {
                 write!(formatter, "part index {index} is not 0 to 7")
             }
             Error::EmptyPayload => write!(formatter, "reply payload is empty"),
+            Error::PayloadTooShort { length, minimum } => {
+                write!(
+                    formatter,
+                    "payload of {length} bytes is shorter than {minimum}"
+                )
+            }
+            Error::UnexpectedSubcommand { subcommand } => {
+                write!(
+                    formatter,
+                    "subcommand {subcommand:#04x} is not handled here"
+                )
+            }
         }
     }
 }
