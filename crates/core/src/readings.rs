@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::time::{LocalDay, MinuteOfDay, UnixSeconds};
+use crate::time::{LocalDateTime, LocalDay, MinuteOfDay, UnixSeconds, UtcOffset};
 
 const SECONDS_PER_MINUTE: u32 = 60;
 
@@ -56,10 +56,20 @@ pub struct SkinTemperatureSample {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Measurement {
     StepCount(u32),
-    HeartRate { bpm: u8 },
+    HeartRate {
+        bpm: u8,
+    },
     Sleep(SleepStage),
-    OxygenSaturation { percent: u8 },
-    SkinTemperature { deci_celsius: u16 },
+    OxygenSaturation {
+        percent: u8,
+    },
+    SkinTemperature {
+        deci_celsius: u16,
+    },
+    BloodPressure {
+        systolic_mmhg: u16,
+        diastolic_mmhg: u16,
+    },
 }
 
 /// One reading over `[start, end)` in absolute time, whatever protocol it came from.
@@ -130,6 +140,20 @@ impl SlotReading for SkinTemperatureSample {
             deci_celsius: self.deci_celsius,
         }
     }
+}
+
+/// A reading taken at one wall-clock moment, as a zero-length sample.
+pub fn instant_sample(
+    at: LocalDateTime,
+    offset: UtcOffset,
+    measurement: Measurement,
+) -> Result<Sample, InstantOutOfRange> {
+    let instant = at.instant(offset).ok_or(InstantOutOfRange)?;
+    Ok(Sample {
+        start: instant,
+        end: instant,
+        measurement,
+    })
 }
 
 /// Anchors slots of `slot_minutes` on a local day.
@@ -286,5 +310,29 @@ mod tests {
     #[test]
     fn keeps_an_undocumented_stage_code() {
         assert_eq!(SleepStage::from(7), SleepStage::Unknown(7));
+    }
+    #[test]
+    fn anchors_an_instant_reading_at_its_wall_clock_time() {
+        let at = LocalDateTime {
+            year: 2026,
+            month: 11,
+            day: 29,
+            hour: 8,
+            minute: 30,
+            second: 15,
+        };
+        let measurement = Measurement::BloodPressure {
+            systolic_mmhg: 121,
+            diastolic_mmhg: 79,
+        };
+
+        assert_eq!(
+            instant_sample(at, UtcOffset { minutes: 330 }, measurement),
+            Ok(Sample {
+                start: UnixSeconds(1_795_921_215),
+                end: UnixSeconds(1_795_921_215),
+                measurement
+            })
+        );
     }
 }
