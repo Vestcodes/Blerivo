@@ -475,6 +475,29 @@ mod tests {
                 ],
             ),
             reply(
+                "today heart rate header",
+                &[
+                    0x08, 0x07, 0x01, 0x0A, 0xEA, 0x07, 0x0B, 0x1D, 0x68, 0x01, 0x3A, 0x04, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                ],
+            ),
+            reply(
+                "today heart rate zones",
+                &[
+                    0x08, 0x07, 0x02, 0x0F, 0x6E, 0x82, 0xAA, 0x2D, 0x00, 0x14, 0x00, 0x02, 0x00,
+                    0x5F, 0x3C, 0x00, 0x96, 0x05, 0x00, 0x00,
+                ],
+            ),
+            reply(
+                "today heart rate pairs",
+                &[
+                    0x08, 0x07, 0x03, 0x08, 0x0A, 0x3E, 0x05, 0x00, 0x0F, 0x40, 0x1E, 0x46, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                ],
+            ),
+            reply("today heart rate end", &DAY_END),
+            reply("today heart rate echo", &[0x08, 0x07, 0x02]),
+            reply(
                 "today steps header",
                 &[
                     0x08, 0x03, 0x01, 0x09, 0xEA, 0x07, 0x0B, 0x1D, 0x68, 0x01, 0x0F, 0x02, 0x03,
@@ -527,6 +550,29 @@ mod tests {
             ),
             reply("today sleep end", &DAY_END),
             reply("today sleep echo", &[0x08, 0x04, 0x02]),
+            reply(
+                "history heart rate header",
+                &[
+                    0x08, 0x08, 0x01, 0x0A, 0xEA, 0x07, 0x0B, 0x1C, 0x28, 0x05, 0x3A, 0x02, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                ],
+            ),
+            reply(
+                "history heart rate zones",
+                &[
+                    0x08, 0x08, 0x02, 0x0F, 0x6E, 0x82, 0xAA, 0x2D, 0x00, 0x14, 0x00, 0x02, 0x00,
+                    0x5F, 0x3C, 0x00, 0x96, 0x05, 0x00, 0x00,
+                ],
+            ),
+            reply(
+                "history heart rate pairs",
+                &[
+                    0x08, 0x08, 0x03, 0x04, 0x1E, 0x37, 0x14, 0x39, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                ],
+            ),
+            reply("history heart rate end", &DAY_END),
+            reply("history heart rate echo", &[0x08, 0x08, 0x02]),
             reply(
                 "history steps header",
                 &[
@@ -674,6 +720,22 @@ mod tests {
     }
 
     #[test]
+    fn conversation_asks_todays_heart_rate_first_once_the_counts_are_in() {
+        assert_eq!(
+            progress_after("data counts").map(|progress| progress.requests),
+            Some(vec![sync(&[0x08, 0x07, 0x01])])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_the_one_history_heart_rate_day_after_todays_sleep() {
+        assert_eq!(
+            progress_after("today sleep echo").map(|progress| progress.requests),
+            Some(vec![sync(&[0x08, 0x08, 0x01])])
+        );
+    }
+
+    #[test]
     fn conversation_acknowledges_todays_steps_at_08_ee() {
         assert_eq!(
             progress_after("today steps end").map(|progress| progress.requests),
@@ -721,7 +783,7 @@ mod tests {
     }
 
     #[test]
-    fn conversation_turns_steps_sleep_and_spo2_into_samples() {
+    fn conversation_turns_heart_rate_steps_sleep_and_spo2_into_samples() {
         let samples = converse().map(|transcript| {
             transcript
                 .into_iter()
@@ -729,10 +791,14 @@ mod tests {
                 .collect::<Vec<_>>()
         });
         let spo2 = |percent| Measurement::OxygenSaturation { percent };
+        let heart_rate = |start, bpm| sample(start, start, Measurement::HeartRate { bpm });
 
         assert_eq!(
             samples,
             Ok(vec![
+                heart_rate(1_795_912_800, 62),
+                heart_rate(1_795_914_000, 64),
+                heart_rate(1_795_915_800, 70),
                 sample(1_795_912_200, 1_795_913_100, Measurement::StepCount(120)),
                 sample(1_795_913_100, 1_795_914_000, Measurement::StepCount(300)),
                 sample(
@@ -745,6 +811,8 @@ mod tests {
                     1_795_914_000,
                     Measurement::Sleep(SleepStage::Deep)
                 ),
+                heart_rate(1_795_885_200, 55),
+                heart_rate(1_795_886_400, 57),
                 sample(1_795_804_200, 1_795_807_800, Measurement::StepCount(50)),
                 sample(
                     1_795_827_600,

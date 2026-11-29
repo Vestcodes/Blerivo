@@ -4,9 +4,9 @@ use std::iter::{once, repeat_n};
 use super::link::{Outgoing, Reply};
 use super::{
     DataRange, HealthDay, HealthDayCounts, ShortFrame, VitalsType, decode_health_day_counts,
-    decode_sleep_night, decode_spo2_block, decode_steps_day, decode_sync_counts, ends_health_day,
-    health_day_acknowledgement, health_day_request, health_sync_start_request, sync_counts_request,
-    vitals_acknowledgement, vitals_request,
+    decode_heart_rate_day, decode_sleep_night, decode_spo2_block, decode_steps_day,
+    decode_sync_counts, ends_health_day, health_day_acknowledgement, health_day_request,
+    health_sync_start_request, sync_counts_request, vitals_acknowledgement, vitals_request,
 };
 use crate::long_frame::LongFrame;
 use crate::readings::Sample;
@@ -32,7 +32,8 @@ impl HistoryDays {
     }
 }
 
-/// The vendor's health sync, limited to steps, sleep and SpO2, the records whose readings have documented units.
+/// The vendor's health sync, limited to heart rate, steps, sleep and SpO2, the records whose readings have
+/// documented units.
 pub(super) struct HealthSync {
     offset: UtcOffset,
     history_days: HistoryDays,
@@ -71,6 +72,14 @@ struct DayQuery {
     read: fn(&[Vec<u8>], UtcOffset) -> DaySamples,
 }
 
+const TODAY_HEART_RATE: DayQuery = DayQuery {
+    day: HealthDay::TodayHeartRate,
+    read: heart_rate_samples,
+};
+const HISTORY_HEART_RATE: DayQuery = DayQuery {
+    day: HealthDay::HistoryHeartRate,
+    read: heart_rate_samples,
+};
 const TODAY_STEPS: DayQuery = DayQuery {
     day: HealthDay::TodaySteps,
     read: step_samples,
@@ -188,8 +197,12 @@ impl HealthSync {
 
     /// Today first, then the stored days, then SpO2.
     fn plan(&self, days: HealthDayCounts, spo2_records: u16) -> VecDeque<Task> {
-        [TODAY_STEPS, TODAY_SLEEP]
+        [TODAY_HEART_RATE, TODAY_STEPS, TODAY_SLEEP]
             .into_iter()
+            .chain(repeat_n(
+                HISTORY_HEART_RATE,
+                self.history_days.of(days.heart_rate_days),
+            ))
             .chain(repeat_n(
                 HISTORY_STEPS,
                 self.history_days.of(days.step_days),
@@ -245,6 +258,10 @@ impl DayQuery {
         }
         (self.read)(packets, offset)
     }
+}
+
+fn heart_rate_samples(packets: &[Vec<u8>], offset: UtcOffset) -> DaySamples {
+    Ok(decode_heart_rate_day(packets)?.samples(offset)?)
 }
 
 fn step_samples(packets: &[Vec<u8>], offset: UtcOffset) -> DaySamples {
@@ -305,7 +322,10 @@ mod tests {
 
     fn reading_today_sleep() -> HealthSync {
         let mut sync = counted_sync(0, &NO_SPO2_COUNTS);
-        answer(&mut sync, &[&DAY_END, &[0x08, 0x03]]);
+        answer(
+            &mut sync,
+            &[&DAY_END, &[0x08, 0x07], &DAY_END, &[0x08, 0x03]],
+        );
         sync
     }
 
@@ -363,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn plans_steps_and_sleep_then_spo2_with_history_capped_at_the_config() {
+    fn plans_heart_rate_steps_and_sleep_then_spo2_with_history_capped_at_the_config() {
         let mut spo2_counts = NO_SPO2_COUNTS;
         spo2_counts[10] = 0x02;
         let sync = counted_sync(2, &spo2_counts);
@@ -371,7 +391,10 @@ mod tests {
         assert_eq!(
             planned(&sync),
             vec![
+                (0x08, 0x03),
                 (0x08, 0x04),
+                (0x08, 0x08),
+                (0x08, 0x08),
                 (0x08, 0x05),
                 (0x08, 0x06),
                 (0x08, 0x06),
@@ -383,10 +406,17 @@ mod tests {
     }
 
     #[test]
+    fn asks_todays_heart_rate_before_todays_steps() {
+        let sync = counted_sync(0, &NO_SPO2_COUNTS);
+
+        assert_eq!(short_request(&sync), Some(vec![0x08, 0x07, 0x01]));
+    }
+
+    #[test]
     fn leaves_out_spo2_when_the_watch_holds_none() {
         let sync = counted_sync(0, &NO_SPO2_COUNTS);
 
-        assert_eq!(planned(&sync), vec![(0x08, 0x04)]);
+        assert_eq!(planned(&sync), vec![(0x08, 0x03), (0x08, 0x04)]);
     }
 
     #[test]
