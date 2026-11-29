@@ -2,6 +2,7 @@
 
 mod error;
 mod ffi;
+mod intents;
 mod json;
 mod link;
 mod packet;
@@ -13,6 +14,11 @@ pub use error::Error;
 pub use ffi::{
     DeviceProperty, FfiArgument, FfiResult, decode_device_property, decode_ffi_result,
     device_property_request, ffi_request, legacy_time_sync_request, link_up_request, ping_request,
+};
+pub use intents::{
+    AppMessage, ChargeState, WatchApp, WatchEvent, WatchMessage, WatchMessageAssembler,
+    app_message_requests, decode_slice_delivery, message_received_response, slice_kept_response,
+    watch_event,
 };
 pub use link::{LinkAssembler, LinkFrame, SPP_WRITE_SIZE, encode_link_frame};
 pub use packet::{
