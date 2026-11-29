@@ -1127,10 +1127,12 @@ mod tests {
         0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x10, 0x08, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10,
         0x0B, 0x18, 0x1D, 0x10, 0x09,
     ];
-    /// Hourly slots: 100 steps from midnight, none, then 250.
-    const STEPS_RECORD: [u8; 27] = [
-        0x08, 0x71, 0x4A, 0x17, 0x22, 0x15, 0x0A, 0x09, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
-        0x18, 0x1D, 0x10, 0x3C, 0x1A, 0x06, 0x00, 0x64, 0x00, 0x00, 0x00, 0xFA,
+    /// Hourly steps (100 from midnight, none, then 250), half-hourly metres (80, none, then 8) and two-hourly
+    /// kilocalories (none, then 12).
+    const STEPS_RECORD: [u8; 45] = [
+        0x08, 0x71, 0x4A, 0x29, 0x22, 0x27, 0x0A, 0x09, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
+        0x18, 0x1D, 0x10, 0x3C, 0x1A, 0x06, 0x00, 0x64, 0x00, 0x00, 0x00, 0xFA, 0x20, 0x1E, 0x2A,
+        0x06, 0x00, 0x50, 0x00, 0x00, 0x00, 0x08, 0x30, 0x78, 0x3A, 0x04, 0x00, 0x00, 0x00, 0x0C,
     ];
     /// Five-minute slots: 72, no reading twice, then 75.
     const HEART_RATE_RECORD: [u8; 29] = [
@@ -1258,7 +1260,7 @@ mod tests {
     }
 
     #[test]
-    fn all_day_conversation_turns_steps_vitals_stress_and_temperature_into_samples() {
+    fn all_day_conversation_turns_activity_vitals_stress_and_temperature_into_samples() {
         let samples = all_day_transcript().map(|transcript| {
             transcript
                 .into_iter()
@@ -1273,6 +1275,21 @@ mod tests {
                 sample(1_795_897_800, 1_795_901_400, Measurement::StepCount(250)),
                 sample(
                     1_795_890_600,
+                    1_795_892_400,
+                    Measurement::Distance { meters: 80 }
+                ),
+                sample(
+                    1_795_894_200,
+                    1_795_896_000,
+                    Measurement::Distance { meters: 8 }
+                ),
+                sample(
+                    1_795_897_800,
+                    1_795_905_000,
+                    Measurement::ActiveEnergy { kilocalories: 12 }
+                ),
+                sample(
+                    1_795_890_600,
                     1_795_890_900,
                     Measurement::HeartRate { bpm: 72 }
                 ),
@@ -1280,6 +1297,11 @@ mod tests {
                     1_795_891_500,
                     1_795_891_800,
                     Measurement::HeartRate { bpm: 75 }
+                ),
+                sample(
+                    1_795_890_600,
+                    1_795_977_000,
+                    Measurement::RestingHeartRate { bpm: 58 }
                 ),
                 sample(
                     1_795_891_200,
