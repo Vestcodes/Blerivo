@@ -2,6 +2,6 @@
 
 uniffi::setup_scaffolding!();
 
-mod aggregate;
-mod identify;
-mod readings;
+pub mod aggregate;
+pub mod identify;
+pub mod readings;
