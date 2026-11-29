@@ -2,7 +2,7 @@ use super::link::{Link, Outgoing, Replies, Reply};
 use super::sync::{HistoryDays, HistorySync, PhoneClock};
 use super::{CommandFrame, bind_command, decode_features, set_time_command};
 use crate::readings::Sample;
-use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError};
+use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError, TimerId};
 use crate::time::{LocalDateTime, UtcOffset};
 
 /// What the phone knows before it connects.
@@ -62,6 +62,9 @@ impl QcRingSession {
                     value,
                 },
             ) => self.receive(step, characteristic, &value),
+            (Step::Syncing(link, history), Event::TimerFired(timer)) => {
+                time_out(link, history, timer)
+            }
             (step, _) => unchanged(step),
         }
     }
@@ -122,6 +125,16 @@ fn take_history_reply(link: Link, mut history: HistorySync, reply: &Reply) -> Ad
     ask_next(link, history, samples)
 }
 
+/// A timer started for an earlier request, or for a request that takes none, changes nothing.
+fn time_out(link: Link, mut history: HistorySync, timer: TimerId) -> Advance {
+    let is_current = history.current_timeout().is_some() && history.current_timer() == timer;
+    if is_current {
+        let samples = history.end_current();
+        return ask_next(link, history, samples);
+    }
+    unchanged(Step::Syncing(link, history))
+}
+
 /// Hands over a transfer's samples with the next request, or finishes once every request is answered.
 fn ask_next(link: Link, history: HistorySync, samples: Vec<Sample>) -> Advance {
     let Some(request) = history.current_request().cloned() else {
@@ -131,9 +144,18 @@ fn ask_next(link: Link, history: HistorySync, samples: Vec<Sample>) -> Advance {
         };
         return Ok((Step::Finished, progress));
     };
+    let mut requests = link.send(request);
+    requests.extend(
+        history
+            .current_timeout()
+            .map(|milliseconds| Request::StartTimer {
+                id: history.current_timer(),
+                milliseconds,
+            }),
+    );
     let progress = Progress {
         samples,
-        ..requesting(link.send(request))
+        ..requesting(requests)
     };
     Ok((Step::Syncing(link, history), progress))
 }
@@ -397,6 +419,17 @@ mod tests {
             .collect()
     }
 
+    fn session_at(label: &str) -> QcRingSession {
+        let mut session = QcRingSession::new(CONFIG);
+        for (step_label, event) in conversation_events() {
+            let _ = session.handle(event);
+            if step_label == label {
+                break;
+            }
+        }
+        session
+    }
+
     fn progress_after(label: &str) -> Option<Progress> {
         converse()
             .ok()?
@@ -469,7 +502,39 @@ mod tests {
     fn conversation_asks_for_temperature_back_to_yesterday_when_the_ring_has_it() {
         assert_eq!(
             requests_after("no heart rate yesterday"),
-            Some(vec![large_data(&TEMPERATURE_SINCE_YESTERDAY)])
+            Some(vec![
+                large_data(&TEMPERATURE_SINCE_YESTERDAY),
+                Request::StartTimer {
+                    id: TimerId(5),
+                    milliseconds: 5_000
+                },
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_moves_on_to_spo2_when_todays_temperature_never_comes() {
+        let mut session = session_at("no heart rate yesterday");
+
+        assert_eq!(
+            session
+                .handle(Event::TimerFired(TimerId(5)))
+                .ok()
+                .map(|progress| progress.requests),
+            requests_after("temperature today")
+        );
+    }
+
+    #[test]
+    fn conversation_ignores_a_timer_started_for_an_earlier_request() {
+        let mut session = session_at("no heart rate yesterday");
+
+        assert_eq!(
+            session
+                .handle(Event::TimerFired(TimerId(4)))
+                .ok()
+                .map(|progress| progress.requests),
+            Some(Vec::new())
         );
     }
 
