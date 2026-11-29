@@ -733,7 +733,6 @@ mod tests {
         let ignored = [
             "protobuf chatter",
             "device answer",
-            "stress",
             "invalid date",
             "activity duration",
         ];
@@ -789,6 +788,11 @@ mod tests {
                     RECORD_INSTANT,
                     RECORD_INSTANT,
                     Measurement::SkinTemperature { deci_celsius: 366 }
+                ),
+                sample(
+                    RECORD_INSTANT,
+                    RECORD_INSTANT,
+                    Measurement::Stress { score: 40 }
                 ),
                 sample(
                     RECORD_INSTANT,

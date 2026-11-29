@@ -8,6 +8,8 @@ const RECORDS_OFFSET: usize = 3;
 const BLOOD_PRESSURE_RECORD_LENGTH: usize = 7;
 const SINGLE_VALUE_RECORD_LENGTH: usize = 5;
 const TEMPERATURE_RAW_OFFSET: u16 = 300;
+const LOWEST_SCORE: u8 = 1;
+const HIGHEST_SCORE: u8 = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BloodPressureReading {
@@ -58,11 +60,22 @@ impl TemperatureReading {
     }
 }
 
-/// The vendor states no unit or scale for the stress level.
+/// A 0 to 100 stress score, passed on by the watch without scaling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StressReading {
     pub at: LocalDateTime,
-    pub level: u8,
+    pub score: u8,
+}
+
+impl StressReading {
+    /// None for a score of 0, read as no value, or above 100.
+    pub fn sample(&self, offset: UtcOffset) -> Option<Result<Sample, InstantOutOfRange>> {
+        let in_range = LOWEST_SCORE <= self.score && self.score <= HIGHEST_SCORE;
+        in_range.then(|| {
+            let measurement = Measurement::Stress { score: self.score };
+            instant_sample(self.at, offset, measurement)
+        })
+    }
 }
 
 pub(super) fn decode_blood_pressure(value: &[u8]) -> Result<Vec<BloodPressureReading>, Error> {
@@ -107,9 +120,9 @@ pub(super) fn decode_stress(value: &[u8]) -> Result<Vec<StressReading>, Error> {
     let records = counted_records::<SINGLE_VALUE_RECORD_LENGTH>(value)?;
     Ok(records
         .iter()
-        .map(|&[time @ .., level]| StressReading {
+        .map(|&[time @ .., score]| StressReading {
             at: record_time(time),
-            level,
+            score,
         })
         .collect())
 }
@@ -197,14 +210,14 @@ mod tests {
     }
 
     #[test]
-    fn keeps_the_raw_stress_level() {
+    fn keeps_the_stress_score() {
         let value = [0x00, 0x00, 0x01, 0x6A, 0xFA, 0x80, 0x00, 40];
 
         assert_eq!(
             decode_stress(&value),
             Ok(vec![StressReading {
                 at: NOVEMBER_29_2026_08_00,
-                level: 40,
+                score: 40,
             }])
         );
     }
@@ -226,6 +239,41 @@ mod tests {
             })
         );
     }
+    fn stress_at_08_00(score: u8) -> Option<Result<Sample, InstantOutOfRange>> {
+        StressReading {
+            at: NOVEMBER_29_2026_08_00,
+            score,
+        }
+        .sample(UtcOffset { minutes: 330 })
+    }
+
+    #[test]
+    fn turns_a_stress_score_into_an_instant_sample() {
+        assert_eq!(
+            stress_at_08_00(40),
+            Some(Ok(Sample {
+                start: UnixSeconds(1_795_919_400),
+                end: UnixSeconds(1_795_919_400),
+                measurement: Measurement::Stress { score: 40 },
+            }))
+        );
+    }
+
+    #[test]
+    fn skips_a_stress_score_of_zero() {
+        assert_eq!(stress_at_08_00(0), None);
+    }
+
+    #[test]
+    fn skips_a_stress_score_above_100() {
+        assert_eq!(stress_at_08_00(101), None);
+    }
+
+    #[test]
+    fn keeps_a_stress_score_of_100() {
+        assert!(stress_at_08_00(100).is_some());
+    }
+
     #[test]
     fn turns_stored_readings_into_instant_samples() {
         let india = UtcOffset { minutes: 330 };
