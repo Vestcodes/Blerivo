@@ -5,7 +5,10 @@ use super::heart_rate::{
     day_heart_rate_samples, decode_timed_heart_rate, heart_rate_ring_request, ring_heart_rates,
     timed_heart_rate_request,
 };
-use super::history::{history_heart_rate_request, history_sleep_request, legacy_sleep_request};
+use super::history::{
+    history_heart_rate_request, history_sleep_request, history_steps_request, legacy_sleep_request,
+    legacy_steps_request,
+};
 use super::parts::DayPart;
 use super::records::{
     MeasurementRecords, blood_pressure_records_request, decode_measurement_records,
@@ -15,6 +18,8 @@ use super::sleep::{
     SleepRecord, decode_packed_sleep_records, decode_sleep_records, midnights_crossed,
     past_sleep_samples, sleep_samples, sleep_today_request,
 };
+use super::steps::{ActivityTotals, decode_slotted_totals, decode_today_activity};
+use super::vitals::{Vital, VitalRecord, decode_breath_rate_records, vital_records_request};
 use crate::readings::{InstantOutOfRange, Sample};
 use crate::session::SessionError;
 use crate::time::{LocalDateTime, LocalDay, MinuteOfDay, UnixSeconds, UtcOffset};
@@ -98,6 +103,7 @@ struct Plan {
 enum Fetch {
     LastNight,
     EarlierNight(u8),
+    DayDistance(u8),
     ScheduledHeartRate {
         form: HeartRateForm,
         parts: Vec<HeartRatePart>,
@@ -105,6 +111,7 @@ enum Fetch {
     HeartRateRing(Vec<HeartRatePart>),
     HalfHourSteps(Vec<DayPart<u16>>),
     Records(usize),
+    BreathRate,
     Done,
 }
 
@@ -169,10 +176,31 @@ impl Plan {
         if days_ago < self.history_days.0 {
             Fetch::EarlierNight(days_ago + 1)
         } else {
-            Fetch::ScheduledHeartRate {
-                form: HeartRateForm::Undecided,
-                parts: Vec::new(),
-            }
+            self.after_nights()
+        }
+    }
+
+    /// Day totals start at yesterday, as today's distance is still growing.
+    fn after_nights(&self) -> Fetch {
+        if self.history_days.0 >= YESTERDAY {
+            Fetch::DayDistance(YESTERDAY)
+        } else {
+            self.after_day_distances()
+        }
+    }
+
+    fn after_day_distance(&self, days_ago: u8) -> Fetch {
+        if days_ago < self.history_days.0 {
+            Fetch::DayDistance(days_ago + 1)
+        } else {
+            self.after_day_distances()
+        }
+    }
+
+    fn after_day_distances(&self) -> Fetch {
+        Fetch::ScheduledHeartRate {
+            form: HeartRateForm::Undecided,
+            parts: Vec::new(),
         }
     }
 }
@@ -182,12 +210,14 @@ impl Fetch {
         match self {
             Fetch::LastNight => frames(last_night_queries()),
             Fetch::EarlierNight(days_ago) => frames(earlier_night_queries(*days_ago)),
+            Fetch::DayDistance(days_ago) => frames(day_distance_queries(*days_ago)),
             Fetch::ScheduledHeartRate { form, parts } => {
                 frames(scheduled_heart_rate_queries(*form, next_index(parts)))
             }
             Fetch::HeartRateRing(parts) => frames(vec![heart_rate_ring_query(next_index(parts))]),
             Fetch::HalfHourSteps(parts) => frames(vec![half_hour_steps_query(next_index(parts))]),
             Fetch::Records(position) => frames(vec![records_query(*position)]),
+            Fetch::BreathRate => frames(vec![breath_rate_query()]),
             Fetch::Done => Vec::new(),
         }
     }
@@ -196,12 +226,14 @@ impl Fetch {
         match self {
             Fetch::LastNight => take_last_night(reply, plan),
             Fetch::EarlierNight(days_ago) => take_earlier_night(days_ago, reply, plan),
+            Fetch::DayDistance(days_ago) => take_day_distance(days_ago, reply, plan),
             Fetch::ScheduledHeartRate { form, parts } => {
                 take_scheduled_heart_rate(form, parts, reply, plan)
             }
             Fetch::HeartRateRing(parts) => take_heart_rate_ring(parts, reply, plan),
             Fetch::HalfHourSteps(parts) => take_half_hour_steps(parts, reply, plan),
             Fetch::Records(position) => take_records(position, reply, plan),
+            Fetch::BreathRate => take_breath_rate(reply, plan),
             Fetch::Done => Ok(Taken::Unanswered(Fetch::Done)),
         }
     }
@@ -230,6 +262,18 @@ fn take_earlier_night(days_ago: u8, reply: &Frame, plan: Plan) -> Result<Taken, 
     Ok(Taken::Answered {
         samples: past_sleep_samples(night, &records)?,
         next: plan.after_night(days_ago),
+    })
+}
+
+/// Distance is the only reading of a day total with a stated unit; the day's calories are left out.
+fn take_day_distance(days_ago: u8, reply: &Frame, plan: Plan) -> Result<Taken, SessionError> {
+    let Some(totals) = read_reply(day_distance_queries(days_ago), reply)? else {
+        return Ok(Taken::Unanswered(Fetch::DayDistance(days_ago)));
+    };
+    let day = plan.clock.day(u16::from(days_ago));
+    Ok(Taken::Answered {
+        samples: totals.distance_sample(day)?.into_iter().collect(),
+        next: plan.after_day_distance(days_ago),
     })
 }
 
@@ -313,11 +357,25 @@ fn take_records(position: usize, reply: &Frame, plan: Plan) -> Result<Taken, Ses
     let next = if next_position < RECORD_REQUESTS.len() {
         Fetch::Records(next_position)
     } else {
-        Fetch::Done
+        Fetch::BreathRate
     };
     Ok(Taken::Answered {
         samples: records.samples(plan.clock.offset)?,
         next,
+    })
+}
+
+fn take_breath_rate(reply: &Frame, plan: Plan) -> Result<Taken, SessionError> {
+    let Some(records) = read_reply(vec![breath_rate_query()], reply)? else {
+        return Ok(Taken::Unanswered(Fetch::BreathRate));
+    };
+    let samples = records
+        .iter()
+        .map(|record| record.breath_rate_sample(plan.clock.offset))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Taken::Answered {
+        samples: samples.into_iter().flatten().collect(),
+        next: Fetch::Done,
     })
 }
 
@@ -366,6 +424,34 @@ fn earlier_night_queries(days_ago: u8) -> Vec<Query<Vec<SleepRecord>>> {
         .into_iter()
         .chain([history_night_query(days_ago)])
         .collect()
+}
+
+/// 0x33 keeps only the three days up to the day before yesterday; 0xB6 keeps all seven.
+fn day_distance_queries(days_ago: u8) -> Vec<Query<ActivityTotals>> {
+    let legacy = legacy_steps_request(days_ago).ok().map(|frame| Query {
+        frame,
+        read: legacy_day_totals,
+    });
+    let history = Query {
+        frame: history_steps_request(days_ago).expect(DAY_IN_RANGE),
+        read: history_day_totals,
+    };
+    legacy.into_iter().chain([history]).collect()
+}
+
+fn legacy_day_totals(payload: &[u8]) -> Result<ActivityTotals, Error> {
+    decode_today_activity(&payload[LEGACY_DAY_CODE_LENGTH..])
+}
+
+fn history_day_totals(payload: &[u8]) -> Result<ActivityTotals, Error> {
+    decode_slotted_totals(&payload[HISTORY_HEADER_LENGTH..])
+}
+
+fn breath_rate_query() -> Query<Vec<VitalRecord>> {
+    Query {
+        frame: vital_records_request(Vital::BreathRate),
+        read: decode_breath_rate_records,
+    }
 }
 
 fn history_night_query(days_ago: u8) -> Query<Vec<SleepRecord>> {
@@ -590,6 +676,148 @@ mod tests {
         assert_eq!(
             sync.queries(),
             vec![vec![0xFE, 0xEA, 0x10, 0x06, 0x36, 0x13]]
+        );
+    }
+
+    fn sync_at(fetch: Fetch, history_days: u8) -> HistorySync {
+        HistorySync {
+            plan: Plan {
+                clock: clock_at(10, 0),
+                history_days: HistoryDays::new(history_days),
+            },
+            fetch,
+        }
+    }
+
+    const YESTERDAY_ONE_KM: [u8; 10] = [0x01, 0x10, 0x27, 0x00, 0xE8, 0x03, 0x00, 0x32, 0x00, 0x00];
+    const YESTERDAY_ONE_KM_SLOTTED: [u8; 14] = [
+        0x00, 0x01, 0x10, 0x27, 0x00, 0xAA, 0xE8, 0x03, 0x00, 0xBB, 0x32, 0x00, 0x00, 0xCC,
+    ];
+
+    fn yesterdays_distance() -> Sample {
+        Sample {
+            start: UnixSeconds(1_795_804_200),
+            end: UnixSeconds(1_795_890_600),
+            measurement: Measurement::Distance { meters: 1_000 },
+        }
+    }
+
+    #[test]
+    fn asks_both_forms_of_yesterdays_day_totals_once_the_nights_are_in() {
+        assert_eq!(
+            sync_at(Fetch::DayDistance(1), 1).queries(),
+            vec![
+                vec![0xFE, 0xEA, 0x10, 0x06, 0x33, 0x01],
+                vec![0xFE, 0xEA, 0x10, 0x07, 0xB6, 0x00, 0x01],
+            ]
+        );
+    }
+
+    #[test]
+    fn asks_only_0xb6_for_day_totals_0x33_does_not_keep() {
+        assert_eq!(
+            frames(day_distance_queries(3)),
+            vec![vec![0xFE, 0xEA, 0x10, 0x07, 0xB6, 0x00, 0x03]]
+        );
+    }
+
+    #[test]
+    fn reads_a_days_distance_from_the_0x33_form() {
+        let mut sync = sync_at(Fetch::DayDistance(1), 1);
+
+        assert_eq!(
+            sync.take(&reply(0x33, &YESTERDAY_ONE_KM)).ok(),
+            Some(Some(vec![yesterdays_distance()]))
+        );
+    }
+
+    #[test]
+    fn reads_a_days_distance_from_the_0xb6_form() {
+        let mut sync = sync_at(Fetch::DayDistance(1), 1);
+
+        assert_eq!(
+            sync.take(&reply(0xB6, &YESTERDAY_ONE_KM_SLOTTED)).ok(),
+            Some(Some(vec![yesterdays_distance()]))
+        );
+    }
+
+    #[test]
+    fn asks_the_next_days_totals_until_the_last_history_day() {
+        let mut sync = sync_at(Fetch::DayDistance(1), 2);
+        answer(&mut sync, &[reply(0x33, &YESTERDAY_ONE_KM)]);
+
+        assert_eq!(
+            sync.queries(),
+            vec![
+                vec![0xFE, 0xEA, 0x10, 0x06, 0x33, 0x02],
+                vec![0xFE, 0xEA, 0x10, 0x07, 0xB6, 0x00, 0x02],
+            ]
+        );
+    }
+
+    #[test]
+    fn asks_the_scheduled_heart_rate_after_the_last_day_total() {
+        let mut sync = sync_at(Fetch::DayDistance(2), 2);
+        answer(
+            &mut sync,
+            &[reply(
+                0xB6,
+                &[0x00, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            )],
+        );
+
+        assert_eq!(
+            sync.queries(),
+            vec![
+                vec![0xFE, 0xEA, 0x10, 0x08, 0xB6, 0x02, 0x00, 0x00],
+                vec![0xFE, 0xEA, 0x10, 0x06, 0x35, 0x00],
+            ]
+        );
+    }
+
+    #[test]
+    fn ignores_a_day_total_of_another_day() {
+        let mut sync = sync_at(Fetch::DayDistance(2), 2);
+
+        assert_eq!(sync.take(&reply(0x33, &YESTERDAY_ONE_KM)).ok(), Some(None));
+    }
+
+    #[test]
+    fn reads_breath_rates_and_finishes() {
+        let mut sync = sync_at(Fetch::BreathRate, 0);
+        let breath_rate_16_at_08_00 = reply(0xB9, &[0x1A, 0x02, 0x07, 16, 0x00, 0x6B, 0x0B, 0x6B]);
+
+        assert_eq!(
+            (sync.take(&breath_rate_16_at_08_00).ok(), sync.is_done()),
+            (
+                Some(Some(vec![Sample {
+                    start: UnixSeconds(1_795_919_400),
+                    end: UnixSeconds(1_795_919_400),
+                    measurement: Measurement::RespiratoryRate {
+                        breaths_per_minute: 16
+                    },
+                }])),
+                true
+            )
+        );
+    }
+
+    #[test]
+    fn asks_for_breath_rates_after_the_last_measurement_records() {
+        assert_eq!(
+            sync_at(Fetch::BreathRate, 0).queries(),
+            vec![vec![0xFE, 0xEA, 0x10, 0x07, 0xB9, 0x1A, 0x02]]
+        );
+    }
+
+    #[test]
+    fn moves_to_breath_rates_after_the_last_measurement_records() {
+        let mut sync = sync_at(Fetch::Records(RECORD_REQUESTS.len() - 1), 0);
+        answer(&mut sync, &[reply(0xAB, &[0x02, 0x00])]);
+
+        assert_eq!(
+            sync.queries(),
+            vec![vec![0xFE, 0xEA, 0x10, 0x07, 0xB9, 0x1A, 0x02]]
         );
     }
 }

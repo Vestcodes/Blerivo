@@ -605,6 +605,13 @@ mod tests {
                 ],
             ),
             reply(
+                "yesterday totals",
+                &[
+                    0xFE, 0xEA, 0x10, 0x0F, 0x33, 0x01, 0x10, 0x27, 0x00, 0xE8, 0x03, 0x00, 0x32,
+                    0x00, 0x00,
+                ],
+            ),
+            reply(
                 "scheduled 0",
                 &[0xFE, 0xEA, 0x10, 0x08, 0x35, 0x00, 0x48, 0x4B],
             ),
@@ -655,6 +662,12 @@ mod tests {
                 "spo2 records",
                 &[
                     0xFE, 0xEA, 0x10, 0x0C, 0xAB, 0x02, 0x01, 0x61, 0x00, 0x6B, 0x0B, 0x6B,
+                ],
+            ),
+            reply(
+                "breath rate records",
+                &[
+                    0xFE, 0xEA, 0x10, 0x0D, 0xB9, 0x1A, 0x02, 0x07, 0x10, 0x00, 0x6B, 0x0B, 0x6B,
                 ],
             ),
         ]);
@@ -765,6 +778,43 @@ mod tests {
     }
 
     #[test]
+    fn conversation_asks_both_forms_of_yesterdays_totals_after_the_earlier_night() {
+        assert_eq!(
+            progress_after("earlier night").map(|progress| progress.requests),
+            Some(vec![
+                write(&[0xFE, 0xEA, 0x20, 0x06, 0x33, 0x01]),
+                pause(1_000),
+                write(&[0xFE, 0xEA, 0x20, 0x07, 0xB6, 0x00, 0x01]),
+                pause(200),
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_the_scheduled_heart_rate_after_yesterdays_totals() {
+        assert_eq!(
+            progress_after("yesterday totals").map(|progress| progress.requests),
+            Some(vec![
+                write(&[0xFE, 0xEA, 0x20, 0x08, 0xB6, 0x02, 0x00, 0x00]),
+                pause(200),
+                write(&[0xFE, 0xEA, 0x20, 0x06, 0x35, 0x00]),
+                pause(500),
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_breath_rates_after_the_spo2_records() {
+        assert_eq!(
+            progress_after("spo2 records").map(|progress| progress.requests),
+            Some(vec![
+                write(&[0xFE, 0xEA, 0x20, 0x07, 0xB9, 0x1A, 0x02]),
+                pause(200),
+            ])
+        );
+    }
+
+    #[test]
     fn conversation_keeps_to_the_0x35_form_once_it_answers() {
         assert_eq!(
             progress_after("scheduled 0").map(|progress| progress.requests),
@@ -792,9 +842,10 @@ mod tests {
     }
 
     #[test]
-    fn conversation_finishes_after_the_spo2_records() {
+    fn conversation_finishes_after_the_breath_rate_records() {
         assert_eq!(
-            progress_after("spo2 records").map(|progress| (progress.requests, progress.finished)),
+            progress_after("breath rate records")
+                .map(|progress| (progress.requests, progress.finished)),
             Some((Vec::new(), true))
         );
     }
@@ -832,6 +883,11 @@ mod tests {
                     1_795_822_200,
                     Measurement::Sleep(SleepStage::Deep)
                 ),
+                sample(
+                    1_795_804_200,
+                    1_795_890_600,
+                    Measurement::Distance { meters: 1_000 }
+                ),
                 sample(1_795_890_600, 1_795_890_900, heart_rate(72)),
                 sample(1_795_890_900, 1_795_891_200, heart_rate(75)),
                 sample(1_795_891_500, 1_795_891_800, heart_rate(80)),
@@ -855,6 +911,13 @@ mod tests {
                     RECORD_INSTANT,
                     RECORD_INSTANT,
                     Measurement::OxygenSaturation { percent: 97 }
+                ),
+                sample(
+                    RECORD_INSTANT,
+                    RECORD_INSTANT,
+                    Measurement::RespiratoryRate {
+                        breaths_per_minute: 16
+                    }
                 ),
             ])
         );
