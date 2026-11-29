@@ -1,5 +1,5 @@
 use super::{Error, encode_frame};
-use crate::time::UtcOffset;
+use crate::time::{UnixSeconds, UtcOffset};
 
 const SET_TIME_COMMAND: u8 = 0x31;
 const SETTINGS_GROUP_COMMAND: u8 = 0xBB;
@@ -7,14 +7,28 @@ const TIME_ZONE_SETTING: [u8; 2] = [0x07, 0x00];
 const WATCH_ZONE_HOURS: u8 = 8;
 const SECONDS_PER_HOUR: i64 = 3_600;
 const SECONDS_PER_MINUTE: i32 = 60;
+const WATCH_ZONE_SECONDS: i64 = WATCH_ZONE_HOURS as i64 * SECONDS_PER_HOUR;
 
 /// The local wall-clock time, counted in seconds as if it were UTC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WallClockSeconds(pub i64);
 
+/// A timestamp from the watch: local wall time counted as GMT+8 epoch seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct WatchSeconds(pub u32);
+
+impl WatchSeconds {
+    /// The instant this names where local time is `offset` from UTC.
+    pub fn instant(self, offset: UtcOffset) -> Option<UnixSeconds> {
+        let wall_clock = i64::from(self.0) + WATCH_ZONE_SECONDS;
+        let utc = wall_clock - i64::from(offset.minutes) * i64::from(SECONDS_PER_MINUTE);
+        u32::try_from(utc).ok().map(UnixSeconds)
+    }
+}
+
 /// The watch keeps local time in a GMT+8 frame, so the wall clock is shifted by eight hours.
 pub fn set_time_command(wall_clock: WallClockSeconds) -> Result<Vec<u8>, Error> {
-    let watch_seconds = wall_clock.0 - i64::from(WATCH_ZONE_HOURS) * SECONDS_PER_HOUR;
+    let watch_seconds = wall_clock.0 - WATCH_ZONE_SECONDS;
     let seconds = u32::try_from(watch_seconds).map_err(|_| Error::ClockOutOfRange)?;
     let mut payload = seconds.to_be_bytes().to_vec();
     payload.push(WATCH_ZONE_HOURS);
@@ -70,5 +84,19 @@ mod tests {
         let command = set_time_zone_command(UtcOffset { minutes: -210 });
 
         assert_eq!(command[7..], [0xC8, 0xCE, 0xFF, 0xFF]);
+    }
+
+    #[test]
+    fn reads_a_watch_timestamp_as_local_time_at_the_offset() {
+        let eight_am_in_india = WatchSeconds(1_795_910_400).instant(UtcOffset { minutes: 330 });
+
+        assert_eq!(eight_am_in_india, Some(UnixSeconds(1_795_919_400)));
+    }
+
+    #[test]
+    fn has_no_instant_before_1970() {
+        let watch_epoch_ten_hours_east = WatchSeconds(0).instant(UtcOffset { minutes: 600 });
+
+        assert_eq!(watch_epoch_ten_hours_east, None);
     }
 }

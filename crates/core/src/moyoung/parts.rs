@@ -2,13 +2,57 @@ use std::ops::RangeInclusive;
 
 use super::Error;
 use super::fields::whole_records;
-use crate::time::MinuteOfDay;
+use crate::readings::{InstantOutOfRange, Sample, SlotReading, slot_samples};
+use crate::time::{LocalDay, MinuteOfDay};
+
+const RING_SLOT_MINUTES: u16 = 1;
 
 /// One numbered reply of a day series that the watch splits across several replies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DayPart<T> {
     pub index: u8,
     pub values: Vec<T>,
+}
+
+/// A 24-hour series of 1-minute slots: minutes before the split are today's, the rest yesterday's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MinuteRing<R> {
+    pub today: Vec<R>,
+    pub yesterday: Vec<R>,
+}
+
+impl<R: SlotReading> MinuteRing<R> {
+    pub fn samples(
+        &self,
+        today: LocalDay,
+        yesterday: LocalDay,
+    ) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let mut samples = slot_samples(yesterday, &self.yesterday, RING_SLOT_MINUTES)?;
+        samples.extend(slot_samples(today, &self.today, RING_SLOT_MINUTES)?);
+        Ok(samples)
+    }
+}
+
+/// Joins the ring's parts in index order, one minute of the day per slot, and splits them at `now`.
+pub(super) fn split_minute_ring<T: Copy, R>(
+    parts: &[DayPart<Option<T>>],
+    now: MinuteOfDay,
+    reading: impl Fn(MinuteOfDay, T) -> R,
+) -> MinuteRing<R> {
+    let (today, yesterday) = join_day_parts(parts, RING_SLOT_MINUTES)
+        .into_iter()
+        .filter_map(|(minute, value)| value.map(|value| (minute, value)))
+        .partition::<Vec<_>, _>(|(minute, _)| *minute < now);
+    let readings = |slots: Vec<(MinuteOfDay, T)>| {
+        slots
+            .into_iter()
+            .map(|(minute, value)| reading(minute, value))
+            .collect()
+    };
+    MinuteRing {
+        today: readings(today),
+        yesterday: readings(yesterday),
+    }
 }
 
 /// An index byte, then one `N`-byte value per slot.
@@ -119,6 +163,28 @@ mod tests {
                 (MinuteOfDay(30), 20),
                 (MinuteOfDay(60), 30)
             ]
+        );
+    }
+
+    #[test]
+    fn splits_a_ring_at_the_current_minute() {
+        let parts = [
+            DayPart {
+                index: 1,
+                values: vec![Some(3)],
+            },
+            DayPart {
+                index: 0,
+                values: vec![Some(1), None],
+            },
+        ];
+
+        assert_eq!(
+            split_minute_ring(&parts, MinuteOfDay(2), |minute, value| (minute, value)),
+            MinuteRing {
+                today: vec![(MinuteOfDay(0), 1)],
+                yesterday: vec![(MinuteOfDay(2), 3)]
+            }
         );
     }
 }

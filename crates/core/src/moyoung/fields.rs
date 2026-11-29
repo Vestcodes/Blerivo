@@ -25,6 +25,15 @@ pub(super) fn u24_le(bytes: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes([bytes[offset], bytes[offset + 1], bytes[offset + 2], 0])
 }
 
+pub(super) fn u32_le(bytes: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes([
+        bytes[offset],
+        bytes[offset + 1],
+        bytes[offset + 2],
+        bytes[offset + 3],
+    ])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -59,5 +68,10 @@ mod tests {
     #[test]
     fn reads_three_bytes_little_endian() {
         assert_eq!(u24_le(&[0xFF, 0x01, 0x02, 0x03], 1), 0x0003_0201);
+    }
+
+    #[test]
+    fn reads_four_bytes_little_endian() {
+        assert_eq!(u32_le(&[0xFF, 0x01, 0x02, 0x03, 0x04], 1), 0x0403_0201);
     }
 }
