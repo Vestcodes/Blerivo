@@ -9,6 +9,7 @@ pub enum Error {
     AuthRejected { code: u8 },
     HealthSizeFailed { error_code: u8 },
     UnknownHealthOperation { operation: u8 },
+    UnsupportedRecordVersion { version: u8 },
 }
 
 impl fmt::Display for Error {
@@ -50,6 +51,9 @@ impl fmt::Display for Error {
                     formatter,
                     "health reply operation {operation} is not documented"
                 )
+            }
+            Error::UnsupportedRecordVersion { version } => {
+                write!(formatter, "record version {version:#04x} has no byte map")
             }
         }
     }

@@ -1,5 +1,6 @@
 //! IDO V3, the VeryFit protocol behind Noise ColorFit Pro watches, NoiseFit Assist and boAt ProGear (service 0AF0).
 
+mod activity;
 mod bytes;
 mod day_series;
 mod error;
@@ -10,6 +11,10 @@ mod short_frame;
 mod sleep;
 mod vitals;
 
+pub use activity::{
+    ActivityInterval, DailyActivity, Workout, WorkoutInterval, ZoneMinutes, decode_daily_activity,
+    decode_workout,
+};
 pub use day_series::{
     DaySeries, HeartRateDay, HeartRateZone, SeriesItem, decode_heart_rate_day, decode_hrv_day,
     decode_spo2_day, decode_stress_day,
