@@ -1,9 +1,11 @@
 use super::Error;
 use super::frame::{Frame, FrameReceiver};
+use super::sync::{History, HistoryDays, HistorySync, PhoneClock};
 use super::system::{
     check_ack, get_device_time_command, is_clock_ack, is_device_time, is_phone_type_ack,
     set_device_time_command, set_phone_type_command,
 };
+use crate::readings::Sample;
 use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError, Uuid};
 use crate::time::{LocalDateTime, UtcOffset};
 
@@ -28,9 +30,20 @@ pub struct SessionConfig {
     /// The offset in force now, which the watch takes with the clock.
     pub offset: UtcOffset,
     pub phone_type_command: PhoneTypeCommand,
+    pub histories: Vec<History>,
+    pub history_days: HistoryDays,
 }
 
-/// One KaHa sync: exchange the MTU, read and set the clock, then announce the phone.
+impl SessionConfig {
+    fn phone_clock(&self) -> PhoneClock {
+        PhoneClock {
+            now: self.now,
+            offset: self.offset,
+        }
+    }
+}
+
+/// One KaHa history sync: exchange the MTU, read and set the clock, announce the phone, then pull the history.
 pub struct KahaSession {
     config: SessionConfig,
     replies: FrameReceiver,
@@ -42,7 +55,8 @@ enum Step {
     ExchangingMtu(Link),
     ReadingClock(Link),
     SettingClock(Link),
-    AnnouncingPhoneType,
+    AnnouncingPhoneType(Link),
+    Syncing(Link, HistorySync),
     Finished,
 }
 
@@ -90,10 +104,11 @@ impl KahaSession {
                 check_ack(frame)?;
                 self.announce_phone_type(link)
             }
-            Step::AnnouncingPhoneType if is_phone_type_ack(frame) => {
+            Step::AnnouncingPhoneType(link) if is_phone_type_ack(frame) => {
                 check_ack(frame)?;
-                connected()
+                self.start_history(link)
             }
+            Step::Syncing(link, history) => take_history_reply(link, history, frame),
             step => unchanged(step),
         }
     }
@@ -115,10 +130,19 @@ impl KahaSession {
         match self.config.phone_type_command {
             PhoneTypeCommand::Supported => {
                 let announce = link.send(set_phone_type_command());
-                Ok((Step::AnnouncingPhoneType, requesting(vec![announce])))
+                Ok((Step::AnnouncingPhoneType(link), requesting(vec![announce])))
             }
-            PhoneTypeCommand::Unsupported => connected(),
+            PhoneTypeCommand::Unsupported => self.start_history(link),
         }
+    }
+
+    fn start_history(&self, link: Link) -> Advance {
+        let history = HistorySync::new(
+            self.config.phone_clock(),
+            self.config.history_days,
+            &self.config.histories,
+        )?;
+        ask_next(link, history, Vec::new())
     }
 }
 
@@ -174,8 +198,34 @@ fn read_clock(link: Link) -> Advance {
     Ok((Step::ReadingClock(link), requesting(requests)))
 }
 
-fn connected() -> Advance {
-    Ok((Step::Finished, finished()))
+fn take_history_reply(link: Link, mut history: HistorySync, frame: &Frame) -> Advance {
+    let Some(samples) = history.take(frame)? else {
+        return unchanged(Step::Syncing(link, history));
+    };
+    ask_next(link, history, samples)
+}
+
+/// Hands over a reply's samples with the next request, or finishes once every request is answered.
+fn ask_next(link: Link, history: HistorySync, samples: Vec<Sample>) -> Advance {
+    match history
+        .current_request()
+        .map(|frame| link.send(frame.to_vec()))
+    {
+        Some(request) => {
+            let progress = Progress {
+                samples,
+                ..requesting(vec![request])
+            };
+            Ok((Step::Syncing(link, history), progress))
+        }
+        None => {
+            let progress = Progress {
+                samples,
+                ..finished()
+            };
+            Ok((Step::Finished, progress))
+        }
+    }
 }
 
 fn require(characteristics: &[Characteristic], uuid: Uuid) -> Result<Characteristic, Error> {
@@ -207,6 +257,8 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::readings::{Measurement, SleepStage};
+    use crate::time::UnixSeconds;
 
     const UART_SERVICE: Uuid = Uuid(0x6E40_0001_B5A3_F393_E0A9_E50E_24DC_CA9E);
     const WRITE: Characteristic = Characteristic {
@@ -242,6 +294,8 @@ mod tests {
         },
         offset: UtcOffset { minutes: 330 },
         phone_type_command: PhoneTypeCommand::Supported,
+        histories: Vec::new(),
+        history_days: HistoryDays::new(0),
     };
 
     fn notified(value: &[u8]) -> Event {
@@ -363,16 +417,17 @@ mod tests {
     }
 
     #[test]
-    fn connects_on_the_clock_ack_when_the_watch_takes_no_phone_type() {
+    fn asks_for_history_on_the_clock_ack_when_the_watch_takes_no_phone_type() {
         let config = SessionConfig {
             phone_type_command: PhoneTypeCommand::Unsupported,
+            histories: vec![History::Steps],
             ..ANNOUNCING_WATCH
         };
         let mut session = session_setting_clock(config);
 
         assert_eq!(
-            session.handle(notified(&CLOCK_ACCEPTED)).ok(),
-            Some(finished())
+            requests_after(&mut session, notified(&CLOCK_ACCEPTED)),
+            Some(vec![write(&[0x01, 0x06, 0x07, 0x00, 0x00, 0x00, 0x0A])])
         );
     }
 
@@ -387,6 +442,240 @@ mod tests {
                 command: 0x87,
                 status: 0
             })
+        );
+    }
+
+    const PHONE_TYPE_ACCEPTED: [u8; 5] = [0x80, 0x86, 0x05, 0x00, 0x01];
+    const STEPS_YESTERDAY_FIRST_PACKET: [u8; 16] = [
+        0x7F, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x81, 0x06, 0x12, 0x00, 0x64, 0x00, 0xFF,
+        0xFF,
+    ];
+    const STEPS_YESTERDAY_LAST_PACKET: [u8; 6] = [0x7F, 0x00, 0x01, 0x00, 0xFA, 0x00];
+    const MULTIPACKET_HEADER_LENGTH: u16 = 12;
+    const FIRST_PACKET_SLEEP_BYTES: usize = 170;
+
+    fn conversation_config() -> SessionConfig {
+        SessionConfig {
+            histories: vec![
+                History::Spo2,
+                History::SkinTemperature,
+                History::HeartRate,
+                History::Sleep,
+                History::Steps,
+            ],
+            history_days: HistoryDays::new(1),
+            ..ANNOUNCING_WATCH
+        }
+    }
+
+    /// A `7f` reply in two packets, laid out as the facts' multipacket frame.
+    fn multipacket(class: u8, command: u8, payload: &[u8], first_length: usize) -> [Vec<u8>; 2] {
+        let total_length = payload.len() as u16 + MULTIPACKET_HEADER_LENGTH;
+        let mut first = vec![
+            0x7F, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, class, command,
+        ];
+        first.extend(total_length.to_le_bytes());
+        first.extend(&payload[..first_length]);
+        let mut last = vec![0x7F, 0x00, 0x01, 0x00];
+        last.extend(&payload[first_length..]);
+        [first, last]
+    }
+
+    /// Noon to 23:00 awake, 23:00 light, midnight deep.
+    fn night_before_yesterday() -> [Vec<u8>; 2] {
+        let mut payload = vec![0x00; 11 * 15];
+        payload.extend([0b0101_0101; 15]);
+        payload.extend([0b1010_1010; 15]);
+        multipacket(0x81, 0x0C, &payload, FIRST_PACKET_SLEEP_BYTES)
+    }
+
+    fn conversation_events() -> Vec<(&'static str, Event)> {
+        let [sleep_first_packet, sleep_last_packet] = night_before_yesterday();
+        let mut awake_last_night = vec![0x81, 0x0C, 0x13, 0x00];
+        awake_last_night.extend([0x00; 15]);
+        vec![
+            (
+                "connected",
+                Event::Connected {
+                    characteristics: vec![BATTERY_LEVEL, WRITE, NOTIFY],
+                },
+            ),
+            ("mtu", Event::MtuChanged { mtu: 185 }),
+            ("subscribed", Event::Subscribed(NOTIFY)),
+            ("clock read written", Event::Written(WRITE)),
+            ("device time", notified(&DEVICE_TIME_REPLY)),
+            ("clock accepted", notified(&CLOCK_ACCEPTED)),
+            ("phone type accepted", notified(&PHONE_TYPE_ACCEPTED)),
+            (
+                "steps yesterday first packet",
+                notified(&STEPS_YESTERDAY_FIRST_PACKET),
+            ),
+            ("live health", notified(&LIVE_HEALTH)),
+            (
+                "steps yesterday last packet",
+                notified(&STEPS_YESTERDAY_LAST_PACKET),
+            ),
+            ("late phone type ack", notified(&PHONE_TYPE_ACCEPTED)),
+            (
+                "steps today",
+                notified(&[0x81, 0x06, 0x06, 0x00, 0x0A, 0x00]),
+            ),
+            ("sleep first packet", notified(&sleep_first_packet)),
+            ("sleep last packet", notified(&sleep_last_packet)),
+            ("awake last night", notified(&awake_last_night)),
+            (
+                "heart rate yesterday",
+                notified(&[
+                    0x81, 0x02, 0x10, 0x00, 0x48, 0xFF, 0xFF, 0x00, 0xFF, 0xFF, 0xFF, 0x00, 0x50,
+                    0xFF, 0xFF, 0x00,
+                ]),
+            ),
+            (
+                "heart rate today",
+                notified(&[0x81, 0x02, 0x08, 0x00, 0x41, 0xFF, 0xFF, 0x00]),
+            ),
+            (
+                "temperature yesterday",
+                notified(&[0x81, 0x05, 0x06, 0x00, 0x56, 0x01]),
+            ),
+            (
+                "temperature today",
+                notified(&[0x81, 0x05, 0x06, 0x00, 0xFF, 0xFF]),
+            ),
+            (
+                "spo2 yesterday",
+                notified(&[0x81, 0x26, 0x07, 0x00, 0x61, 0xFF, 0x5F]),
+            ),
+            ("spo2 today", notified(&[0x81, 0x26, 0x05, 0x00, 0x62])),
+        ]
+    }
+
+    /// Plays the whole conversation; an error ends it and names the event that caused it.
+    fn converse() -> Result<Vec<(&'static str, Progress)>, String> {
+        let mut session = KahaSession::new(conversation_config());
+        conversation_events()
+            .into_iter()
+            .map(|(label, event)| {
+                session
+                    .handle(event)
+                    .map(|progress| (label, progress))
+                    .map_err(|error| format!("{label}: {error}"))
+            })
+            .collect()
+    }
+
+    fn progress_after(label: &str) -> Option<Progress> {
+        converse()
+            .ok()?
+            .into_iter()
+            .find(|(event, _)| *event == label)
+            .map(|(_, progress)| progress)
+    }
+
+    fn sample(start: u32, end: u32, measurement: Measurement) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement,
+        }
+    }
+
+    #[test]
+    fn conversation_writes_one_request_per_reply_in_the_vendor_order() {
+        let writes = converse().map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.requests)
+                .filter_map(|request| match request {
+                    Request::Write { value, .. } => Some(value),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        });
+
+        assert_eq!(
+            writes,
+            Ok(vec![
+                GET_DEVICE_TIME.to_vec(),
+                SET_DEVICE_TIME.to_vec(),
+                SET_PHONE_TYPE.to_vec(),
+                vec![0x01, 0x06, 0x07, 0x00, 0x01, 0x00, 0x17],
+                vec![0x01, 0x06, 0x07, 0x00, 0x00, 0x00, 0x0A],
+                vec![0x01, 0x0C, 0x07, 0x00, 0x01, 0x0C, 0x0B],
+                vec![0x01, 0x0C, 0x07, 0x00, 0x00, 0x0C, 0x0A],
+                vec![0x01, 0x02, 0x07, 0x00, 0x01, 0x00, 0x17],
+                vec![0x01, 0x02, 0x07, 0x00, 0x00, 0x00, 0x0A],
+                vec![0x01, 0x05, 0x07, 0x00, 0x01, 0x00, 0x17],
+                vec![0x01, 0x05, 0x07, 0x00, 0x00, 0x00, 0x0A],
+                vec![0x01, 0x26, 0x07, 0x00, 0x01, 0x00, 0x17],
+                vec![0x01, 0x26, 0x07, 0x00, 0x00, 0x00, 0x0A],
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_ignores_frames_no_step_waits_for() {
+        let ignored = [
+            "subscribed",
+            "clock read written",
+            "steps yesterday first packet",
+            "live health",
+            "late phone type ack",
+        ];
+
+        assert_eq!(
+            ignored.map(progress_after),
+            ignored.map(|_| Some(Progress::default()))
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_after_todays_spo2() {
+        assert_eq!(
+            progress_after("spo2 today").map(|progress| (progress.requests, progress.finished)),
+            Some((Vec::new(), true))
+        );
+    }
+
+    #[test]
+    fn conversation_turns_every_history_reply_into_samples() {
+        let samples = converse().map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.samples)
+                .collect::<Vec<_>>()
+        });
+        let heart_rate = |bpm| Measurement::HeartRate { bpm };
+        let spo2 = |percent| Measurement::OxygenSaturation { percent };
+
+        assert_eq!(
+            samples,
+            Ok(vec![
+                sample(1_795_804_200, 1_795_804_500, Measurement::StepCount(100)),
+                sample(1_795_804_800, 1_795_805_100, Measurement::StepCount(250)),
+                sample(1_795_890_600, 1_795_890_900, Measurement::StepCount(10)),
+                sample(
+                    1_795_800_600,
+                    1_795_804_200,
+                    Measurement::Sleep(SleepStage::Light)
+                ),
+                sample(
+                    1_795_804_200,
+                    1_795_807_800,
+                    Measurement::Sleep(SleepStage::Deep)
+                ),
+                sample(1_795_804_200, 1_795_804_500, heart_rate(72)),
+                sample(1_795_804_800, 1_795_805_100, heart_rate(80)),
+                sample(1_795_890_600, 1_795_890_900, heart_rate(65)),
+                sample(
+                    1_795_804_200,
+                    1_795_804_500,
+                    Measurement::SkinTemperature { deci_celsius: 342 }
+                ),
+                sample(1_795_804_200, 1_795_804_500, spo2(97)),
+                sample(1_795_804_800, 1_795_805_100, spo2(95)),
+                sample(1_795_890_600, 1_795_890_900, spo2(98)),
+            ])
         );
     }
 }
