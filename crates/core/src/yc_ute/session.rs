@@ -1,4 +1,5 @@
 use super::link::{Link, is_reply, subscriptions};
+use super::resting_heart_rate::resting_heart_rate_push;
 use super::sync::HistorySync;
 use super::{Channel, FeatureBits, is_time_set, set_time_command};
 use crate::readings::Sample;
@@ -78,7 +79,7 @@ impl YcUteSession {
                     characteristic,
                     value,
                 },
-            ) if is_reply(characteristic) => take_frame(step, &value),
+            ) if is_reply(characteristic) => take_frame(step, &value, self.config.offset),
             (step, _) => unchanged(step),
         }
     }
@@ -111,7 +112,14 @@ fn connect(characteristics: &[Characteristic]) -> Advance {
     Ok((Step::ReadingCommandLists(link), requesting(requests)))
 }
 
-fn take_frame(step: Step, frame: &[u8]) -> Advance {
+fn take_frame(step: Step, frame: &[u8], offset: UtcOffset) -> Advance {
+    if let Some(resting) = resting_heart_rate_push(frame, offset) {
+        let progress = Progress {
+            samples: vec![resting],
+            ..Progress::default()
+        };
+        return Ok((step, progress));
+    }
     match step {
         Step::SettingClock(link, history) if is_time_set(frame) => {
             ask_next(link, history, Vec::new())
@@ -311,6 +319,10 @@ mod tests {
                 "live heart rate",
                 &[0xF7, 0x03, 0x07, 0xEA, 0x0B, 0x1D, 0x01, 0x05, 0x48],
             ),
+            reply(
+                "resting heart rate",
+                &[0xF7, 0x05, 0x07, 0xEA, 0x0B, 0x1D, 0x07, 0x1E, 0x3A],
+            ),
             reply("heart rate end", &[0xF7, 0xFD]),
             ("written", Event::Written(MAIN_WRITE)),
             reply(
@@ -418,6 +430,14 @@ mod tests {
     }
 
     #[test]
+    fn conversation_keeps_waiting_for_the_heart_rate_end_after_a_resting_push() {
+        assert_eq!(
+            progress_after("heart rate end").map(|progress| progress.requests.len()),
+            Some(1)
+        );
+    }
+
+    #[test]
     fn conversation_finishes_after_the_stress_reply() {
         assert_eq!(
             progress_after("stress end").map(|progress| (progress.requests, progress.finished)),
@@ -453,6 +473,11 @@ mod tests {
                 sample(1_795_923_000, 1_795_926_600, Measurement::StepCount(100)),
                 sample(1_795_887_000, 1_795_890_000, sleep(SleepStage::Light)),
                 sample(1_795_890_000, 1_795_895_400, sleep(SleepStage::Deep)),
+                sample(
+                    1_795_917_600,
+                    1_795_917_600,
+                    Measurement::RestingHeartRate { bpm: 58 }
+                ),
                 sample(1_795_893_900, 1_795_894_200, heart_rate(72)),
                 sample(1_795_894_200, 1_795_894_500, heart_rate(74)),
                 sample(1_795_897_500, 1_795_897_800, spo2(97)),

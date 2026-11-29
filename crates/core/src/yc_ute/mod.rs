@@ -8,6 +8,7 @@ mod heart_rate;
 mod history;
 mod link;
 mod minutes;
+mod resting_heart_rate;
 mod session;
 mod sleep;
 mod spo2;
