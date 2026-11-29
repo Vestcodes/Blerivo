@@ -15,6 +15,13 @@ const ACCEPTED: u8 = 0x00;
 const STATUS_LENGTH: usize = 1;
 const DEVICE_ID_LENGTH: usize = 4;
 const DATA_KEY_LIST_END: u8 = 0x00;
+const STRING_END: u8 = 0x00;
+/// BLE name, BLE address, platform, prototype and firmware flag.
+const STRINGS_AFTER_DATA_KEYS: usize = 5;
+/// AGPS type (u8), IO buffer size (u16) and watch face type (u8), before the classic address.
+const FIXED_FIELDS_LENGTH: usize = 4;
+/// The third feature byte after the classic address, behind hide_digital_power and show_anti_lost_switch.
+const SLEEP_ALGORITHM_FEATURE: usize = 2;
 const ACKNOWLEDGED_PUSHES: [(u8, u8); 4] = [
     (CONNECT_COMMAND, IDENTITY_KEY),
     (SETTING_COMMAND, TIME_KEY),
@@ -26,11 +33,17 @@ const ACKNOWLEDGED_PUSHES: [(u8, u8); 4] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeviceId(pub u32);
 
-/// What a completed bind returns: the id to log in with and the 05xx data keys of the histories the watch keeps.
+/// The device info's sleep_algorithm_type; with 0 the phone re-scores the sleep stages from movement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SleepAlgorithm(pub u8);
+
+/// What a completed bind returns: the id to log in with, the 05xx data keys of the histories the watch keeps and
+/// how its sleep is scored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BoundWatch {
     pub device_id: DeviceId,
     pub data_keys: Vec<u16>,
+    pub sleep_algorithm: SleepAlgorithm,
 }
 
 /// Binds a watch the first time: the watch remembers `device_id` and answers with its device info.
@@ -56,7 +69,7 @@ pub fn is_device_info(frame: &Frame) -> bool {
         && frame.key_flag == KeyFlag::Update as u8
 }
 
-/// Reads the status, the device id and the data keys up to their 00 end; the rest of the device info is not read.
+/// Reads the status, the device id, the data keys up to their 00 end and the sleep algorithm feature byte.
 pub fn decode_bound_watch(payload: &[u8]) -> Result<BoundWatch, Error> {
     decode_status(payload)?;
     let truncated = Error::TruncatedDeviceInfo {
@@ -65,17 +78,19 @@ pub fn decode_bound_watch(payload: &[u8]) -> Result<BoundWatch, Error> {
     let (device_id, rest) = payload[STATUS_LENGTH..]
         .split_first_chunk::<DEVICE_ID_LENGTH>()
         .ok_or(truncated.clone())?;
+    let (data_keys, rest) = decode_data_keys(rest).ok_or(truncated.clone())?;
     Ok(BoundWatch {
         device_id: DeviceId(u32::from_be_bytes(*device_id)),
-        data_keys: decode_data_keys(rest).ok_or(truncated)?,
+        data_keys,
+        sleep_algorithm: decode_sleep_algorithm(rest).ok_or(truncated)?,
     })
 }
 
-fn decode_data_keys(mut bytes: &[u8]) -> Option<Vec<u16>> {
+fn decode_data_keys(mut bytes: &[u8]) -> Option<(Vec<u16>, &[u8])> {
     let mut keys = Vec::new();
     loop {
         match bytes {
-            [DATA_KEY_LIST_END, ..] => return Some(keys),
+            [DATA_KEY_LIST_END, rest @ ..] => return Some((keys, rest)),
             [high, low, rest @ ..] => {
                 keys.push(u16::from_be_bytes([*high, *low]));
                 bytes = rest;
@@ -83,6 +98,24 @@ fn decode_data_keys(mut bytes: &[u8]) -> Option<Vec<u16>> {
             _ => return None,
         }
     }
+}
+
+/// Skips the strings and fixed fields that follow the data keys, then the classic address, to the feature bytes.
+fn decode_sleep_algorithm(after_data_keys: &[u8]) -> Option<SleepAlgorithm> {
+    let mut rest = after_data_keys;
+    for _ in 0..STRINGS_AFTER_DATA_KEYS {
+        rest = after_string(rest)?;
+    }
+    let features = after_string(rest.get(FIXED_FIELDS_LENGTH..)?)?;
+    features
+        .get(SLEEP_ALGORITHM_FEATURE)
+        .copied()
+        .map(SleepAlgorithm)
+}
+
+fn after_string(bytes: &[u8]) -> Option<&[u8]> {
+    let end = bytes.iter().position(|&byte| byte == STRING_END)?;
+    Some(&bytes[end + 1..])
 }
 
 /// The watch pushes these without the reply bit and the vendor answers each with an empty frame.
@@ -151,8 +184,12 @@ mod tests {
     use super::*;
     use crate::sma::decode_frame;
 
-    const BOUND_DEVICE_INFO: [u8; 15] = [
+    /// Keys 0502, 0503, 0509; strings R9, AB, JL, R9 and F; fixed fields 01 0200 03; classic address CD; features
+    /// 00 01 then sleep algorithm 07.
+    const BOUND_DEVICE_INFO: [u8; 37] = [
         0x00, 0x00, 0x00, 0x00, 0x01, 0x05, 0x02, 0x05, 0x03, 0x05, 0x09, 0x00, 0x52, 0x39, 0x00,
+        0x41, 0x42, 0x00, 0x4A, 0x4C, 0x00, 0x52, 0x39, 0x00, 0x46, 0x00, 0x01, 0x02, 0x00, 0x03,
+        0x43, 0x44, 0x00, 0x00, 0x01, 0x07, 0x00,
     ];
 
     fn frame(flags: u8, command: u8, key: u8, key_flag: KeyFlag) -> Frame {
@@ -280,13 +317,22 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_device_id_and_data_keys_of_a_completed_bind() {
+    fn reads_the_device_id_data_keys_and_sleep_algorithm_of_a_completed_bind() {
         assert_eq!(
             decode_bound_watch(&BOUND_DEVICE_INFO),
             Ok(BoundWatch {
                 device_id: DeviceId(1),
                 data_keys: vec![0x0502, 0x0503, 0x0509],
+                sleep_algorithm: SleepAlgorithm(7),
             })
+        );
+    }
+
+    #[test]
+    fn rejects_device_info_that_ends_before_the_sleep_algorithm() {
+        assert_eq!(
+            decode_bound_watch(&BOUND_DEVICE_INFO[..35]),
+            Err(Error::TruncatedDeviceInfo { length: 35 })
         );
     }
 

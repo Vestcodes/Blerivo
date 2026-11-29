@@ -76,7 +76,7 @@ impl fmt::Display for Error {
             Error::TruncatedDeviceInfo { length } => {
                 write!(
                     formatter,
-                    "device info of {length} bytes ends before its data keys do"
+                    "device info of {length} bytes ends before its sleep algorithm byte"
                 )
             }
             Error::MissingCharacteristic { uuid } => {
