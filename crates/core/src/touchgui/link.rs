@@ -1,5 +1,6 @@
 use super::Error;
-use super::frame::{WriteChannel, write_channel};
+use super::frame::{ShortFrame, WriteChannel, decode_short_frame, write_channel};
+use crate::long_frame::{LongFrame, LongFrameAssembler, is_long_frame_chunk};
 use crate::session::{Characteristic, Request, Uuid};
 
 const MAIN_SERVICE: Uuid = Uuid::short(0x27F0);
@@ -16,6 +17,8 @@ const LOG_STREAM: Characteristic = Characteristic {
     service: SIDE_SERVICE,
     uuid: Uuid::short(0x2762),
 };
+const ATT_HEADER_LENGTH: u16 = 3;
+const SHORT_FRAME_WRITE_LENGTH: usize = 20;
 
 /// The vendor subscribes every notify characteristic of 0AF0, 27F0 and 2760; the contract carries no properties,
 /// so this subscribes every characteristic there that is not one of their write characteristics.
@@ -85,10 +88,17 @@ impl WriteService {
     }
 }
 
-/// How frames reach the watch: the service that carries the writes and the write type.
+/// What the session writes: a short frame in one write, or a long frame cut to the link's write length.
+pub(super) enum Outgoing {
+    Short(Vec<u8>),
+    Long(LongFrame),
+}
+
+/// How frames reach the watch: the service, the write type and how long a long frame write may be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Link {
     service: WriteService,
+    write_length: usize,
 }
 
 impl Link {
@@ -105,15 +115,69 @@ impl Link {
         for channel in [WriteChannel::HealthSync, WriteChannel::Commands] {
             service.require(characteristics, channel)?;
         }
-        Ok(Link { service })
+        Ok(Link {
+            service,
+            write_length: SHORT_FRAME_WRITE_LENGTH,
+        })
+    }
+
+    /// Long frames are cut at the MTU less the ATT header, never below the 20 bytes every link carries.
+    pub(super) fn after_mtu_exchange(self, mtu: u16) -> Self {
+        let payload_length = usize::from(mtu.saturating_sub(ATT_HEADER_LENGTH));
+        Link {
+            write_length: payload_length.max(SHORT_FRAME_WRITE_LENGTH),
+            ..self
+        }
+    }
+
+    pub(super) fn health_sync(&self) -> Characteristic {
+        self.service.characteristic(WriteChannel::HealthSync)
+    }
+
+    pub(super) fn send(&self, outgoing: Outgoing) -> Vec<Request> {
+        match outgoing {
+            Outgoing::Short(frame) => vec![self.write(frame)],
+            Outgoing::Long(frame) => frame
+                .writes(self.write_length)
+                .expect("session frames fit a long frame of 20-byte writes")
+                .into_iter()
+                .map(|chunk| self.write(chunk))
+                .collect(),
+        }
     }
 
     /// The vendor writes every frame without response.
-    pub(super) fn send(&self, value: Vec<u8>) -> Request {
+    fn write(&self, value: Vec<u8>) -> Request {
         Request::Write {
             characteristic: self.service.characteristic(write_channel(&value)),
             value,
             with_response: false,
+        }
+    }
+}
+
+pub(super) enum Reply {
+    Short(ShortFrame),
+    Long(LongFrame),
+}
+
+/// Joins notifications into frames: `33` chunks into long frames, any other notification is a short frame.
+#[derive(Debug, Default)]
+pub(super) struct Replies {
+    long_frames: LongFrameAssembler,
+}
+
+impl Replies {
+    /// A notification that does not complete a frame whose CRC matches, or cannot start one, is no reply yet.
+    pub(super) fn push(&mut self, notification: &[u8]) -> Option<Reply> {
+        if is_long_frame_chunk(notification) {
+            self.long_frames
+                .push_verified(notification)
+                .ok()
+                .flatten()
+                .map(Reply::Long)
+        } else {
+            decode_short_frame(notification).ok().map(Reply::Short)
         }
     }
 }
@@ -170,10 +234,12 @@ mod tests {
     #[test]
     fn writes_commands_and_health_sync_to_their_27f0_characteristics() {
         let link = Link::for_watch(&[LEGACY_SYNC, LEGACY_COMMANDS, MAIN_SYNC, MAIN_COMMANDS]);
-        let requests = link.map(|link| [link.send(vec![0x02, 0x01]), link.send(vec![0x08, 0x01])]);
+        let requests = link.map(|link| {
+            [vec![0x02, 0x01], vec![0x08, 0x01]].map(|frame| link.send(Outgoing::Short(frame)))
+        });
 
         assert_eq!(
-            requests.map(|requests| requests.each_ref().map(written_to)),
+            requests.map(|requests| requests.each_ref().map(|sent| written_to(&sent[0]))),
             Ok([Some(MAIN_COMMANDS), Some(MAIN_SYNC)])
         );
     }
@@ -183,12 +249,51 @@ mod tests {
         let link = Link::for_watch(&[LEGACY_SYNC, LEGACY_COMMANDS]);
 
         assert_eq!(
-            link.map(|link| link.send(vec![0x02, 0x01])),
-            Ok(Request::Write {
+            link.map(|link| link.send(Outgoing::Short(vec![0x02, 0x01]))),
+            Ok(vec![Request::Write {
                 characteristic: LEGACY_COMMANDS,
                 value: vec![0x02, 0x01],
                 with_response: false,
-            })
+            }])
         );
+    }
+
+    fn long_write_lengths(mtu: u16) -> Option<Vec<usize>> {
+        let link = Link::for_watch(&[MAIN_SYNC, MAIN_COMMANDS]).ok()?;
+        let frame = LongFrame {
+            command: 0x0004,
+            sequence: 1,
+            payload: vec![0; 20],
+        };
+        let lengths = link
+            .after_mtu_exchange(mtu)
+            .send(Outgoing::Long(frame))
+            .iter()
+            .filter_map(|request| match request {
+                Request::Write { value, .. } => Some(value.len()),
+                _ => None,
+            })
+            .collect();
+        Some(lengths)
+    }
+
+    #[test]
+    fn cuts_a_long_frame_at_the_mtu_less_the_att_header() {
+        assert_eq!(long_write_lengths(30), Some(vec![27, 8]));
+    }
+
+    #[test]
+    fn keeps_20_byte_writes_below_the_smallest_mtu() {
+        assert_eq!(long_write_lengths(10), Some(vec![20, 15]));
+    }
+
+    #[test]
+    fn drops_a_long_frame_whose_crc_does_not_match() {
+        let corrupted = [
+            0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x0E, 0x00, 0x04, 0x00, 0x02, 0x00, 0x01, 0x01,
+            0x01, 0x5D, 0x06,
+        ];
+
+        assert!(Replies::default().push(&corrupted).is_none());
     }
 }

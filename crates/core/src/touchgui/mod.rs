@@ -14,6 +14,7 @@ mod packets;
 mod session;
 mod sleep;
 mod steps;
+mod sync;
 mod vitals;
 mod workouts;
 
@@ -48,6 +49,7 @@ pub use heart_rate::{
 pub use session::{SessionConfig, TouchGuiSession};
 pub use sleep::{SleepNight, SleepSpan, decode_sleep_night};
 pub use steps::{StepSlot, StepsDay, decode_steps_day};
+pub use sync::HistoryDays;
 pub use vitals::{
     DataRange, Spo2Block, Spo2Reading, StressBlock, StressReading, VitalsType, decode_spo2_block,
     decode_stress_block, vitals_acknowledgement, vitals_request,
