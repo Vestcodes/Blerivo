@@ -1,5 +1,6 @@
 use super::history::{FITNESS_CLASS, day_history_request};
 use super::{Error, encode_frame};
+use crate::readings::StepSample;
 use crate::time::MinuteOfDay;
 
 const GET_TODAY_STEPS: u8 = 0x00;
@@ -11,12 +12,6 @@ const NO_DATA: u16 = 0xFFFF;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TodaySteps {
-    pub steps: u16,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct StepSample {
-    pub starts_at: MinuteOfDay,
     pub steps: u16,
 }
 
