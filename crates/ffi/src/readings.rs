@@ -32,6 +32,14 @@ pub enum Measurement {
         systolic_mmhg: u16,
         diastolic_mmhg: u16,
     },
+    /// A vendor's stress score; scales differ between vendors.
+    Stress {
+        score: u8,
+    },
+    /// Heart-rate variability in milliseconds; vendors rarely say which measure it is.
+    HeartRateVariability {
+        milliseconds: u16,
+    },
 }
 
 /// One reading over `[start, end)` in seconds since 1970; a reading at one instant has `start == end`.
@@ -87,6 +95,10 @@ impl From<core::Measurement> for Measurement {
                 systolic_mmhg,
                 diastolic_mmhg,
             },
+            core::Measurement::Stress { score } => Measurement::Stress { score },
+            core::Measurement::HeartRateVariability { milliseconds } => {
+                Measurement::HeartRateVariability { milliseconds }
+            }
         }
     }
 }
@@ -110,6 +122,10 @@ impl From<Measurement> for core::Measurement {
                 systolic_mmhg,
                 diastolic_mmhg,
             },
+            Measurement::Stress { score } => core::Measurement::Stress { score },
+            Measurement::HeartRateVariability { milliseconds } => {
+                core::Measurement::HeartRateVariability { milliseconds }
+            }
         }
     }
 }
@@ -137,6 +153,24 @@ impl From<Sample> for core::Sample {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn round_trip(measurement: Measurement) -> Measurement {
+        Measurement::from(core::Measurement::from(measurement))
+    }
+
+    #[test]
+    fn keeps_a_stress_score_both_ways() {
+        let stress = Measurement::Stress { score: 42 };
+
+        assert_eq!(round_trip(stress), stress);
+    }
+
+    #[test]
+    fn keeps_heart_rate_variability_both_ways() {
+        let variability = Measurement::HeartRateVariability { milliseconds: 48 };
+
+        assert_eq!(round_trip(variability), variability);
+    }
 
     #[test]
     fn keeps_an_undocumented_sleep_stage_code_both_ways() {

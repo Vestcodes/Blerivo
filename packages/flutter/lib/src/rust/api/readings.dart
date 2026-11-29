@@ -28,6 +28,13 @@ sealed class Measurement with _$Measurement {
     required int systolicMmhg,
     required int diastolicMmhg,
   }) = Measurement_BloodPressure;
+
+  /// A vendor's stress score; scales differ between vendors.
+  const factory Measurement.stress({required int score}) = Measurement_Stress;
+
+  /// Heart-rate variability in milliseconds; vendors rarely say which measure it is.
+  const factory Measurement.heartRateVariability({required int milliseconds}) =
+      Measurement_HeartRateVariability;
 }
 
 /// One reading over `[start, end)` in seconds since 1970; a reading at one instant has `start == end`.

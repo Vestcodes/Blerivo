@@ -986,6 +986,12 @@ const _: fn() = || {
             let _: u16 = systolic_mmhg;
             let _: u16 = diastolic_mmhg;
         }
+        crate::api::readings::Measurement::Stress { score } => {
+            let _: u8 = score;
+        }
+        crate::api::readings::Measurement::HeartRateVariability { milliseconds } => {
+            let _: u16 = milliseconds;
+        }
     }
     match None::<crate::api::aggregate::MergeError>.unwrap() {
         crate::api::aggregate::MergeError::ReversedSample {
@@ -1441,6 +1447,16 @@ impl SseDecode for crate::api::readings::Measurement {
                 return crate::api::readings::Measurement::BloodPressure {
                     systolic_mmhg: var_systolicMmhg,
                     diastolic_mmhg: var_diastolicMmhg,
+                };
+            }
+            6 => {
+                let mut var_score = <u8>::sse_decode(deserializer);
+                return crate::api::readings::Measurement::Stress { score: var_score };
+            }
+            7 => {
+                let mut var_milliseconds = <u16>::sse_decode(deserializer);
+                return crate::api::readings::Measurement::HeartRateVariability {
+                    milliseconds: var_milliseconds,
                 };
             }
             _ => {
@@ -2080,6 +2096,12 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::readings::Measurem
                 diastolic_mmhg.into_into_dart().into_dart(),
             ]
             .into_dart(),
+            crate::api::readings::Measurement::Stress { score } => {
+                [6.into_dart(), score.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::readings::Measurement::HeartRateVariability { milliseconds } => {
+                [7.into_dart(), milliseconds.into_into_dart().into_dart()].into_dart()
+            }
             _ => {
                 unimplemented!("");
             }
@@ -2758,6 +2780,14 @@ impl SseEncode for crate::api::readings::Measurement {
                 <i32>::sse_encode(5, serializer);
                 <u16>::sse_encode(systolic_mmhg, serializer);
                 <u16>::sse_encode(diastolic_mmhg, serializer);
+            }
+            crate::api::readings::Measurement::Stress { score } => {
+                <i32>::sse_encode(6, serializer);
+                <u8>::sse_encode(score, serializer);
+            }
+            crate::api::readings::Measurement::HeartRateVariability { milliseconds } => {
+                <i32>::sse_encode(7, serializer);
+                <u16>::sse_encode(milliseconds, serializer);
             }
             _ => {
                 unimplemented!("");
