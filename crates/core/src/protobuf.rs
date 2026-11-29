@@ -115,6 +115,11 @@ pub fn encode_sint32_field(number: u32, value: i32, out: &mut Vec<u8>) {
     encode_varint_field(number, u64::from(zigzag), out);
 }
 
+/// `int32` sign-extends to 64 bits, so a negative value takes ten bytes.
+pub fn encode_int32_field(number: u32, value: i32, out: &mut Vec<u8>) {
+    encode_varint_field(number, i64::from(value) as u64, out);
+}
+
 /// Writes a `fixed32`, `sfixed32` or `float` from its raw bits, little-endian.
 pub fn encode_fixed32_field(number: u32, value: u32, out: &mut Vec<u8>) {
     encode_varint(
@@ -226,6 +231,19 @@ mod tests {
         encode_sint32_field(2, -14, &mut out);
 
         assert_eq!(out, vec![0x10, 0x1B]);
+    }
+
+    #[test]
+    fn sign_extends_a_negative_int32_to_ten_bytes() {
+        let mut out = Vec::new();
+        encode_int32_field(3, -1, &mut out);
+
+        assert_eq!(
+            out,
+            vec![
+                0x18, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01
+            ]
+        );
     }
 
     #[test]
