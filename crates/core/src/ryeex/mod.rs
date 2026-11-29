@@ -5,9 +5,12 @@ mod cipher;
 mod clock;
 mod device;
 mod error;
+mod health;
+mod history;
 mod message;
 mod packet;
 mod properties;
+mod sport;
 mod transfer;
 
 pub use auth::{
@@ -25,6 +28,10 @@ pub use device::{
     get_feature_capability, set_phone_app_info, unbind,
 };
 pub use error::Error;
+pub use health::{HealthData, HealthRecord, decode_health_results};
+pub use history::{
+    fetch_brief, fetch_health_file, fetch_sport_file, fetch_today_health, finalize_upload,
+};
 pub use message::{
     Channel, Cmd, Message, MessageKind, MessageSession, PartLength, Request, ResponseCode,
     decode_message, failure_response, join_parts, success_response, value_response,
@@ -42,6 +49,11 @@ pub use properties::{
     set_calorie_goal, set_distance_goal, set_gender, set_height, set_hour_format, set_step_goal,
     set_weight,
 };
+pub use sport::{SportRecord, decode_sport_result};
 pub use transfer::{ChunkSize, IncomingTransfer, OutgoingTransfer};
 
-pub use crate::ryeex_family::{DataPacket, NextWrites};
+pub use crate::ryeex_family::{
+    BlockKey, Brief, CurvePoint, DataPacket, HeartRate, NextWrites, Reading, Readings, Series,
+    Sleep, SleepDurations, SleepSegment, SportCurve, SportHeartRate, SportPace, SportTotals,
+    Stress, Summary, Temperature, decode_brief, merge_sport_records,
+};
