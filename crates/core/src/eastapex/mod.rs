@@ -13,6 +13,7 @@ mod records;
 mod session;
 mod settings;
 mod sleep;
+mod sync;
 mod workouts;
 
 pub use commands::{
