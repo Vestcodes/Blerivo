@@ -11,6 +11,7 @@ pub mod jstyle;
 pub mod kaha;
 pub mod long_frame;
 pub mod moyoung;
+pub mod noise_wear;
 pub mod protobuf;
 pub mod qc_ring;
 pub mod readings;
