@@ -11,6 +11,7 @@ mod history;
 mod message;
 mod packet;
 mod properties;
+mod samples;
 mod sport;
 mod transfer;
 
@@ -53,6 +54,7 @@ pub use properties::{
     set_calorie_goal, set_distance_goal, set_gender, set_height, set_hour_format, set_step_goal,
     set_weight,
 };
+pub use samples::health_samples;
 pub use sport::{SportRecord, decode_sport_result};
 pub use transfer::{ChunkSize, IncomingTransfer, OutgoingTransfer};
 
