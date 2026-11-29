@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::protobuf;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     MessageTooLong { length: usize },
@@ -8,6 +10,9 @@ pub enum Error {
     ContinuationWithoutStart,
     SequenceMismatch { expected: u8, actual: u8 },
     LengthBelowHeader { total_length: usize },
+    Protobuf(protobuf::Error),
+    MissingField { number: u32 },
+    FieldOutOfRange { number: u32, value: u64 },
 }
 
 impl fmt::Display for Error {
@@ -44,8 +49,19 @@ impl fmt::Display for Error {
                     "total length {total_length} is shorter than the header"
                 )
             }
+            Error::Protobuf(error) => write!(formatter, "malformed message body: {error}"),
+            Error::MissingField { number } => write!(formatter, "field {number} is missing"),
+            Error::FieldOutOfRange { number, value } => {
+                write!(formatter, "field {number} value {value} is out of range")
+            }
         }
     }
 }
 
 impl std::error::Error for Error {}
+
+impl From<protobuf::Error> for Error {
+    fn from(error: protobuf::Error) -> Self {
+        Error::Protobuf(error)
+    }
+}
