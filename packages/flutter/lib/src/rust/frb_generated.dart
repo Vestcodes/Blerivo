@@ -1153,6 +1153,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         );
       case 5:
         return Event_MtuChanged(mtu: dco_decode_u_16(raw[1]));
+      case 6:
+        return Event_TimerFired(id: dco_decode_u_32(raw[1]));
       default:
         throw Exception("unreachable");
     }
@@ -1391,6 +1393,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         return Request_RequestMtu(mtu: dco_decode_u_16(raw[1]));
       case 4:
         return Request_Pause(milliseconds: dco_decode_u_32(raw[1]));
+      case 5:
+        return Request_StartTimer(
+          id: dco_decode_u_32(raw[1]),
+          milliseconds: dco_decode_u_32(raw[2]),
+        );
       default:
         throw Exception("unreachable");
     }
@@ -1705,6 +1712,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 5:
         var var_mtu = sse_decode_u_16(deserializer);
         return Event_MtuChanged(mtu: var_mtu);
+      case 6:
+        var var_id = sse_decode_u_32(deserializer);
+        return Event_TimerFired(id: var_id);
       default:
         throw UnimplementedError('');
     }
@@ -2037,6 +2047,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 4:
         var var_milliseconds = sse_decode_u_32(deserializer);
         return Request_Pause(milliseconds: var_milliseconds);
+      case 5:
+        var var_id = sse_decode_u_32(deserializer);
+        var var_milliseconds = sse_decode_u_32(deserializer);
+        return Request_StartTimer(id: var_id, milliseconds: var_milliseconds);
       default:
         throw UnimplementedError('');
     }
@@ -2354,6 +2368,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case Event_MtuChanged(mtu: final mtu):
         sse_encode_i_32(5, serializer);
         sse_encode_u_16(mtu, serializer);
+      case Event_TimerFired(id: final id):
+        sse_encode_i_32(6, serializer);
+        sse_encode_u_32(id, serializer);
     }
   }
 
@@ -2647,6 +2664,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_16(mtu, serializer);
       case Request_Pause(milliseconds: final milliseconds):
         sse_encode_i_32(4, serializer);
+        sse_encode_u_32(milliseconds, serializer);
+      case Request_StartTimer(id: final id, milliseconds: final milliseconds):
+        sse_encode_i_32(5, serializer);
+        sse_encode_u_32(id, serializer);
         sse_encode_u_32(milliseconds, serializer);
     }
   }

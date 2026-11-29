@@ -2,7 +2,7 @@
 //!
 //! The app keeps one queue. It runs one request at a time, feeds each completion and every notification to
 //! [`Session::handle`], and appends the requests that come back. It ends the session when `finished` is set or
-//! when no event arrives within its own timeout.
+//! when no event arrives within its own timeout. Timers run beside the queue and report back when they fire.
 
 use std::error::Error;
 use std::fmt;
@@ -29,6 +29,10 @@ pub struct Characteristic {
     pub uuid: Uuid,
 }
 
+/// Names a timer so a session can ignore one that fires after it has moved on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TimerId(pub u32);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
     Subscribe(Characteristic),
@@ -44,6 +48,11 @@ pub enum Request {
     },
     /// Wait before the next request; no event follows.
     Pause {
+        milliseconds: u32,
+    },
+    /// Start a timer and go on with the next request at once; report `TimerFired` when it runs out.
+    StartTimer {
+        id: TimerId,
         milliseconds: u32,
     },
 }
@@ -67,6 +76,7 @@ pub enum Event {
     MtuChanged {
         mtu: u16,
     },
+    TimerFired(TimerId),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

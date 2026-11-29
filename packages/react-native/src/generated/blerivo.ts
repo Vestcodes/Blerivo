@@ -925,7 +925,8 @@ export enum Request_Tags {
     Read = "Read",
     Write = "Write",
     RequestMtu = "RequestMtu",
-    Pause = "Pause"
+    Pause = "Pause",
+    StartTimer = "StartTimer"
 }
 /**
  * Run requests one at a time, in order, and report each completion with an [`Event`].
@@ -1093,6 +1094,40 @@ inner: {milliseconds: number }): Pause_ {
 
     }
 
+    type StartTimer__interface = {
+        tag: Request_Tags.StartTimer;
+        inner: 
+Readonly<{id: number; milliseconds: number}>
+    };
+    /**
+     * Start a timer and go on with the next request at once; report `TimerFired` with its id when it runs out.
+     */
+    class StartTimer_ extends UniffiEnum implements StartTimer__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "Request";
+        readonly tag = Request_Tags.StartTimer;
+        readonly inner: 
+Readonly<{id: number; milliseconds: number}>;
+        constructor(
+inner: {id: number; milliseconds: number }) {
+            super("Request", "StartTimer");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {id: number; milliseconds: number }): StartTimer_ {
+            return new StartTimer_(inner);
+        }
+
+        static instanceOf(obj: any): obj is StartTimer_ {
+            return obj.tag === Request_Tags.StartTimer;
+        }
+
+    }
+
     function instanceOf(obj: any): obj is Request {
         return obj[uniffiTypeNameSymbol] === "Request";
     }
@@ -1103,7 +1138,8 @@ inner: {milliseconds: number }): Pause_ {
   Read: Read_, 
   Write: Write_, 
   RequestMtu: RequestMtu_, 
-  Pause: Pause_
+  Pause: Pause_, 
+  StartTimer: StartTimer_
     });
 
 })();
@@ -1111,7 +1147,7 @@ inner: {milliseconds: number }): Pause_ {
  * Run requests one at a time, in order, and report each completion with an [`Event`].
  */
 export type Request = InstanceType<
-    typeof Request['Subscribe' | 'Read' | 'Write' | 'RequestMtu' | 'Pause']
+    typeof Request['Subscribe' | 'Read' | 'Write' | 'RequestMtu' | 'Pause' | 'StartTimer']
 >;
 
 // FfiConverter for enum Request
@@ -1125,6 +1161,7 @@ const FfiConverterTypeRequest = (() => {
                 case 3: return new Request.Write({characteristic: FfiConverterTypeCharacteristic.readFromCursor(c), value: FfiConverterArrayBuffer.readFromCursor(c), withResponse: FfiConverterBool.readFromCursor(c) });
                 case 4: return new Request.RequestMtu({mtu: FfiConverterUInt16.readFromCursor(c) });
                 case 5: return new Request.Pause({milliseconds: FfiConverterUInt32.readFromCursor(c) });
+                case 6: return new Request.StartTimer({id: FfiConverterUInt32.readFromCursor(c), milliseconds: FfiConverterUInt32.readFromCursor(c) });
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
@@ -1159,6 +1196,13 @@ const FfiConverterTypeRequest = (() => {
                 case Request_Tags.Pause: {
                     c.writeI32(5);
                     const inner = value.inner;
+                    FfiConverterUInt32.writeIntoCursor(inner.milliseconds, c);
+                    return;
+                }
+                case Request_Tags.StartTimer: {
+                    c.writeI32(6);
+                    const inner = value.inner;
+                    FfiConverterUInt32.writeIntoCursor(inner.id, c);
                     FfiConverterUInt32.writeIntoCursor(inner.milliseconds, c);
                     return;
                 }
@@ -1198,6 +1242,13 @@ const FfiConverterTypeRequest = (() => {
                 case Request_Tags.Pause: {
                     const inner = value.inner;
                     let size = 4;
+                    size += FfiConverterUInt32.allocationSize(inner.milliseconds);
+                    return size;
+                }
+                case Request_Tags.StartTimer: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterUInt32.allocationSize(inner.id);
                     size += FfiConverterUInt32.allocationSize(inner.milliseconds);
                     return size;
                 }
@@ -1463,7 +1514,8 @@ export enum Event_Tags {
     Read = "Read",
     Notified = "Notified",
     Written = "Written",
-    MtuChanged = "MtuChanged"
+    MtuChanged = "MtuChanged",
+    TimerFired = "TimerFired"
 }
 export const Event = (() => {
 
@@ -1656,6 +1708,37 @@ inner: {mtu: number }): MtuChanged_ {
 
     }
 
+    type TimerFired__interface = {
+        tag: Event_Tags.TimerFired;
+        inner: 
+Readonly<{id: number}>
+    };
+    class TimerFired_ extends UniffiEnum implements TimerFired__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "Event";
+        readonly tag = Event_Tags.TimerFired;
+        readonly inner: 
+Readonly<{id: number}>;
+        constructor(
+inner: {id: number }) {
+            super("Event", "TimerFired");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {id: number }): TimerFired_ {
+            return new TimerFired_(inner);
+        }
+
+        static instanceOf(obj: any): obj is TimerFired_ {
+            return obj.tag === Event_Tags.TimerFired;
+        }
+
+    }
+
     function instanceOf(obj: any): obj is Event {
         return obj[uniffiTypeNameSymbol] === "Event";
     }
@@ -1667,12 +1750,13 @@ inner: {mtu: number }): MtuChanged_ {
   Read: Read_, 
   Notified: Notified_, 
   Written: Written_, 
-  MtuChanged: MtuChanged_
+  MtuChanged: MtuChanged_, 
+  TimerFired: TimerFired_
     });
 
 })();
 export type Event = InstanceType<
-    typeof Event['Connected' | 'Subscribed' | 'Read' | 'Notified' | 'Written' | 'MtuChanged']
+    typeof Event['Connected' | 'Subscribed' | 'Read' | 'Notified' | 'Written' | 'MtuChanged' | 'TimerFired']
 >;
 
 // FfiConverter for enum Event
@@ -1687,6 +1771,7 @@ const FfiConverterTypeEvent = (() => {
                 case 4: return new Event.Notified({characteristic: FfiConverterTypeCharacteristic.readFromCursor(c), value: FfiConverterArrayBuffer.readFromCursor(c) });
                 case 5: return new Event.Written({characteristic: FfiConverterTypeCharacteristic.readFromCursor(c) });
                 case 6: return new Event.MtuChanged({mtu: FfiConverterUInt16.readFromCursor(c) });
+                case 7: return new Event.TimerFired({id: FfiConverterUInt32.readFromCursor(c) });
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
@@ -1728,6 +1813,12 @@ const FfiConverterTypeEvent = (() => {
                     c.writeI32(6);
                     const inner = value.inner;
                     FfiConverterUInt16.writeIntoCursor(inner.mtu, c);
+                    return;
+                }
+                case Event_Tags.TimerFired: {
+                    c.writeI32(7);
+                    const inner = value.inner;
+                    FfiConverterUInt32.writeIntoCursor(inner.id, c);
                     return;
                 }
                 default:
@@ -1773,6 +1864,12 @@ const FfiConverterTypeEvent = (() => {
                     const inner = value.inner;
                     let size = 4;
                     size += FfiConverterUInt16.allocationSize(inner.mtu);
+                    return size;
+                }
+                case Event_Tags.TimerFired: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterUInt32.allocationSize(inner.id);
                     return size;
                 }
                 default: throw new UniffiInternalError.UnexpectedEnumCase();

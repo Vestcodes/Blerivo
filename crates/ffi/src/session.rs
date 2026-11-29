@@ -41,6 +41,11 @@ pub enum Request {
     Pause {
         milliseconds: u32,
     },
+    /// Start a timer and go on with the next request at once; report `TimerFired` with its id when it runs out.
+    StartTimer {
+        id: u32,
+        milliseconds: u32,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -65,6 +70,9 @@ pub enum Event {
     },
     MtuChanged {
         mtu: u16,
+    },
+    TimerFired {
+        id: u32,
     },
 }
 
@@ -230,6 +238,10 @@ impl From<core::Request> for Request {
             },
             core::Request::RequestMtu { mtu } => Request::RequestMtu { mtu },
             core::Request::Pause { milliseconds } => Request::Pause { milliseconds },
+            core::Request::StartTimer { id, milliseconds } => Request::StartTimer {
+                id: id.0,
+                milliseconds,
+            },
         }
     }
 }
@@ -266,6 +278,7 @@ impl TryFrom<Event> for core::Event {
                 core::Event::Written((&characteristic).try_into()?)
             }
             Event::MtuChanged { mtu } => core::Event::MtuChanged { mtu },
+            Event::TimerFired { id } => core::Event::TimerFired(core::TimerId(id)),
         })
     }
 }
@@ -329,6 +342,14 @@ fn parse_uuid(text: &str) -> Result<core::Uuid, SessionError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hands_a_fired_timer_to_the_core_by_its_id() {
+        assert_eq!(
+            core::Event::try_from(Event::TimerFired { id: 7 }),
+            Ok(core::Event::TimerFired(core::TimerId(7)))
+        );
+    }
 
     fn characteristic(service: &str, uuid: &str) -> Characteristic {
         Characteristic {
