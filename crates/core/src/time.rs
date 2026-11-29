@@ -1,6 +1,16 @@
 //! Time values shared by every protocol.
 
 const MINUTES_PER_HOUR: u16 = 60;
+const SECONDS_PER_MINUTE: i64 = 60;
+const SECONDS_PER_DAY: i64 = 86_400;
+const YEARS_PER_ERA: i64 = 400;
+const DAYS_PER_ERA: i64 = 146_097;
+const DAYS_FROM_YEAR_ZERO_TO_EPOCH: i64 = 719_468;
+const MONTHS_BEFORE_MARCH: i64 = 2;
+const MONTHS_PER_YEAR: i64 = 12;
+const DAYS_PER_COMMON_YEAR: i64 = 365;
+const YEARS_PER_LEAP_CYCLE: i64 = 4;
+const YEARS_PER_CENTURY: i64 = 100;
 
 /// Minutes since local midnight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -15,6 +25,53 @@ impl MinuteOfDay {
 /// Seconds since 1970-01-01T00:00:00Z.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct UnixSeconds(pub u32);
+
+/// A calendar date without a time zone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalDate {
+    pub year: u16,
+    pub month: u8,
+    pub day: u8,
+}
+
+impl LocalDate {
+    /// Days since 1970-01-01 in the proleptic Gregorian calendar (Howard Hinnant's days_from_civil).
+    fn days_since_epoch(&self) -> i64 {
+        let month = i64::from(self.month);
+        let year = i64::from(self.year) - i64::from(month <= MONTHS_BEFORE_MARCH);
+        let era = year.div_euclid(YEARS_PER_ERA);
+        let year_of_era = year - era * YEARS_PER_ERA;
+        let month_from_march =
+            (month + MONTHS_PER_YEAR - MONTHS_BEFORE_MARCH - 1) % MONTHS_PER_YEAR;
+        let day_of_year = days_before_month_from_march(month_from_march) + i64::from(self.day) - 1;
+        let day_of_era = year_of_era * DAYS_PER_COMMON_YEAR + year_of_era / YEARS_PER_LEAP_CYCLE
+            - year_of_era / YEARS_PER_CENTURY
+            + day_of_year;
+        era * DAYS_PER_ERA + day_of_era - DAYS_FROM_YEAR_ZERO_TO_EPOCH
+    }
+}
+
+/// Days from 1 March to the first of a month counted from March, following the 153-day five-month cycle.
+fn days_before_month_from_march(month_from_march: i64) -> i64 {
+    (153 * month_from_march + 2) / 5
+}
+
+/// A local calendar day and the UTC offset in force on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalDay {
+    pub date: LocalDate,
+    pub offset: UtcOffset,
+}
+
+impl LocalDay {
+    /// The instant `minutes` after local midnight; minutes past a day run into the next one.
+    pub fn instant(&self, minutes: u32) -> Option<UnixSeconds> {
+        let local_seconds = self.date.days_since_epoch() * SECONDS_PER_DAY
+            + i64::from(minutes) * SECONDS_PER_MINUTE;
+        let utc_seconds = local_seconds - i64::from(self.offset.minutes) * SECONDS_PER_MINUTE;
+        u32::try_from(utc_seconds).ok().map(UnixSeconds)
+    }
+}
 
 /// A calendar date and wall-clock time without a time zone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,5 +101,62 @@ impl UtcOffset {
 
     pub fn remaining_minutes(&self) -> u16 {
         self.minutes.unsigned_abs() % MINUTES_PER_HOUR
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const INDIA: UtcOffset = UtcOffset { minutes: 330 };
+
+    fn day(year: u16, month: u8, day: u8, offset: UtcOffset) -> LocalDay {
+        LocalDay {
+            date: LocalDate { year, month, day },
+            offset,
+        }
+    }
+
+    #[test]
+    fn anchors_a_local_minute_with_a_positive_offset() {
+        assert_eq!(
+            day(2026, 11, 29, INDIA).instant(8 * 60),
+            Some(UnixSeconds(1_795_919_400))
+        );
+    }
+
+    #[test]
+    fn anchors_utc_midnight() {
+        let utc = UtcOffset { minutes: 0 };
+
+        assert_eq!(
+            day(2026, 11, 29, utc).instant(0),
+            Some(UnixSeconds(1_795_910_400))
+        );
+    }
+
+    #[test]
+    fn handles_a_leap_day_and_a_negative_offset() {
+        let newfoundland = UtcOffset { minutes: -210 };
+
+        assert_eq!(
+            day(2000, 2, 29, newfoundland).instant(12 * 60),
+            Some(UnixSeconds(951_838_200))
+        );
+    }
+
+    #[test]
+    fn runs_minutes_past_a_day_into_the_next_one() {
+        assert_eq!(
+            day(2026, 11, 29, INDIA).instant(24 * 60),
+            Some(UnixSeconds(1_795_977_000))
+        );
+    }
+
+    #[test]
+    fn has_no_instant_before_1970() {
+        let utc = UtcOffset { minutes: 0 };
+
+        assert_eq!(day(1969, 12, 31, utc).instant(0), None);
     }
 }
