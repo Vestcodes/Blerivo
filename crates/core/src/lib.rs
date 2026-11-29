@@ -19,6 +19,7 @@ pub mod readings;
 pub mod rt_thread;
 pub mod ryeex;
 pub mod ryeex_family;
+pub mod session;
 pub mod sma;
 pub mod time;
 pub mod touchgui;
