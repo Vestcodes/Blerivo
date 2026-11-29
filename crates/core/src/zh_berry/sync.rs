@@ -1,13 +1,39 @@
+use std::collections::VecDeque;
+
 use super::Error;
 use super::frame::{ChunkKind, FileChunk, FileHeader, FileType};
 use super::history::{
-    FitnessRecordId, UploadOutcome, delete_daily_records_command, request_daily_upload_command,
+    FitnessKind, FitnessRecordId, RecordCount, UploadOutcome, daily_id_list_of_kind_command,
+    delete_daily_records_command, request_daily_upload_command,
 };
 use super::records::{FitnessRecord, decode_fitness_record, find_fitness_record};
 use super::transfer::{LargeFile, LargeFileReceiver};
 use crate::readings::Sample;
 use crate::session::SessionError;
 use crate::time::UtcOffset;
+
+/// The record kinds Berry-Ring still has to list, in the order it counted them; none over SPP.
+#[derive(Debug, Default)]
+pub(super) struct PendingKinds(VecDeque<FitnessKind>);
+
+impl PendingKinds {
+    /// Kinds the ring holds no record of are skipped, as the vendor does.
+    pub(super) fn counted(counts: Vec<RecordCount>) -> Self {
+        PendingKinds(
+            counts
+                .into_iter()
+                .filter(|count| count.records > 0)
+                .map(|count| count.kind)
+                .collect(),
+        )
+    }
+
+    /// The next kind's id-list request and the kinds after it; `None` once every kind is listed.
+    pub(super) fn next(mut self) -> Option<(Vec<u8>, Self)> {
+        let kind = self.0.pop_front()?;
+        Some((daily_id_list_of_kind_command(kind), self))
+    }
+}
 
 /// What a daily file gave: its samples, and the records they came from.
 #[derive(Default)]
@@ -203,6 +229,33 @@ mod tests {
             end: UnixSeconds(1_795_919_400),
             measurement: Measurement::OxygenSaturation { percent: 97 },
         }
+    }
+
+    #[test]
+    fn lists_the_counted_kinds_in_order_skipping_those_without_records() {
+        let count = |kind, records| RecordCount {
+            kind,
+            records,
+            bytes: 0,
+        };
+        let mut pending = PendingKinds::counted(vec![
+            count(FitnessKind::CONTINUOUS_STRESS, 2),
+            count(FitnessKind::EFFECTIVE_STANDING, 0),
+            count(FitnessKind::DAILY, 1),
+        ]);
+        let mut requests = Vec::new();
+        while let Some((request, rest)) = pending.next() {
+            requests.push(request);
+            pending = rest;
+        }
+
+        assert_eq!(
+            requests,
+            vec![
+                daily_id_list_of_kind_command(FitnessKind::CONTINUOUS_STRESS),
+                daily_id_list_of_kind_command(FitnessKind::DAILY),
+            ]
+        );
     }
 
     #[test]
