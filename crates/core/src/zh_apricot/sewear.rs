@@ -1,5 +1,9 @@
 use super::Error;
-use crate::protobuf::{Field, decode_fields, encode_varint_field, find_bytes, find_varint};
+use crate::protobuf::{
+    Field, decode_fields, encode_bytes_field, encode_sint32_field, encode_varint_field, find_bytes,
+    find_varint,
+};
+use crate::time::{UnixSeconds, UtcOffset};
 
 const COMMAND_ID_FIELD: u32 = 1;
 const BIND_ACCOUNT_FIELD: u32 = 3;
@@ -12,6 +16,12 @@ const CHARGE_STATUS_FIELD: u32 = 2;
 const NO_ERROR: u64 = 0;
 const INQUIRY_BINDING_STATUS: u64 = 0x10;
 const GET_BATTERY: u64 = 0x21;
+const SET_SYSTEM_TIME: u64 = 0x30;
+const SYSTEM_TIME_FIELD: u32 = 5;
+const TIME_SET_FIELD: u32 = 1;
+const TIMESTAMP_FIELD: u32 = 1;
+const OFFSET_FIELD: u32 = 2;
+const MINUTES_PER_QUARTER_HOUR: i16 = 15;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChargeState {
@@ -47,7 +57,20 @@ pub fn get_battery_command() -> Vec<u8> {
     command(GET_BATTERY)
 }
 
-fn command(id: u64) -> Vec<u8> {
+/// Written after every connect: the current time and the UTC offset in quarter hours.
+pub fn set_time_command(now: UnixSeconds, offset: UtcOffset) -> Vec<u8> {
+    let mut time_set = Vec::new();
+    encode_varint_field(TIMESTAMP_FIELD, u64::from(now.0), &mut time_set);
+    let quarter_hours = i32::from(offset.minutes / MINUTES_PER_QUARTER_HOUR);
+    encode_sint32_field(OFFSET_FIELD, quarter_hours, &mut time_set);
+    let mut system_time = Vec::new();
+    encode_bytes_field(TIME_SET_FIELD, &time_set, &mut system_time);
+    let mut sewear = command(SET_SYSTEM_TIME);
+    encode_bytes_field(SYSTEM_TIME_FIELD, &system_time, &mut sewear);
+    sewear
+}
+
+pub(super) fn command(id: u64) -> Vec<u8> {
     let mut sewear = Vec::new();
     encode_varint_field(COMMAND_ID_FIELD, id, &mut sewear);
     sewear
@@ -73,7 +96,7 @@ pub fn decode_battery(sewear: &[u8]) -> Result<BatteryStatus, Error> {
 }
 
 /// Checks the reply answers `expected_id` and carries no error code; proto3 omits zero values.
-fn reply_fields(sewear: &[u8], expected_id: u64) -> Result<Vec<Field<'_>>, Error> {
+pub(super) fn reply_fields(sewear: &[u8], expected_id: u64) -> Result<Vec<Field<'_>>, Error> {
     let fields = decode_fields(sewear)?;
     let id = find_varint(&fields, COMMAND_ID_FIELD).unwrap_or(0);
     if id != expected_id {
@@ -89,7 +112,7 @@ fn reply_fields(sewear: &[u8], expected_id: u64) -> Result<Vec<Field<'_>>, Error
     Ok(fields)
 }
 
-fn nested<'a>(
+pub(super) fn nested<'a>(
     fields: &[Field<'a>],
     number: u32,
     name: &'static str,
@@ -108,6 +131,18 @@ mod tests {
         assert_eq!(
             (inquiry_binding_status_command(), get_battery_command()),
             (vec![0x08, 0x10], vec![0x08, 0x21])
+        );
+    }
+
+    #[test]
+    fn sets_the_time_with_the_offset_in_quarter_hours() {
+        let command = set_time_command(UnixSeconds(1_795_946_400), UtcOffset { minutes: 330 });
+
+        assert_eq!(
+            command,
+            vec![
+                0x08, 0x30, 0x2A, 0x0A, 0x0A, 0x08, 0x08, 0xA0, 0xEF, 0xAF, 0xD8, 0x06, 0x10, 0x2C
+            ]
         );
     }
 
