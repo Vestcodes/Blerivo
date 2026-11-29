@@ -2,7 +2,7 @@ use super::heart_rate::decode_spot_heart_rate;
 use super::history::{History, history_continue_command, history_start_command};
 use super::sleep::decode_sleep;
 use super::steps::decode_steps;
-use super::vitals::decode_spo2;
+use super::vitals::{decode_spo2, decode_vitals};
 use crate::jstyle::{Error, HistoryBatch, is_reply_to};
 use crate::readings::{InstantOutOfRange, Sample};
 use crate::session::SessionError;
@@ -10,8 +10,8 @@ use crate::time::{LocalDateTime, UtcOffset};
 
 const NOTIFICATIONS_BEFORE_CONTINUE: u8 = 50;
 
-/// The vendor app's order without vitals, whose units are not stated.
-const SYNC_ORDER: [HistoryRead; 4] = [
+/// The vendor app's order, whose stress and HRV come from the same vitals records.
+const SYNC_ORDER: [HistoryRead; 5] = [
     HistoryRead {
         history: History::Steps,
         samples: step_samples,
@@ -27,6 +27,10 @@ const SYNC_ORDER: [HistoryRead; 4] = [
     HistoryRead {
         history: History::Spo2,
         samples: spo2_samples,
+    },
+    HistoryRead {
+        history: History::Vitals,
+        samples: vitals_samples,
     },
 ];
 
@@ -155,6 +159,11 @@ fn spo2_samples(notification: &[u8], offset: UtcOffset) -> Result<SampleBatch, S
     Ok(sample_batch(batch, |record| {
         record.sample(offset).map(|sample| vec![sample])
     })?)
+}
+
+fn vitals_samples(notification: &[u8], offset: UtcOffset) -> Result<SampleBatch, SessionError> {
+    let batch = decode_vitals(notification)?;
+    Ok(sample_batch(batch, |record| record.samples(offset))?)
 }
 
 fn sample_batch<T>(

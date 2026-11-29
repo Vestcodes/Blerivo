@@ -342,6 +342,12 @@ mod tests {
     const SPO2_AT_8_20_THEN_END: [u8; 12] = [
         0x60, 0x05, 0x00, 0x26, 0x11, 0x29, 0x08, 0x20, 0x45, 0x61, 0x60, 0xFF,
     ];
+    /// HRV 45 and stress 25 at 09:00:10, then HRV 52 and no stress at 09:30:00.
+    const VITALS_AT_9_THEN_END: [u8; 32] = [
+        0x56, 0x06, 0x00, 0x26, 0x11, 0x29, 0x09, 0x00, 0x10, 0x2D, 0x1E, 0x46, 0x19, 0x78, 0x50,
+        0x56, 0x07, 0x00, 0x26, 0x11, 0x29, 0x09, 0x30, 0x00, 0x34, 0x1E, 0x46, 0x00, 0x78, 0x50,
+        0x56, 0xFF,
+    ];
     const STEPS_STARTED_AT: u32 = 1_795_919_400;
     const SECONDS_PER_MINUTE: u32 = 60;
 
@@ -365,6 +371,8 @@ mod tests {
             ("heart rates", reply(&HEART_RATE_AT_8_15_THEN_END)),
             ("spo2 asked", Event::Written(FFF6)),
             ("spo2", reply(&SPO2_AT_8_20_THEN_END)),
+            ("vitals asked", Event::Written(FFF6)),
+            ("vitals", reply(&VITALS_AT_9_THEN_END)),
         ]
     }
 
@@ -441,9 +449,20 @@ mod tests {
     }
 
     #[test]
-    fn conversation_finishes_once_spo2_ends() {
+    fn conversation_asks_for_the_vitals_once_spo2_ends() {
         assert_eq!(
-            progress_after("spo2").map(|progress| (progress.requests, progress.finished)),
+            progress_after("spo2").map(|progress| progress.requests),
+            Some(vec![write(&[
+                0x56, 0x00, 0x00, 0x00, 0x26, 0x11, 0x29, 0x19, 0x30, 0x05, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x04
+            ])])
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_once_the_vitals_end() {
+        assert_eq!(
+            progress_after("vitals").map(|progress| (progress.requests, progress.finished)),
             Some((Vec::new(), true))
         );
     }
@@ -500,6 +519,21 @@ mod tests {
                     1_795_920_645,
                     1_795_920_645,
                     Measurement::OxygenSaturation { percent: 97 }
+                ),
+                sample(
+                    1_795_923_010,
+                    1_795_923_010,
+                    Measurement::HeartRateVariability { milliseconds: 45 }
+                ),
+                sample(
+                    1_795_923_010,
+                    1_795_923_010,
+                    Measurement::Stress { score: 25 }
+                ),
+                sample(
+                    1_795_924_800,
+                    1_795_924_800,
+                    Measurement::HeartRateVariability { milliseconds: 52 }
                 ),
             ])
         );
