@@ -3,10 +3,11 @@ use std::iter::{once, repeat_n};
 
 use super::link::{Outgoing, Reply};
 use super::{
-    DataRange, HealthDay, HealthDayCounts, ShortFrame, VitalsType, decode_health_day_counts,
-    decode_heart_rate_day, decode_sleep_night, decode_spo2_block, decode_steps_day,
-    decode_sync_counts, ends_health_day, health_day_acknowledgement, health_day_request,
-    health_sync_start_request, sync_counts_request, vitals_acknowledgement, vitals_request,
+    DataRange, FeatureCode, FunctionTable, HealthDay, HealthDayCounts, ShortFrame, SyncCounts,
+    VitalsType, decode_health_day_counts, decode_heart_rate_day, decode_sleep_night,
+    decode_spo2_block, decode_steps_day, decode_stress_block, decode_sync_counts, ends_health_day,
+    health_day_acknowledgement, health_day_request, health_sync_start_request, sync_counts_request,
+    vitals_acknowledgement, vitals_request,
 };
 use crate::long_frame::LongFrame;
 use crate::readings::Sample;
@@ -15,10 +16,10 @@ use crate::time::UtcOffset;
 
 /// The vendor's numbering is not documented; a reply echoes its request's sequence, so the sync counts from 1.
 const FIRST_SEQUENCE: u16 = 1;
-const NO_SPO2_RECORDS: u16 = 0;
+const NO_RECORDS: u16 = 0;
 
-/// Stored days before today the sync reads per type, at most what the watch reports; each SpO2 history block counts
-/// as one day.
+/// Stored days before today the sync reads per type, at most what the watch reports; each SpO2 or stress history
+/// block counts as one day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HistoryDays(u8);
 
@@ -32,11 +33,29 @@ impl HistoryDays {
     }
 }
 
-/// The vendor's health sync, limited to heart rate, steps, sleep and SpO2, the records whose readings have
+/// Whether the function table lists the stress sync.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum StressSupport {
+    Supported,
+    Unsupported,
+}
+
+impl StressSupport {
+    pub(super) fn of(table: &FunctionTable) -> Self {
+        if table.supports(FeatureCode::STRESS_SYNC) || table.supports(FeatureCode::STRESS_SYNC_V2) {
+            StressSupport::Supported
+        } else {
+            StressSupport::Unsupported
+        }
+    }
+}
+
+/// The vendor's health sync, limited to heart rate, steps, sleep, SpO2 and stress, the records whose readings have
 /// documented units.
 pub(super) struct HealthSync {
     offset: UtcOffset,
     history_days: HistoryDays,
+    stress: StressSupport,
     stage: Stage,
     tasks: VecDeque<Task>,
     sequence: u16,
@@ -51,8 +70,12 @@ enum Stage {
         packets: Vec<Vec<u8>>,
     },
     AcknowledgingDay(DayQuery),
-    ReadingSpo2(DataRange),
-    AcknowledgingSpo2 {
+    ReadingVitals {
+        kind: VitalsType,
+        range: DataRange,
+    },
+    AcknowledgingVitals {
+        kind: VitalsType,
         range: DataRange,
         ends_history: bool,
     },
@@ -62,7 +85,7 @@ enum Stage {
 #[derive(Clone, Copy)]
 enum Task {
     Day(DayQuery),
-    Spo2(DataRange),
+    Vitals(VitalsType, DataRange),
 }
 
 /// A day request and how to read the packets that answer it.
@@ -101,10 +124,11 @@ type Taken = Result<(Stage, Option<Vec<Sample>>), SessionError>;
 type DaySamples = Result<Vec<Sample>, SessionError>;
 
 impl HealthSync {
-    pub(super) fn new(offset: UtcOffset, history_days: HistoryDays) -> Self {
+    pub(super) fn new(offset: UtcOffset, history_days: HistoryDays, stress: StressSupport) -> Self {
         HealthSync {
             offset,
             history_days,
+            stress,
             stage: Stage::Starting,
             tasks: VecDeque::new(),
             sequence: FIRST_SEQUENCE,
@@ -119,9 +143,11 @@ impl HealthSync {
             Stage::Counting(_) => short(sync_counts_request()),
             Stage::ReadingDay { query, .. } => short(health_day_request(query.day)),
             Stage::AcknowledgingDay(query) => short(health_day_acknowledgement(query.day)),
-            Stage::ReadingSpo2(range) => Some(Outgoing::Long(self.spo2_request(*range))),
-            Stage::AcknowledgingSpo2 { range, .. } => {
-                Some(Outgoing::Long(self.spo2_acknowledgement(*range)))
+            Stage::ReadingVitals { kind, range } => {
+                Some(Outgoing::Long(self.vitals_request(*kind, *range)))
+            }
+            Stage::AcknowledgingVitals { kind, range, .. } => {
+                Some(Outgoing::Long(self.vitals_acknowledgement(*kind, *range)))
             }
             Stage::Done => None,
         }
@@ -145,8 +171,8 @@ impl HealthSync {
                 Ok((Stage::Counting(days), Some(Vec::new())))
             }
             Stage::Counting(days) if frame.answers(&sync_counts_request()) => {
-                let spo2_records = decode_sync_counts(&frame.payload)?.spo2;
-                self.tasks = self.plan(days, spo2_records);
+                let counts = decode_sync_counts(&frame.payload)?;
+                self.tasks = self.plan(days, counts);
                 Ok((self.next_stage(), Some(Vec::new())))
             }
             Stage::ReadingDay { query, packets } if ends_health_day(frame) => {
@@ -170,24 +196,29 @@ impl HealthSync {
 
     fn take_long(&mut self, stage: Stage, frame: &LongFrame) -> Taken {
         match stage {
-            Stage::ReadingSpo2(range) if answers(&self.spo2_request(range), frame) => {
-                let block = decode_spo2_block(&frame.payload)?;
-                let ends_history = range == DataRange::History && !block.has_more;
+            Stage::ReadingVitals { kind, range }
+                if answers(&self.vitals_request(kind, range), frame) =>
+            {
+                let (has_more, samples) = read_vitals_block(kind, &frame.payload, self.offset)?;
+                let ends_history = range == DataRange::History && !has_more;
                 self.sequence += 1;
-                let stage = Stage::AcknowledgingSpo2 {
+                let stage = Stage::AcknowledgingVitals {
+                    kind,
                     range,
                     ends_history,
                 };
-                Ok((stage, Some(block.samples(self.offset)?)))
+                Ok((stage, Some(samples)))
             }
-            Stage::AcknowledgingSpo2 {
+            Stage::AcknowledgingVitals {
+                kind,
                 range,
                 ends_history,
-            } if answers(&self.spo2_acknowledgement(range), frame) => {
+            } if answers(&self.vitals_acknowledgement(kind, range), frame) => {
                 self.sequence += 1;
                 if ends_history {
-                    self.tasks
-                        .retain(|task| !matches!(task, Task::Spo2(DataRange::History)));
+                    self.tasks.retain(|task| {
+                        !matches!(task, Task::Vitals(next, DataRange::History) if *next == kind)
+                    });
                 }
                 Ok((self.next_stage(), Some(Vec::new())))
             }
@@ -195,8 +226,8 @@ impl HealthSync {
         }
     }
 
-    /// Today first, then the stored days, then SpO2.
-    fn plan(&self, days: HealthDayCounts, spo2_records: u16) -> VecDeque<Task> {
+    /// Today first, then the stored days, then SpO2 and stress.
+    fn plan(&self, days: HealthDayCounts, counts: SyncCounts) -> VecDeque<Task> {
         [TODAY_HEART_RATE, TODAY_STEPS, TODAY_SLEEP]
             .into_iter()
             .chain(repeat_n(
@@ -212,13 +243,22 @@ impl HealthSync {
                 self.history_days.of(days.sleep_days),
             ))
             .map(Task::Day)
-            .chain(self.spo2_tasks(spo2_records))
+            .chain(self.vitals_tasks(VitalsType::Spo2, counts.spo2))
+            .chain(self.stress_tasks(counts.stress))
             .collect()
     }
 
-    /// Only when the watch holds SpO2 records: today, then history blocks while the watch reports more.
-    fn spo2_tasks(&self, spo2_records: u16) -> Vec<Task> {
-        if spo2_records == NO_SPO2_RECORDS {
+    /// Only when the watch holds stress records and lists the stress sync.
+    fn stress_tasks(&self, records: u16) -> Vec<Task> {
+        match self.stress {
+            StressSupport::Supported => self.vitals_tasks(VitalsType::Stress, records),
+            StressSupport::Unsupported => Vec::new(),
+        }
+    }
+
+    /// Only when the watch holds records: today, then history blocks while the watch reports more.
+    fn vitals_tasks(&self, kind: VitalsType, records: u16) -> Vec<Task> {
+        if records == NO_RECORDS {
             return Vec::new();
         }
         once(DataRange::Today)
@@ -226,7 +266,7 @@ impl HealthSync {
                 DataRange::History,
                 usize::from(self.history_days.0),
             ))
-            .map(Task::Spo2)
+            .map(|range| Task::Vitals(kind, range))
             .collect()
     }
 
@@ -236,17 +276,17 @@ impl HealthSync {
                 query,
                 packets: Vec::new(),
             },
-            Some(Task::Spo2(range)) => Stage::ReadingSpo2(range),
+            Some(Task::Vitals(kind, range)) => Stage::ReadingVitals { kind, range },
             None => Stage::Done,
         }
     }
 
-    fn spo2_request(&self, range: DataRange) -> LongFrame {
-        vitals_request(VitalsType::Spo2, range, self.sequence)
+    fn vitals_request(&self, kind: VitalsType, range: DataRange) -> LongFrame {
+        vitals_request(kind, range, self.sequence)
     }
 
-    fn spo2_acknowledgement(&self, range: DataRange) -> LongFrame {
-        vitals_acknowledgement(VitalsType::Spo2, range, self.sequence)
+    fn vitals_acknowledgement(&self, kind: VitalsType, range: DataRange) -> LongFrame {
+        vitals_acknowledgement(kind, range, self.sequence)
     }
 }
 
@@ -270,6 +310,24 @@ fn step_samples(packets: &[Vec<u8>], offset: UtcOffset) -> DaySamples {
 
 fn sleep_samples(packets: &[Vec<u8>], offset: UtcOffset) -> DaySamples {
     Ok(decode_sleep_night(packets)?.samples(offset)?)
+}
+
+/// Whether the watch has more history blocks, and the samples of this one.
+fn read_vitals_block(
+    kind: VitalsType,
+    payload: &[u8],
+    offset: UtcOffset,
+) -> Result<(bool, Vec<Sample>), SessionError> {
+    match kind {
+        VitalsType::Spo2 => {
+            let block = decode_spo2_block(payload)?;
+            Ok((block.has_more, block.samples(offset)?))
+        }
+        VitalsType::Stress => {
+            let block = decode_stress_block(payload)?;
+            Ok((block.has_more, block.samples(offset)?))
+        }
+    }
 }
 
 /// A reply carries the command and sequence of its request.
@@ -315,7 +373,11 @@ mod tests {
     }
 
     fn counted_sync(history_days: u8, sync_counts: &[u8]) -> HealthSync {
-        let mut sync = HealthSync::new(INDIA, HistoryDays::new(history_days));
+        let mut sync = HealthSync::new(
+            INDIA,
+            HistoryDays::new(history_days),
+            StressSupport::Unsupported,
+        );
         answer(&mut sync, &[&DAY_COUNTS, sync_counts]);
         sync
     }
@@ -334,7 +396,7 @@ mod tests {
             .iter()
             .map(|task| match task {
                 Task::Day(query) => (0x08, query.day as u8),
-                Task::Spo2(range) => (0x04, *range as u8),
+                Task::Vitals(kind, range) => (*kind as u8, *range as u8),
             })
             .collect()
     }
@@ -376,7 +438,7 @@ mod tests {
 
     #[test]
     fn asks_the_data_counts_after_the_stored_days() {
-        let mut sync = HealthSync::new(INDIA, HistoryDays::new(1));
+        let mut sync = HealthSync::new(INDIA, HistoryDays::new(1), StressSupport::Unsupported);
         answer(&mut sync, &[&DAY_COUNTS]);
 
         assert_eq!(short_request(&sync), Some(vec![0x02, 0xF3]));
@@ -398,11 +460,44 @@ mod tests {
                 (0x08, 0x05),
                 (0x08, 0x06),
                 (0x08, 0x06),
-                (0x04, 1),
-                (0x04, 0),
-                (0x04, 0)
+                (1, 1),
+                (1, 0),
+                (1, 0)
             ]
         );
+    }
+
+    fn planned_with_stress(support: StressSupport) -> Vec<(u8, u8)> {
+        let mut counts = NO_SPO2_COUNTS;
+        counts[14] = 0x03;
+        let mut sync = HealthSync::new(INDIA, HistoryDays::new(1), support);
+        answer(&mut sync, &[&DAY_COUNTS, &counts]);
+        planned(&sync)
+    }
+
+    #[test]
+    fn plans_stress_today_then_history_when_the_watch_lists_it_and_holds_records() {
+        assert_eq!(
+            planned_with_stress(StressSupport::Supported)[5..],
+            [(16, 1), (16, 0)]
+        );
+    }
+
+    #[test]
+    fn leaves_out_stress_when_the_watch_does_not_list_the_stress_sync() {
+        assert!(
+            planned_with_stress(StressSupport::Unsupported)
+                .iter()
+                .all(|&(kind, _)| kind != 16)
+        );
+    }
+
+    #[test]
+    fn leaves_out_stress_when_the_watch_holds_no_stress_records() {
+        let mut sync = HealthSync::new(INDIA, HistoryDays::new(1), StressSupport::Supported);
+        answer(&mut sync, &[&DAY_COUNTS, &NO_SPO2_COUNTS]);
+
+        assert!(planned(&sync).iter().all(|&(kind, _)| kind != 16));
     }
 
     #[test]
@@ -447,19 +542,25 @@ mod tests {
 
     #[test]
     fn ignores_a_long_frame_of_another_sequence() {
-        let mut sync = HealthSync::new(INDIA, HistoryDays::new(1));
-        sync.stage = Stage::ReadingSpo2(DataRange::History);
+        let mut sync = HealthSync::new(INDIA, HistoryDays::new(1), StressSupport::Unsupported);
+        sync.stage = Stage::ReadingVitals {
+            kind: VitalsType::Spo2,
+            range: DataRange::History,
+        };
 
         assert_eq!(sync.take(&spo2_reply(2, 0)).ok(), Some(None));
     }
 
     #[test]
     fn stops_the_spo2_history_at_a_block_without_more() {
-        let mut sync = HealthSync::new(INDIA, HistoryDays::new(3));
-        sync.stage = Stage::ReadingSpo2(DataRange::History);
+        let mut sync = HealthSync::new(INDIA, HistoryDays::new(3), StressSupport::Unsupported);
+        sync.stage = Stage::ReadingVitals {
+            kind: VitalsType::Spo2,
+            range: DataRange::History,
+        };
         sync.tasks = VecDeque::from([
-            Task::Spo2(DataRange::History),
-            Task::Spo2(DataRange::History),
+            Task::Vitals(VitalsType::Spo2, DataRange::History),
+            Task::Vitals(VitalsType::Spo2, DataRange::History),
         ]);
         let _ = sync.take(&spo2_reply(1, 0));
         let _ = sync.take(&acknowledged(2));
@@ -469,9 +570,12 @@ mod tests {
 
     #[test]
     fn asks_the_next_spo2_history_block_while_the_watch_has_more() {
-        let mut sync = HealthSync::new(INDIA, HistoryDays::new(3));
-        sync.stage = Stage::ReadingSpo2(DataRange::History);
-        sync.tasks = VecDeque::from([Task::Spo2(DataRange::History)]);
+        let mut sync = HealthSync::new(INDIA, HistoryDays::new(3), StressSupport::Unsupported);
+        sync.stage = Stage::ReadingVitals {
+            kind: VitalsType::Spo2,
+            range: DataRange::History,
+        };
+        sync.tasks = VecDeque::from([Task::Vitals(VitalsType::Spo2, DataRange::History)]);
         let _ = sync.take(&spo2_reply(1, 1));
         let _ = sync.take(&acknowledged(2));
 

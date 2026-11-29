@@ -13,6 +13,7 @@ const RESTING_OFFSET: usize = 8;
 const ITEM_COUNT_OFFSET: usize = 9;
 const PAIR_LENGTH: usize = 2;
 const NO_READING: u8 = 0;
+const MINUTES_PER_DAY: u32 = 24 * 60;
 
 const WARM_UP: ZoneOffsets = ZoneOffsets {
     threshold: 11,
@@ -68,12 +69,18 @@ pub struct HeartRateDay {
 
 impl HeartRateDay {
     /// Each pair lies `offset_minutes` after the previous one, the first after `first_minute`; bpm 0 is no reading
-    /// but its offset still counts.
+    /// but its offset still counts. The resting rate follows, spanning the record's local day.
     pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
         let day = LocalDay {
             date: self.date,
             offset,
         };
+        let mut samples = self.heart_rate_samples(day)?;
+        samples.extend(self.resting_sample(day)?);
+        Ok(samples)
+    }
+
+    fn heart_rate_samples(&self, day: LocalDay) -> Result<Vec<Sample>, InstantOutOfRange> {
         let minutes_after_midnight =
             self.pairs
                 .iter()
@@ -92,6 +99,20 @@ impl HeartRateDay {
                 })
             })
             .collect()
+    }
+
+    /// The header's resting rate describes the whole day; 0 is read as none.
+    fn resting_sample(&self, day: LocalDay) -> Result<Option<Sample>, InstantOutOfRange> {
+        if self.resting_bpm == NO_READING {
+            return Ok(None);
+        }
+        Ok(Some(Sample {
+            start: day.instant(0).ok_or(InstantOutOfRange)?,
+            end: day.instant(MINUTES_PER_DAY).ok_or(InstantOutOfRange)?,
+            measurement: Measurement::RestingHeartRate {
+                bpm: self.resting_bpm,
+            },
+        }))
     }
 }
 
@@ -292,6 +313,21 @@ mod tests {
     #[test]
     fn gives_nothing_for_a_day_of_zero_readings() {
         assert_eq!(day_of(0, &[(5, 0), (5, 0)]).samples(INDIA), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn spans_the_local_day_with_the_resting_rate() {
+        let mut day = day_of(0, &[]);
+        day.resting_bpm = 58;
+
+        assert_eq!(
+            day.samples(INDIA),
+            Ok(vec![Sample {
+                start: UnixSeconds(1_795_890_600),
+                end: UnixSeconds(1_795_977_000),
+                measurement: Measurement::RestingHeartRate { bpm: 58 },
+            }])
+        );
     }
 
     #[test]
