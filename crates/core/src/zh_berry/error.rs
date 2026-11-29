@@ -1,5 +1,9 @@
 use std::fmt;
 
+use super::CommandId;
+use crate::protobuf;
+use crate::zh_common;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     DataTooLong {
@@ -12,6 +16,33 @@ pub enum Error {
         what: &'static str,
         length: usize,
         minimum: usize,
+    },
+    TextTooLong {
+        field: &'static str,
+        length: usize,
+        maximum: usize,
+    },
+    TextNotAscii {
+        field: &'static str,
+    },
+    UnexpectedPrivateCommand {
+        expected: u16,
+        actual: u16,
+    },
+    Protobuf(protobuf::Error),
+    UnexpectedCommand {
+        expected: CommandId,
+        actual: CommandId,
+    },
+    DeviceError {
+        code: u64,
+    },
+    MissingField {
+        field: &'static str,
+    },
+    ValueOutOfRange {
+        field: &'static str,
+        value: u64,
     },
 }
 
@@ -27,8 +58,49 @@ impl fmt::Display for Error {
                 length,
                 minimum,
             } => write!(formatter, "{what} has {length} bytes, fewer than {minimum}"),
+            Error::TextTooLong {
+                field,
+                length,
+                maximum,
+            } => write!(
+                formatter,
+                "{field} has {length} characters, more than {maximum}"
+            ),
+            Error::TextNotAscii { field } => write!(formatter, "{field} is not ASCII"),
+            Error::UnexpectedPrivateCommand { expected, actual } => write!(
+                formatter,
+                "expected a reply to private {expected} but got private {actual}"
+            ),
+            Error::Protobuf(error) => write!(formatter, "malformed SEWear: {error}"),
+            Error::UnexpectedCommand { expected, actual } => write!(
+                formatter,
+                "expected a reply to command {expected} but got {actual}"
+            ),
+            Error::DeviceError { code } => write!(formatter, "watch returned error code {code}"),
+            Error::MissingField { field } => write!(formatter, "reply has no {field}"),
+            Error::ValueOutOfRange { field, value } => {
+                write!(formatter, "{field} {value} is out of range")
+            }
         }
     }
 }
 
 impl std::error::Error for Error {}
+
+impl From<protobuf::Error> for Error {
+    fn from(error: protobuf::Error) -> Self {
+        Error::Protobuf(error)
+    }
+}
+
+impl From<zh_common::Error> for Error {
+    fn from(error: zh_common::Error) -> Self {
+        match error {
+            zh_common::Error::Protobuf(error) => Error::Protobuf(error),
+            zh_common::Error::MissingField { field } => Error::MissingField { field },
+            zh_common::Error::ValueOutOfRange { field, value } => {
+                Error::ValueOutOfRange { field, value }
+            }
+        }
+    }
+}
