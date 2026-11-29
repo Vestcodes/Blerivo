@@ -15,5 +15,6 @@ pub mod readings;
 pub mod sma;
 pub mod time;
 pub mod wiiteer;
+pub mod yc_ute;
 pub mod zh_apricot;
 pub mod zh_navplus;
