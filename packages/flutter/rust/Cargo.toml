@@ -1,0 +1,19 @@
+[package]
+name = "blerivo-flutter"
+version = "0.0.0"
+description = "Flutter bindings for blerivo-core"
+edition = "2021"
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "blerivo_flutter"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[dependencies]
+blerivo_ffi = { package = "blerivo-ffi", path = "../../../crates/ffi" }
+flutter_rust_bridge = "=2.13.0"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(frb_expand)"] }
