@@ -1,6 +1,6 @@
 ---
 title: ZH NavPlus
-description: Syncs steps, sleep, heart rate, SpO2, stress, temperature and blood pressure.
+description: Syncs steps, sleep, heart rate, SpO2, stress, temperature, blood pressure, and workout distance and active energy.
 type: reference
 ---
 
@@ -15,10 +15,12 @@ Found in many older Noise watches. Brand names describe compatibility only.
 - Stress
 - Temperature
 - Blood pressure
+- Distance, from workouts
+- Active energy, from workouts
 
 ## How a sync runs
 
-Bind, set the clock, then take the reports the watch pushes until it is done.
+Bind, set the clock, then take the reports the watch pushes until it is done. A watch with the protobuf service then lists its stored workouts, earlier days first and today's after. Each workout's report gives one distance and one active energy over the workout's start and end. Once a workout's samples are built, the sync confirms it, so the watch can drop it.
 
 ## Constructor
 
@@ -31,5 +33,9 @@ It takes only `settings` and `saved_state`.
 ## Limits
 
 - Stress scores run 1 to 100; 0 is read as no value and anything above 100 is skipped.
-- Distance and active energy are not emitted: the daily step report carries neither, as the SDK works them out from the stored profile. The workout reports do carry them, but this sync does not read workouts.
+- Distance is in metres and active energy in kilocalories, converted to joules. Only the workout reports carry them. The daily step report carries neither, as the SDK works them out from the stored profile.
+- A workout whose distance or energy is 0 gets no reading for it. Sports without a distance field give only active energy.
+- Workouts of sport types outside the documented report layouts, such as swimming, are neither read nor confirmed. The watch keeps them.
+- The sync adds no workout or sport-type reading, and drops the per-second record points and GPS track it receives with each workout.
+- A watch without the protobuf service ends the sync after the daily reports.
 - The watch keeps no history depth to ask for, so `history_days` is ignored.
