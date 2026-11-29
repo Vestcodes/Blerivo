@@ -42,7 +42,9 @@ impl Cmd {
     pub const DEV_RESULT_HEALTH_DATA: Cmd = Cmd(974);
     pub const DEV_RESULT_SPORT_DATA: Cmd = Cmd(975);
     pub const DEV_RESULT_BRIEF: Cmd = Cmd(977);
+    /// Watch-initiated, without a body: answer with `success_response` only when it came over OPEN.
     pub const APP_UNBIND: Cmd = Cmd(1002);
+    /// Watch-initiated and never answered.
     pub const APP_BIND_ACK_RESULT: Cmd = Cmd(1013);
     pub const APP_SPORT_START: Cmd = Cmd(1020);
     pub const APP_SPORT_UPDATE: Cmd = Cmd(1021);
