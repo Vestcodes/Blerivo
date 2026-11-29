@@ -6,6 +6,7 @@ mod frame;
 mod link;
 mod records;
 mod session;
+mod state;
 mod sync;
 
 pub use commands::{
@@ -22,3 +23,4 @@ pub use records::{
     decode_temperature_records, history_delete_request, history_read_request,
 };
 pub use session::{Pairing, SessionConfig, SmaSession};
+pub use state::SyncState;

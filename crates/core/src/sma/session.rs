@@ -7,8 +7,11 @@ use super::commands::{
 use super::frame::{Frame, FrameAssembler};
 use super::link::Link;
 use super::records::ActivityRecord;
+use super::state::SyncState;
 use super::sync::HistorySync;
-use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError, Uuid};
+use crate::session::{
+    Characteristic, Event, Progress, Request, SavedState, Session, SessionError, Uuid,
+};
 use crate::time::{LocalDateTime, UtcOffset};
 
 const SERVICE: Uuid = Uuid(0x6E40_0001_B5A3_F393_E0A9_E50E_24DC_CA9E);
@@ -29,6 +32,15 @@ pub enum Pairing {
     /// An id the app picks at random below 2^31 - 1.
     Bind(DeviceId),
     LogIn(BoundWatch),
+}
+
+impl Pairing {
+    fn bound_watch(&self) -> Option<BoundWatch> {
+        match self {
+            Pairing::Bind(_) => None,
+            Pairing::LogIn(watch) => Some(watch.clone()),
+        }
+    }
 }
 
 /// What the phone knows before it connects.
@@ -70,20 +82,10 @@ impl SmaSession {
         SmaSession {
             replies: FrameAssembler::default(),
             step: Step::AwaitingServices,
-            bound_watch: None,
+            bound_watch: config.pairing.bound_watch(),
             last_activity: config.last_activity,
             config,
         }
-    }
-
-    /// What this session's bind returned; the app keeps it to log in next time.
-    pub fn bound_watch(&self) -> Option<&BoundWatch> {
-        self.bound_watch.as_ref()
-    }
-
-    /// The latest activity record read; the app keeps it with the samples for the next session's config.
-    pub fn last_activity(&self) -> Option<ActivityRecord> {
-        self.last_activity
     }
 
     fn advance(&mut self, step: Step, event: Event) -> Advance {
@@ -221,6 +223,15 @@ impl Session for SmaSession {
         let (step, progress) = self.advance(step, event)?;
         self.step = step;
         Ok(progress)
+    }
+
+    fn saved_state(&self) -> Option<SavedState> {
+        let watch = self.bound_watch.clone()?;
+        let state = SyncState {
+            watch,
+            last_activity: self.last_activity,
+        };
+        Some(state.to_saved_state())
     }
 }
 
@@ -483,7 +494,10 @@ mod tests {
         let _ = session.handle(notified(&DEVICE_INFO));
 
         assert_eq!(
-            session.bound_watch().map(|watch| watch.data_keys.len()),
+            session
+                .saved_state()
+                .and_then(|state| SyncState::from_saved_state(&state).ok())
+                .map(|state| state.watch.data_keys.len()),
             Some(6)
         );
     }
