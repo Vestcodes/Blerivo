@@ -41,10 +41,25 @@ pub struct StepSample {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spo2Sample {
+    pub starts_at: MinuteOfDay,
+    pub percent: u8,
+}
+
+/// Skin temperature in tenths of a degree Celsius.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SkinTemperatureSample {
+    pub starts_at: MinuteOfDay,
+    pub deci_celsius: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Measurement {
     StepCount(u32),
     HeartRate { bpm: u8 },
     Sleep(SleepStage),
+    OxygenSaturation { percent: u8 },
+    SkinTemperature { deci_celsius: u16 },
 }
 
 /// One reading over `[start, end)` in absolute time, whatever protocol it came from.
@@ -90,6 +105,30 @@ impl SlotReading for StepSample {
 
     fn measurement(&self) -> Measurement {
         Measurement::StepCount(u32::from(self.steps))
+    }
+}
+
+impl SlotReading for Spo2Sample {
+    fn starts_at(&self) -> MinuteOfDay {
+        self.starts_at
+    }
+
+    fn measurement(&self) -> Measurement {
+        Measurement::OxygenSaturation {
+            percent: self.percent,
+        }
+    }
+}
+
+impl SlotReading for SkinTemperatureSample {
+    fn starts_at(&self) -> MinuteOfDay {
+        self.starts_at
+    }
+
+    fn measurement(&self) -> Measurement {
+        Measurement::SkinTemperature {
+            deci_celsius: self.deci_celsius,
+        }
     }
 }
 
@@ -177,6 +216,37 @@ mod tests {
                 end: UnixSeconds(1_795_912_500),
                 measurement: Measurement::StepCount(100),
             }])
+        );
+    }
+
+    #[test]
+    fn anchors_spo2_and_skin_temperature_slots_as_their_own_measurements() {
+        let spo2 = slot_samples(
+            NOVEMBER_29_2026_IN_INDIA,
+            &[Spo2Sample {
+                starts_at: MinuteOfDay(480),
+                percent: 97,
+            }],
+            5,
+        );
+        let temperature = slot_samples(
+            NOVEMBER_29_2026_IN_INDIA,
+            &[SkinTemperatureSample {
+                starts_at: MinuteOfDay(480),
+                deci_celsius: 342,
+            }],
+            5,
+        );
+
+        assert_eq!(
+            (
+                spo2.map(|samples| samples[0].measurement),
+                temperature.map(|samples| samples[0].measurement)
+            ),
+            (
+                Ok(Measurement::OxygenSaturation { percent: 97 }),
+                Ok(Measurement::SkinTemperature { deci_celsius: 342 })
+            )
         );
     }
 
