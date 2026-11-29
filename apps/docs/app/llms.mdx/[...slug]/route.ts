@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { source } from '@/lib/source';
+import { renderMarkdown, source } from '@/lib/source';
 
 export const revalidate = false;
 
@@ -7,8 +7,7 @@ export async function GET(_request: Request, context: RouteContext<'/llms.mdx/[.
   const { slug } = await context.params;
   const page = source.getPage(slug);
   if (!page) notFound();
-  const markdown = `# ${page.data.title}\n\n${await page.data.getText('processed')}`;
-  return new Response(markdown, { headers: { 'Content-Type': 'text/markdown; charset=utf-8' } });
+  return new Response(await renderMarkdown(page), { headers: { 'Content-Type': 'text/markdown; charset=utf-8' } });
 }
 
 export function generateStaticParams() {

@@ -11,7 +11,9 @@ import { notFound } from 'next/navigation';
 import { Effort } from '@/components/effort';
 import { getMDXComponents } from '@/components/mdx';
 import { links } from '@/lib/links';
-import { markdownUrl, source } from '@/lib/source';
+import { buildPageMetadata } from '@/lib/metadata';
+import { markdownUrl, ogImageUrl, source } from '@/lib/source';
+import { buildArticleData, serializeStructuredData } from '@/lib/structured-data';
 
 export default async function Page(props: PageProps<'/[...slug]'>) {
   const { slug } = await props.params;
@@ -21,6 +23,10 @@ export default async function Page(props: PageProps<'/[...slug]'>) {
   const Body = page.data.body;
   return (
     <DocsPage toc={page.data.toc} tableOfContent={{ style: 'clerk' }}>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeStructuredData(buildArticleData(page)) }}
+      />
       <DocsTitle>{page.data.title}</DocsTitle>
       <DocsDescription className="mb-0">{page.data.description}</DocsDescription>
       <div className="flex flex-row items-center gap-2 border-b pb-6">
@@ -43,5 +49,14 @@ export async function generateMetadata(props: PageProps<'/[...slug]'>): Promise<
   const { slug } = await props.params;
   const page = source.getPage(slug);
   if (!page) notFound();
-  return { title: page.data.title, description: page.data.description };
+  return {
+    title: page.data.title,
+    ...buildPageMetadata({
+      title: `${page.data.title} · Blerivo docs`,
+      description: page.data.description ?? '',
+      url: page.url,
+      imageUrl: ogImageUrl(page),
+      type: 'article',
+    }),
+  };
 }

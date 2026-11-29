@@ -1,7 +1,17 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { TerminalDemo } from '@/components/terminal-demo';
 import { links } from '@/lib/links';
-import { source } from '@/lib/source';
+import { buildPageMetadata, siteDescription } from '@/lib/metadata';
+import { ogImageUrl, source } from '@/lib/source';
+import { buildWebsiteData, serializeStructuredData } from '@/lib/structured-data';
+
+const title = 'Blerivo docs · Smartwatch protocols, SDKs and guides';
+
+export const metadata: Metadata = {
+  title: { absolute: title },
+  ...buildPageMetadata({ title, description: siteDescription, url: '/', imageUrl: ogImageUrl(), type: 'website' }),
+};
 
 const tasks = [
   {
@@ -44,11 +54,15 @@ function pagesIn(folder: string) {
 export default function HomePage() {
   return (
     <main className="flex-1">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeStructuredData(buildWebsiteData(siteDescription)) }}
+      />
       <section className="relative overflow-hidden border-b">
         <div className="dot-field absolute inset-0" aria-hidden="true" />
         <div className="relative mx-auto grid max-w-6xl items-center gap-12 px-6 py-16 lg:grid-cols-2 lg:py-24">
           <div>
-            <h1 className="text-4xl font-semibold tracking-tight md:text-5xl">Documentation</h1>
+            <h1 className="text-4xl font-semibold tracking-tight md:text-5xl">Blerivo documentation</h1>
             <p className="mt-4 max-w-xl text-lg text-fd-muted-foreground">
               Guides and references for syncing the watches India wears through one open-source Rust core, with SDKs
               for Kotlin, Swift, Flutter and React Native.
@@ -114,7 +128,13 @@ export default function HomePage() {
             </Link>
             .
           </p>
-          <p>Apache-2.0 · A Vestcodes project · Not affiliated with any watch brand.</p>
+          <p>
+            Apache-2.0 · Built by{' '}
+            <Link href={links.vestcodes} className="text-fd-foreground underline underline-offset-4">
+              Vestcodes
+            </Link>{' '}
+            · Not affiliated with any watch brand.
+          </p>
         </div>
       </footer>
     </main>
