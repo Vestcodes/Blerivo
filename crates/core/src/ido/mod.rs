@@ -6,6 +6,7 @@ mod commands;
 mod day_series;
 mod error;
 mod health;
+mod item_clock;
 mod link;
 mod session;
 mod short_frame;
@@ -28,7 +29,7 @@ pub use commands::{
 };
 pub use day_series::{
     DaySeries, HeartRateDay, HeartRateZone, SeriesItem, decode_heart_rate_day, decode_hrv_day,
-    decode_spo2_day, decode_stress_day,
+    decode_spo2_day, decode_stress_day, spo2_samples,
 };
 pub use error::Error;
 pub use health::{

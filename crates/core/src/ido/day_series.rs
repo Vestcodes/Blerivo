@@ -1,6 +1,8 @@
 use super::Error;
 use super::bytes::{byte_at, date_at, items_at, size_at, u32_at};
-use crate::time::LocalDate;
+use super::item_clock::{ItemClock, TimeUnit, reading_at};
+use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use crate::time::{LocalDate, LocalDay, UnixSeconds, UtcOffset};
 
 const DATE_OFFSET: usize = 0;
 const START_TIME_OFFSET: usize = 4;
@@ -21,20 +23,28 @@ const RESTING_HEART_RATE_OFFSET: usize = 9;
 const ZONES_OFFSET: usize = 10;
 const ZONE_LENGTH: usize = 3;
 const ZONE_COUNT: usize = 5;
+const GAP_FILLER_OFFSET: u8 = 0xFF;
+const GAP_FILLER_VALUE: u8 = 0;
 
-/// `offset_from_previous` counts in the unit of the day's raw start time, which the vendor does not state;
-/// gaps are padded with items of offset FF and value 0.
+/// `offset_from_previous` counts in the unit of its record's start time; gaps are bridged with items of offset FF
+/// and value 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SeriesItem {
     pub offset_from_previous: u8,
     pub value: u8,
 }
 
-/// `raw_start_time` places the first item in a unit the vendor does not state.
+impl SeriesItem {
+    fn is_reading(&self) -> bool {
+        (self.offset_from_previous, self.value) != (GAP_FILLER_OFFSET, GAP_FILLER_VALUE)
+    }
+}
+
+/// The first item lies its offset after `start_minute` of the local day; HRV minutes are inferred.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DaySeries {
     pub date: LocalDate,
-    pub raw_start_time: u32,
+    pub start_minute: u32,
     pub items: Vec<SeriesItem>,
 }
 
@@ -45,14 +55,30 @@ pub struct HeartRateZone {
     pub minutes: u16,
 }
 
-/// Item values are beats per minute.
+/// Item values are beats per minute; the first item lies its offset after `start_second` of the local day.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeartRateDay {
     pub date: LocalDate,
-    pub raw_start_time: u32,
+    pub start_second: u32,
     pub resting_bpm: u8,
     pub zones: Vec<HeartRateZone>,
     pub items: Vec<SeriesItem>,
+}
+
+impl HeartRateDay {
+    /// One instant reading per item; offsets count seconds.
+    pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let day = LocalDay {
+            date: self.date,
+            offset,
+        };
+        let clock = ItemClock::starting(day, self.start_second, TimeUnit::SECONDS)?;
+        let samples = timed_readings(&self.items, clock)?
+            .into_iter()
+            .map(|(at, bpm)| reading_at(at, Measurement::HeartRate { bpm }))
+            .collect();
+        Ok(samples)
+    }
 }
 
 struct SeriesLayout {
@@ -63,6 +89,20 @@ struct SeriesLayout {
 /// Data type 1; item values are SpO2 percent.
 pub fn decode_spo2_day(record: &[u8]) -> Result<DaySeries, Error> {
     day_series(record, &SPO2_LAYOUT)
+}
+
+/// An SpO2 day as one instant reading per item; offsets count minutes.
+pub fn spo2_samples(day: &DaySeries, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+    let local_day = LocalDay {
+        date: day.date,
+        offset,
+    };
+    let clock = ItemClock::starting(local_day, day.start_minute, TimeUnit::MINUTES)?;
+    let samples = timed_readings(&day.items, clock)?
+        .into_iter()
+        .map(|(at, percent)| reading_at(at, Measurement::OxygenSaturation { percent }))
+        .collect();
+    Ok(samples)
 }
 
 /// Data type 2, laid out as SpO2; the vendor app shows the values as stress.
@@ -86,7 +126,7 @@ pub fn decode_heart_rate_day(record: &[u8]) -> Result<HeartRateDay, Error> {
         .collect();
     Ok(HeartRateDay {
         date: date_at(record, DATE_OFFSET)?,
-        raw_start_time: u32_at(record, START_TIME_OFFSET)?,
+        start_second: u32_at(record, START_TIME_OFFSET)?,
         resting_bpm: byte_at(record, RESTING_HEART_RATE_OFFSET)?,
         zones,
         items: series_items(record, &HEART_RATE_LAYOUT)?,
@@ -96,7 +136,7 @@ pub fn decode_heart_rate_day(record: &[u8]) -> Result<HeartRateDay, Error> {
 fn day_series(record: &[u8], layout: &SeriesLayout) -> Result<DaySeries, Error> {
     Ok(DaySeries {
         date: date_at(record, DATE_OFFSET)?,
-        raw_start_time: u32_at(record, START_TIME_OFFSET)?,
+        start_minute: u32_at(record, START_TIME_OFFSET)?,
         items: series_items(record, layout)?,
     })
 }
@@ -113,10 +153,26 @@ fn series_items(record: &[u8], layout: &SeriesLayout) -> Result<Vec<SeriesItem>,
         .collect())
 }
 
+/// Each reading's instant and value; a gap filler moves the clock on but is no reading.
+fn timed_readings(
+    items: &[SeriesItem],
+    mut clock: ItemClock,
+) -> Result<Vec<(UnixSeconds, u8)>, InstantOutOfRange> {
+    let mut readings = Vec::with_capacity(items.len());
+    for item in items {
+        let at = clock.next(item.offset_from_previous)?;
+        if item.is_reading() {
+            readings.push((at, item.value));
+        }
+    }
+    Ok(readings)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const INDIA: UtcOffset = UtcOffset { minutes: 330 };
     const NOVEMBER_29_2026: [u8; 4] = [0xEA, 0x07, 0x0B, 0x1D];
     const START_TIME_480: [u8; 4] = [0xE0, 0x01, 0x00, 0x00];
 
@@ -156,7 +212,7 @@ mod tests {
             decode_spo2_day(&record),
             Ok(DaySeries {
                 date: date(),
-                raw_start_time: 480,
+                start_minute: 480,
                 items: items(&[(0, 97), (5, 98)]),
             })
         );
@@ -200,7 +256,7 @@ mod tests {
             decode_hrv_day(&record),
             Ok(DaySeries {
                 date: date(),
-                raw_start_time: 480,
+                start_minute: 480,
                 items: items(&[(0, 45)]),
             })
         );
@@ -229,11 +285,55 @@ mod tests {
             decode_heart_rate_day(&record),
             Ok(HeartRateDay {
                 date: date(),
-                raw_start_time: 480,
+                start_second: 480,
                 resting_bpm: 58,
                 zones: expected_zones,
                 items: items(&[(0, 72)]),
             })
+        );
+    }
+
+    fn reading(at: u32, measurement: Measurement) -> Sample {
+        Sample {
+            start: UnixSeconds(at),
+            end: UnixSeconds(at),
+            measurement,
+        }
+    }
+
+    #[test]
+    fn places_spo2_readings_by_minutes_and_skips_a_gap_filler() {
+        let day = DaySeries {
+            date: date(),
+            start_minute: 300,
+            items: items(&[(0, 97), (0xFF, 0), (5, 98)]),
+        };
+
+        assert_eq!(
+            spo2_samples(&day, INDIA),
+            Ok(vec![
+                reading(1_795_908_600, Measurement::OxygenSaturation { percent: 97 }),
+                reading(1_795_924_200, Measurement::OxygenSaturation { percent: 98 }),
+            ])
+        );
+    }
+
+    #[test]
+    fn places_heart_rates_by_seconds() {
+        let day = HeartRateDay {
+            date: date(),
+            start_second: 32_400,
+            resting_bpm: 58,
+            zones: Vec::new(),
+            items: items(&[(30, 72), (45, 75)]),
+        };
+
+        assert_eq!(
+            day.samples(INDIA),
+            Ok(vec![
+                reading(1_795_923_030, Measurement::HeartRate { bpm: 72 }),
+                reading(1_795_923_075, Measurement::HeartRate { bpm: 75 }),
+            ])
         );
     }
 }
