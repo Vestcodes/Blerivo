@@ -102,9 +102,12 @@ pub struct Feature(pub u16);
 impl Feature {
     pub const HEART_RATE_HISTORY: Feature = Feature(0);
     pub const SPO2_HISTORY: Feature = Feature(1);
+    pub const BLOOD_PRESSURE_HISTORY: Feature = Feature(2);
     pub const RESPIRATION_HISTORY: Feature = Feature(3);
+    pub const TEMPERATURE_HISTORY: Feature = Feature(10);
     pub const STRESS_HISTORY: Feature = Feature(13);
     pub const ECG: Feature = Feature(5);
+    pub const BLOOD_PRESSURE_EXTRA_BYTE: Feature = Feature(21);
     pub const MEASURED_HISTORY: Feature = Feature(22);
     pub const STEP_DISTANCE_AND_CALORIES: Feature = Feature(259);
     pub const TIMED_SLEEP: Feature = Feature(268);

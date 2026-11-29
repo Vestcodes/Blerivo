@@ -1,12 +1,16 @@
 use super::packet::answer;
 use super::{
-    DeviceInfo, Feature, HistoryReceiver, Packet, StepLayout, SyncType, decode_heart_rate_history,
-    decode_heart_rate_list, decode_measured_history, decode_respiration_history,
-    decode_sleep_history, decode_spo2_history, decode_step_history, decode_stress_history,
-    decode_sync_check, decode_sync_size, decode_timed_sleep_history, heart_rate_list_request,
-    heart_rate_samples, measured_heart_rate_samples, measured_spo2_samples, respiration_samples,
-    sleep_change_samples, sleep_slot_samples, spo2_samples, step_samples, stress_samples,
-    sync_accepted_request, sync_check_request, sync_request, sync_size_request,
+    DeviceInfo, Feature, HistoryReceiver, MeasuredBloodPressureLayout, Packet, StepLayout,
+    SyncType, blood_pressure_samples, decode_blood_pressure_history, decode_heart_rate_history,
+    decode_heart_rate_list, decode_measured_blood_pressure_history, decode_measured_history,
+    decode_measured_temperature_history, decode_respiration_history, decode_sleep_history,
+    decode_spo2_history, decode_step_history, decode_stress_history, decode_sync_check,
+    decode_sync_size, decode_temperature_history, decode_timed_sleep_history,
+    heart_rate_list_request, heart_rate_samples, measured_blood_pressure_samples,
+    measured_heart_rate_samples, measured_spo2_samples, measured_temperature_samples,
+    respiration_samples, sleep_change_samples, sleep_slot_samples, spo2_samples, step_samples,
+    stress_samples, sync_accepted_request, sync_check_request, sync_request, sync_size_request,
+    temperature_samples,
 };
 use crate::readings::Sample;
 use crate::session::SessionError;
@@ -24,7 +28,7 @@ struct HistoryType {
 }
 
 /// The vendor order of the types with documented units; the facts give steps and sleep no feature.
-const HISTORY_TYPES: [HistoryType; 8] = [
+const HISTORY_TYPES: [HistoryType; 12] = [
     HistoryType {
         sync_type: SyncType::Steps,
         feature: None,
@@ -56,9 +60,29 @@ const HISTORY_TYPES: [HistoryType; 8] = [
         samples: measured_spo2,
     },
     HistoryType {
+        sync_type: SyncType::BloodPressure,
+        feature: Some(Feature::BLOOD_PRESSURE_HISTORY),
+        samples: blood_pressure,
+    },
+    HistoryType {
+        sync_type: SyncType::MeasuredBloodPressure,
+        feature: Some(Feature::MEASURED_HISTORY),
+        samples: measured_blood_pressure,
+    },
+    HistoryType {
         sync_type: SyncType::Respiration,
         feature: Some(Feature::RESPIRATION_HISTORY),
         samples: respiration,
+    },
+    HistoryType {
+        sync_type: SyncType::Temperature,
+        feature: Some(Feature::TEMPERATURE_HISTORY),
+        samples: temperature,
+    },
+    HistoryType {
+        sync_type: SyncType::MeasuredTemperature,
+        feature: Some(Feature::MEASURED_HISTORY),
+        samples: measured_temperature,
     },
     HistoryType {
         sync_type: SyncType::Stress,
@@ -331,6 +355,51 @@ fn measured_spo2(
     )?)
 }
 
+fn blood_pressure(
+    stream: &[u8],
+    _device: &DeviceInfo,
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, SessionError> {
+    Ok(blood_pressure_samples(
+        &decode_blood_pressure_history(stream)?,
+        offset,
+    )?)
+}
+
+fn measured_blood_pressure(
+    stream: &[u8],
+    device: &DeviceInfo,
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, SessionError> {
+    let layout = MeasuredBloodPressureLayout::for_device(device);
+    Ok(measured_blood_pressure_samples(
+        &decode_measured_blood_pressure_history(stream, layout)?,
+        offset,
+    )?)
+}
+
+fn temperature(
+    stream: &[u8],
+    _device: &DeviceInfo,
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, SessionError> {
+    Ok(temperature_samples(
+        &decode_temperature_history(stream)?,
+        offset,
+    )?)
+}
+
+fn measured_temperature(
+    stream: &[u8],
+    _device: &DeviceInfo,
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, SessionError> {
+    Ok(measured_temperature_samples(
+        &decode_measured_temperature_history(stream)?,
+        offset,
+    )?)
+}
+
 fn respiration(
     stream: &[u8],
     _device: &DeviceInfo,
@@ -412,20 +481,22 @@ mod tests {
         let mut sync = sync_with(&[
             Feature::HEART_RATE_HISTORY,
             Feature::SPO2_HISTORY,
+            Feature::BLOOD_PRESSURE_HISTORY,
             Feature::MEASURED_HISTORY,
             Feature::RESPIRATION_HISTORY,
+            Feature::TEMPERATURE_HISTORY,
             Feature::STRESS_HISTORY,
         ]);
         let _ = sync.take(&size(PENDING));
         let mut asked = vec![sync.queries()];
-        for _ in 0..8 {
+        for _ in 0..12 {
             let _ = answer_all(&mut sync, &transfer(&[]));
             asked.push(sync.queries());
         }
 
         assert_eq!(
             asked,
-            [1, 2, 3, 131, 4, 132, 6, 18]
+            [1, 2, 3, 131, 4, 132, 5, 133, 6, 17, 145, 18]
                 .map(|sync_type| hex(&format!("0500010001{sync_type:02x}")))
                 .into_iter()
                 .map(|query| vec![query])

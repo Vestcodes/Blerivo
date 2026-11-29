@@ -283,7 +283,7 @@ mod tests {
         "00000000000000000000000000000000000000000006000000000001",
     );
     const CONFIG_WITH_HISTORY: &str = concat!(
-        "ab000032e0de0002020021002d112b0000000000000040200b00000000000000",
+        "ab000032546a0002020021002d112b0000000000000040240f00000000000000",
         "0000000000000000000000000000000000000000080400000010",
     );
     const EXTRA_FIRMWARE_REPLY: &str = "ab000008e24600030200e8000301010a";
@@ -605,24 +605,68 @@ mod tests {
             watch("measured spo2 start", "ab00000950b80011050007000400000000"),
             watch("measured spo2 end", "ab00000950470012050008000400000000"),
             ack("measured spo2 accepted", 18),
-            ack("respiration query taken", 19),
-            watch("respiration start", "ab00000997f9001305000700040000000b"),
+            ack("blood pressure query taken", 19),
+            watch("blood pressure start", "ab0000099439001305000700040000000e"),
+            watch(
+                "blood pressure data",
+                "ab000013c5040014050030000e0003357d01e0000f78500000764c",
+            ),
+            watch("blood pressure end", "ab00000994c6001505000800040000000e"),
+            ack("blood pressure accepted", 20),
+            ack("measured blood pressure query taken", 21),
+            watch(
+                "measured blood pressure start",
+                "ab0000095fb80016050007000400000014",
+            ),
+            watch(
+                "measured blood pressure data",
+                "ab000019d266001705003000140002357d000000016afa878f78506afa878f0050",
+            ),
+            watch(
+                "measured blood pressure end",
+                "ab0000095f470018050008000400000014",
+            ),
+            ack("measured blood pressure accepted", 22),
+            ack("respiration query taken", 23),
+            watch("respiration start", "ab00000997f9001905000700040000000b"),
             watch(
                 "respiration data",
-                "ab000010fe8c0014050030000b0003357d01e00005100011",
+                "ab000010fe8c001a050030000b0003357d01e00005100011",
             ),
-            watch("respiration end", "ab0000099706001505000800040000000b"),
-            ack("respiration accepted", 20),
-            ack("stress query taken", 21),
-            watch("stress start", "ab00000955b8001605000700040000000c"),
+            watch("respiration end", "ab0000099706001b05000800040000000b"),
+            ack("respiration accepted", 24),
+            ack("temperature query taken", 25),
+            watch("temperature start", "ab0000095fb8001c050007000400000014"),
+            watch(
+                "temperature data",
+                "ab0000191ee9001d05003000140003357d01e0000f0d540e4c0d7f000000000e42",
+            ),
+            watch("temperature end", "ab0000095f47001e050008000400000014"),
+            ack("temperature accepted", 26),
+            ack("measured temperature query taken", 27),
+            watch(
+                "measured temperature start",
+                "ab0000095ab8001f050007000400000018",
+            ),
+            watch(
+                "measured temperature data",
+                "ab00001d5716002005003000180002357d000000016afa878f0d540e4c6afa878f0d7f0000",
+            ),
+            watch(
+                "measured temperature end",
+                "ab0000095a470021050008000400000018",
+            ),
+            ack("measured temperature accepted", 28),
+            ack("stress query taken", 29),
+            watch("stress start", "ab00000955b8002205000700040000000c"),
             watch(
                 "stress data",
-                "ab000011385f0017050030000c0004357d01e0000f23006564",
+                "ab000011385f0023050030000c0004357d01e0000f23006564",
             ),
-            watch("stress end", "ab0000095547001805000800040000000c"),
-            ack("stress accepted", 22),
-            ack("heart rate list query taken", 23),
-            watch("heart rate list", "ab00000ac9d600190200e200056afa88c050"),
+            watch("stress end", "ab0000095547002405000800040000000c"),
+            ack("stress accepted", 30),
+            ack("heart rate list query taken", 31),
+            watch("heart rate list", "ab00000ac9d600250200e200056afa88c050"),
             ("last write done", Event::Written(COMMANDS)),
         ]
     }
@@ -723,18 +767,50 @@ mod tests {
     }
 
     #[test]
-    fn conversation_asks_for_respiration_once_the_measured_spo2_is_accepted() {
+    fn conversation_asks_for_blood_pressure_once_the_measured_spo2_is_accepted() {
         assert_eq!(
             requests_at("measured spo2 accepted"),
-            Some(vec![write("ab0000063b800013050001000106")])
+            Some(vec![write("ab0000063ac00013050001000105")])
         );
     }
 
     #[test]
-    fn conversation_asks_for_stress_once_the_respiration_is_accepted() {
+    fn conversation_asks_for_measured_blood_pressure_once_the_blood_pressure_is_accepted() {
+        assert_eq!(
+            requests_at("blood pressure accepted"),
+            Some(vec![write("ab0000069ac10015050001000185")])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_respiration_once_the_measured_blood_pressure_is_accepted() {
+        assert_eq!(
+            requests_at("measured blood pressure accepted"),
+            Some(vec![write("ab0000063b800017050001000106")])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_temperature_once_the_respiration_is_accepted() {
         assert_eq!(
             requests_at("respiration accepted"),
-            Some(vec![write("ab00000634800015050001000112")])
+            Some(vec![write("ab00000635c00019050001000111")])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_measured_temperature_once_the_temperature_is_accepted() {
+        assert_eq!(
+            requests_at("temperature accepted"),
+            Some(vec![write("ab00000695c1001b050001000191")])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_stress_once_the_measured_temperature_is_accepted() {
+        assert_eq!(
+            requests_at("measured temperature accepted"),
+            Some(vec![write("ab0000063480001d050001000112")])
         );
     }
 
@@ -742,7 +818,7 @@ mod tests {
     fn conversation_asks_for_the_heart_rate_list_once_the_stress_is_accepted() {
         assert_eq!(
             requests_at("stress accepted"),
-            Some(vec![write("ab000005f62900170200e10000")])
+            Some(vec![write("ab000005f629001f0200e10000")])
         );
     }
 
@@ -751,7 +827,7 @@ mod tests {
         assert_eq!(
             progress_after("heart rate list")
                 .map(|progress| (progress.requests, progress.finished)),
-            Some((vec![write("ab10000000000019")], false))
+            Some((vec![write("ab10000000000025")], false))
         );
     }
 
@@ -776,6 +852,11 @@ mod tests {
         let respiratory_rate =
             |breaths_per_minute| Measurement::RespiratoryRate { breaths_per_minute };
         let stress = |score| Measurement::Stress { score };
+        let blood_pressure = |systolic_mmhg, diastolic_mmhg| Measurement::BloodPressure {
+            systolic_mmhg,
+            diastolic_mmhg,
+        };
+        let skin_temperature = Measurement::SkinTemperature { deci_celsius: 341 };
         let sleep = Measurement::Sleep;
 
         assert_eq!(
@@ -793,8 +874,13 @@ mod tests {
                 at(1_795_919_400, heart_rate(72)),
                 at(1_795_921_215, heart_rate(75)),
                 at(1_795_919_400, spo2(98)),
+                at(1_795_919_400, blood_pressure(120, 80)),
+                at(1_795_921_200, blood_pressure(118, 76)),
+                at(1_795_921_215, blood_pressure(120, 80)),
                 at(1_795_919_400, respiratory_rate(16)),
                 at(1_795_920_000, respiratory_rate(17)),
+                at(1_795_919_400, skin_temperature),
+                at(1_795_921_215, skin_temperature),
                 at(1_795_919_400, stress(35)),
                 at(1_795_922_100, stress(100)),
                 at(1_795_921_500, heart_rate(80)),

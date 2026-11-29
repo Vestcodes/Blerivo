@@ -7,6 +7,12 @@ const BLOCK_HEADER_LENGTH: usize = 8;
 const BYTE_RECORD_LENGTH: usize = 1;
 const TIMED_SLEEP_RECORD_LENGTH: usize = 5;
 pub(super) const MEASURED_RECORD_LENGTH: usize = 5;
+const BLOOD_PRESSURE_RECORD_LENGTH: usize = 2;
+const TEMPERATURE_RECORD_LENGTH: usize = 4;
+const MEASURED_BLOOD_PRESSURE_LENGTH: usize = 6;
+const MEASURED_BLOOD_PRESSURE_WITH_EXTRA_BYTE_LENGTH: usize = 7;
+const MEASURED_TEMPERATURE_LENGTH: usize = 8;
+const PACKED_TIME_LENGTH: usize = 4;
 const STEPS_ONLY_LENGTH: usize = 2;
 const WITH_DISTANCE_AND_CALORIES_LENGTH: usize = 6;
 const WITH_ACTIVE_MINUTES_LENGTH: usize = 8;
@@ -40,6 +46,21 @@ pub struct RespirationRecord {
     pub breaths_per_minute: u8,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BloodPressureRecord {
+    pub at: RecordTime,
+    pub systolic_mmhg: u8,
+    pub diastolic_mmhg: u8,
+}
+
+/// Temperatures in hundredths of a degree Celsius.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TemperatureRecord {
+    pub at: RecordTime,
+    pub wrist_centi_celsius: i16,
+    pub body_centi_celsius: i16,
+}
+
 /// Heart-rate history (type 3); a zero byte is an interval without a reading.
 pub fn decode_heart_rate_history(stream: &[u8]) -> Result<Vec<HeartRateRecord>, Error> {
     Ok(byte_readings(stream)?
@@ -68,6 +89,33 @@ pub fn decode_respiration_history(stream: &[u8]) -> Result<Vec<RespirationRecord
             at,
             breaths_per_minute,
         })
+        .collect())
+}
+
+/// Blood-pressure history (type 5, feature 2): `[systolic][diastolic]`; the vendor app drops a zero value, which
+/// the sample step leaves out.
+pub fn decode_blood_pressure_history(stream: &[u8]) -> Result<Vec<BloodPressureRecord>, Error> {
+    Ok(interval_records(stream, BLOOD_PRESSURE_RECORD_LENGTH)?
+        .into_iter()
+        .map(|(at, record)| BloodPressureRecord {
+            at,
+            systolic_mmhg: record[0],
+            diastolic_mmhg: record[1],
+        })
+        .collect())
+}
+
+/// Temperature history (type 17, feature 10): `[wrist i16][body i16]` big-endian; the vendor app keeps a record
+/// only when its body value is above zero.
+pub fn decode_temperature_history(stream: &[u8]) -> Result<Vec<TemperatureRecord>, Error> {
+    Ok(interval_records(stream, TEMPERATURE_RECORD_LENGTH)?
+        .into_iter()
+        .map(|(at, record)| TemperatureRecord {
+            at,
+            wrist_centi_celsius: i16_at(record, 0),
+            body_centi_celsius: i16_at(record, 2),
+        })
+        .filter(|record| record.body_centi_celsius > 0)
         .collect())
 }
 
@@ -224,6 +272,92 @@ pub(super) fn measured_value(record: &[u8; MEASURED_RECORD_LENGTH]) -> MeasuredV
         at: unpack_time(u32::from_be_bytes(time)),
         value,
     }
+}
+
+/// A measured blood pressure, timed to the second.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MeasuredBloodPressure {
+    pub at: LocalDateTime,
+    pub systolic_mmhg: u8,
+    pub diastolic_mmhg: u8,
+}
+
+/// The measured record has one more byte on watches with feature 21; the facts do not name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MeasuredBloodPressureLayout {
+    Plain,
+    WithExtraByte,
+}
+
+impl MeasuredBloodPressureLayout {
+    pub fn for_device(device: &DeviceInfo) -> Self {
+        if device.supports(Feature::BLOOD_PRESSURE_EXTRA_BYTE) {
+            MeasuredBloodPressureLayout::WithExtraByte
+        } else {
+            MeasuredBloodPressureLayout::Plain
+        }
+    }
+
+    fn record_length(self) -> usize {
+        match self {
+            MeasuredBloodPressureLayout::Plain => MEASURED_BLOOD_PRESSURE_LENGTH,
+            MeasuredBloodPressureLayout::WithExtraByte => {
+                MEASURED_BLOOD_PRESSURE_WITH_EXTRA_BYTE_LENGTH
+            }
+        }
+    }
+}
+
+/// Measured blood-pressure history (type 133, feature 22): `[packed time][systolic][diastolic]`.
+pub fn decode_measured_blood_pressure_history(
+    stream: &[u8],
+    layout: MeasuredBloodPressureLayout,
+) -> Result<Vec<MeasuredBloodPressure>, Error> {
+    Ok(blocks(stream, layout.record_length())?
+        .into_iter()
+        .flat_map(|(_, records)| records.chunks_exact(layout.record_length()))
+        .map(|record| MeasuredBloodPressure {
+            at: unpack_time(packed_time_at(record)),
+            systolic_mmhg: record[PACKED_TIME_LENGTH],
+            diastolic_mmhg: record[PACKED_TIME_LENGTH + 1],
+        })
+        .collect())
+}
+
+/// A measured temperature, timed to the second, in hundredths of a degree Celsius.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MeasuredTemperature {
+    pub at: LocalDateTime,
+    pub wrist_centi_celsius: i16,
+    pub body_centi_celsius: i16,
+}
+
+/// Measured temperature history (type 145, feature 22): `[packed time][wrist i16][body i16]`; the vendor app keeps a
+/// record only when its body value is above zero.
+pub fn decode_measured_temperature_history(
+    stream: &[u8],
+) -> Result<Vec<MeasuredTemperature>, Error> {
+    Ok(blocks(stream, MEASURED_TEMPERATURE_LENGTH)?
+        .into_iter()
+        .flat_map(|(_, records)| records.as_chunks::<MEASURED_TEMPERATURE_LENGTH>().0)
+        .map(|record| MeasuredTemperature {
+            at: unpack_time(packed_time_at(record)),
+            wrist_centi_celsius: i16_at(record, PACKED_TIME_LENGTH),
+            body_centi_celsius: i16_at(record, PACKED_TIME_LENGTH + 2),
+        })
+        .filter(|record| record.body_centi_celsius > 0)
+        .collect())
+}
+
+fn packed_time_at(record: &[u8]) -> u32 {
+    let time = record
+        .first_chunk::<PACKED_TIME_LENGTH>()
+        .expect("every measured record starts with its packed time");
+    u32::from_be_bytes(*time)
+}
+
+fn i16_at(record: &[u8], offset: usize) -> i16 {
+    i16::from_be_bytes([record[offset], record[offset + 1]])
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -567,6 +701,119 @@ mod tests {
     fn drops_a_measured_value_of_zero() {
         assert_eq!(
             decode_measured_history(&hex("0001357d01fe00006afa878f00")),
+            Ok(vec![])
+        );
+    }
+
+    #[test]
+    fn reads_blood_pressure_history_as_systolic_then_diastolic() {
+        assert_eq!(
+            decode_blood_pressure_history(&hex("0002357d01e0000f78500000")),
+            Ok(vec![
+                BloodPressureRecord {
+                    at: at(NOVEMBER_29_2026, 480),
+                    systolic_mmhg: 120,
+                    diastolic_mmhg: 80
+                },
+                BloodPressureRecord {
+                    at: at(NOVEMBER_29_2026, 495),
+                    systolic_mmhg: 0,
+                    diastolic_mmhg: 0
+                },
+            ])
+        );
+    }
+
+    #[test]
+    fn reads_temperature_history_in_hundredths_of_a_degree() {
+        assert_eq!(
+            decode_temperature_history(&hex("0001357d01e0000f0d540e4c")),
+            Ok(vec![TemperatureRecord {
+                at: at(NOVEMBER_29_2026, 480),
+                wrist_centi_celsius: 3_412,
+                body_centi_celsius: 3_660
+            }])
+        );
+    }
+
+    #[test]
+    fn drops_a_temperature_record_whose_body_value_is_zero() {
+        assert_eq!(
+            decode_temperature_history(&hex("0001357d01e0000f0d7f0000")),
+            Ok(vec![])
+        );
+    }
+
+    const NOVEMBER_29_2026_08_30_15: LocalDateTime = LocalDateTime {
+        year: 2026,
+        month: 11,
+        day: 29,
+        hour: 8,
+        minute: 30,
+        second: 15,
+    };
+
+    #[test]
+    fn reads_a_measured_blood_pressure_with_its_own_time() {
+        assert_eq!(
+            decode_measured_blood_pressure_history(
+                &hex("0001357d000000016afa878f7850"),
+                MeasuredBloodPressureLayout::Plain
+            ),
+            Ok(vec![MeasuredBloodPressure {
+                at: NOVEMBER_29_2026_08_30_15,
+                systolic_mmhg: 120,
+                diastolic_mmhg: 80
+            }])
+        );
+    }
+
+    #[test]
+    fn steps_over_the_extra_byte_of_a_seven_byte_measured_blood_pressure() {
+        assert_eq!(
+            decode_measured_blood_pressure_history(
+                &hex("0002357d000000016afa878f78500a6afa878f76480b"),
+                MeasuredBloodPressureLayout::WithExtraByte
+            )
+            .map(|records| records[1].systolic_mmhg),
+            Ok(118)
+        );
+    }
+
+    #[test]
+    fn picks_the_seven_byte_layout_with_feature_21() {
+        assert_eq!(
+            MeasuredBloodPressureLayout::for_device(&DeviceInfo::with_features(&[
+                Feature::BLOOD_PRESSURE_EXTRA_BYTE
+            ])),
+            MeasuredBloodPressureLayout::WithExtraByte
+        );
+    }
+
+    #[test]
+    fn picks_the_six_byte_layout_without_feature_21() {
+        assert_eq!(
+            MeasuredBloodPressureLayout::for_device(&DeviceInfo::with_features(&[])),
+            MeasuredBloodPressureLayout::Plain
+        );
+    }
+
+    #[test]
+    fn reads_a_measured_temperature_with_its_own_time() {
+        assert_eq!(
+            decode_measured_temperature_history(&hex("0001357d000000016afa878f0d540e4c")),
+            Ok(vec![MeasuredTemperature {
+                at: NOVEMBER_29_2026_08_30_15,
+                wrist_centi_celsius: 3_412,
+                body_centi_celsius: 3_660
+            }])
+        );
+    }
+
+    #[test]
+    fn drops_a_measured_temperature_whose_body_value_is_zero() {
+        assert_eq!(
+            decode_measured_temperature_history(&hex("0001357d000000016afa878f0d7f0000")),
             Ok(vec![])
         );
     }
