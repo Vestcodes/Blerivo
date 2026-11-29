@@ -1,5 +1,7 @@
-use super::{SleepChange, SleepSlot};
-use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use super::{
+    HeartRateRecord, MeasuredValue, RecordTime, SleepChange, SleepSlot, Spo2Record, StepRecord,
+};
+use crate::readings::{InstantOutOfRange, Measurement, Sample, instant_sample};
 use crate::time::{UnixSeconds, UtcOffset};
 
 const SLEEP_SLOT_SECONDS: u32 = 5 * 60;
@@ -48,12 +50,105 @@ pub fn sleep_change_samples(
         .collect())
 }
 
+/// Heart-rate history (type 3) as instant samples at each record time.
+pub fn heart_rate_samples(
+    records: &[HeartRateRecord],
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    records
+        .iter()
+        .map(|record| {
+            record_sample(
+                record.at,
+                offset,
+                Measurement::HeartRate { bpm: record.bpm },
+            )
+        })
+        .collect()
+}
+
+/// SpO2 history (type 4) as instant samples at each record time.
+pub fn spo2_samples(
+    records: &[Spo2Record],
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    records
+        .iter()
+        .map(|record| {
+            let measurement = Measurement::OxygenSaturation {
+                percent: record.percent,
+            };
+            record_sample(record.at, offset, measurement)
+        })
+        .collect()
+}
+
+/// Step history (type 1) as instant counts; the facts do not say whether a count covers the interval before or
+/// after its record time.
+pub fn step_samples(
+    records: &[StepRecord],
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    records
+        .iter()
+        .map(|record| {
+            let measurement = Measurement::StepCount(u32::from(record.steps));
+            record_sample(record.at, offset, measurement)
+        })
+        .collect()
+}
+
+/// Measured heart rates (types 131 and 254) as instant samples.
+pub fn measured_heart_rate_samples(
+    values: &[MeasuredValue],
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    values
+        .iter()
+        .map(|value| {
+            instant_sample(
+                value.at,
+                offset,
+                Measurement::HeartRate { bpm: value.value },
+            )
+        })
+        .collect()
+}
+
+/// Measured SpO2 (type 132) as instant samples.
+pub fn measured_spo2_samples(
+    values: &[MeasuredValue],
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    values
+        .iter()
+        .map(|value| {
+            let measurement = Measurement::OxygenSaturation {
+                percent: value.value,
+            };
+            instant_sample(value.at, offset, measurement)
+        })
+        .collect()
+}
+
+fn record_sample(
+    at: RecordTime,
+    offset: UtcOffset,
+    measurement: Measurement,
+) -> Result<Sample, InstantOutOfRange> {
+    let instant = at.instant(offset).ok_or(InstantOutOfRange)?;
+    Ok(Sample {
+        start: instant,
+        end: instant,
+        measurement,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fitcloud::RecordTime;
     use crate::readings::SleepStage;
-    use crate::time::LocalDate;
+    use crate::time::{LocalDate, LocalDateTime};
 
     const INDIA: UtcOffset = UtcOffset { minutes: 330 };
     const NOVEMBER_28_2026: LocalDate = LocalDate {
@@ -66,6 +161,31 @@ mod tests {
         RecordTime {
             date: NOVEMBER_28_2026,
             minutes,
+        }
+    }
+
+    const NOVEMBER_28_2026_AT_23_00: UnixSeconds = UnixSeconds(1_795_887_000);
+    const NOVEMBER_29_2026_08_30_15: LocalDateTime = LocalDateTime {
+        year: 2026,
+        month: 11,
+        day: 29,
+        hour: 8,
+        minute: 30,
+        second: 15,
+    };
+
+    fn instant(at: UnixSeconds, measurement: Measurement) -> Sample {
+        Sample {
+            start: at,
+            end: at,
+            measurement,
+        }
+    }
+
+    fn measured(value: u8) -> MeasuredValue {
+        MeasuredValue {
+            at: NOVEMBER_29_2026_08_30_15,
+            value,
         }
     }
 
@@ -165,6 +285,99 @@ mod tests {
         assert_eq!(
             sleep_change_samples(&changes, UtcOffset { minutes: 0 }),
             Err(InstantOutOfRange)
+        );
+    }
+
+    #[test]
+    fn turns_a_heart_rate_record_into_an_instant_sample() {
+        let records = [HeartRateRecord {
+            at: at(1_380),
+            bpm: 72,
+        }];
+
+        assert_eq!(
+            heart_rate_samples(&records, INDIA),
+            Ok(vec![instant(
+                NOVEMBER_28_2026_AT_23_00,
+                Measurement::HeartRate { bpm: 72 }
+            )])
+        );
+    }
+
+    #[test]
+    fn turns_an_spo2_record_into_an_instant_percentage() {
+        let records = [Spo2Record {
+            at: at(1_380),
+            percent: 98,
+        }];
+
+        assert_eq!(
+            spo2_samples(&records, INDIA),
+            Ok(vec![instant(
+                NOVEMBER_28_2026_AT_23_00,
+                Measurement::OxygenSaturation { percent: 98 }
+            )])
+        );
+    }
+
+    #[test]
+    fn turns_a_step_record_into_an_instant_count() {
+        let records = [StepRecord {
+            at: at(1_380),
+            steps: 1_234,
+            distance_centimetres: None,
+            calories: None,
+            active_minutes: None,
+        }];
+
+        assert_eq!(
+            step_samples(&records, INDIA),
+            Ok(vec![instant(
+                NOVEMBER_28_2026_AT_23_00,
+                Measurement::StepCount(1_234)
+            )])
+        );
+    }
+
+    #[test]
+    fn rejects_a_record_before_1970() {
+        let records = [HeartRateRecord {
+            at: RecordTime {
+                date: LocalDate {
+                    year: 1969,
+                    month: 12,
+                    day: 31,
+                },
+                minutes: 0,
+            },
+            bpm: 72,
+        }];
+
+        assert_eq!(
+            heart_rate_samples(&records, UtcOffset { minutes: 0 }),
+            Err(InstantOutOfRange)
+        );
+    }
+
+    #[test]
+    fn turns_a_measured_heart_rate_into_an_instant_sample_to_the_second() {
+        assert_eq!(
+            measured_heart_rate_samples(&[measured(75)], INDIA),
+            Ok(vec![instant(
+                UnixSeconds(1_795_921_215),
+                Measurement::HeartRate { bpm: 75 }
+            )])
+        );
+    }
+
+    #[test]
+    fn turns_a_measured_spo2_into_an_instant_percentage() {
+        assert_eq!(
+            measured_spo2_samples(&[measured(97)], INDIA),
+            Ok(vec![instant(
+                UnixSeconds(1_795_921_215),
+                Measurement::OxygenSaturation { percent: 97 }
+            )])
         );
     }
 }
