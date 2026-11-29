@@ -130,6 +130,9 @@ fn portion(sample: Sample, start: u32, end: u32) -> Sample {
         Measurement::ActiveEnergy { joules } => Measurement::ActiveEnergy {
             joules: kept_share(joules),
         },
+        Measurement::EnergyBurned { joules } => Measurement::EnergyBurned {
+            joules: kept_share(joules),
+        },
         other => other,
     };
     Sample {
@@ -228,6 +231,23 @@ mod tests {
                 merged(
                     1,
                     sample(300, 3_600, Measurement::ActiveEnergy { joules: 460240 })
+                )
+            ])
+        );
+    }
+
+    #[test]
+    fn keeps_the_unstated_energy_of_the_uncovered_share_of_a_lower_priority_bucket() {
+        let watch = sample(0, 300, Measurement::EnergyBurned { joules: 83680 });
+        let hour = sample(0, 3_600, Measurement::EnergyBurned { joules: 502080 });
+
+        assert_eq!(
+            merge(&[vec![watch], vec![hour]]),
+            Ok(vec![
+                merged(0, watch),
+                merged(
+                    1,
+                    sample(300, 3_600, Measurement::EnergyBurned { joules: 460240 })
                 )
             ])
         );

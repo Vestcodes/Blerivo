@@ -1042,6 +1042,9 @@ const _: fn() = || {
         crate::api::readings::Measurement::ActiveEnergy { joules } => {
             let _: u32 = joules;
         }
+        crate::api::readings::Measurement::EnergyBurned { joules } => {
+            let _: u32 = joules;
+        }
         crate::api::readings::Measurement::RespiratoryRate { breaths_per_minute } => {
             let _: u8 = breaths_per_minute;
         }
@@ -1576,12 +1579,16 @@ impl SseDecode for crate::api::readings::Measurement {
                 return crate::api::readings::Measurement::ActiveEnergy { joules: var_joules };
             }
             10 => {
+                let mut var_joules = <u32>::sse_decode(deserializer);
+                return crate::api::readings::Measurement::EnergyBurned { joules: var_joules };
+            }
+            11 => {
                 let mut var_breathsPerMinute = <u8>::sse_decode(deserializer);
                 return crate::api::readings::Measurement::RespiratoryRate {
                     breaths_per_minute: var_breathsPerMinute,
                 };
             }
-            11 => {
+            12 => {
                 let mut var_bpm = <u8>::sse_decode(deserializer);
                 return crate::api::readings::Measurement::RestingHeartRate { bpm: var_bpm };
             }
@@ -2316,13 +2323,16 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::readings::Measurem
             crate::api::readings::Measurement::ActiveEnergy { joules } => {
                 [9.into_dart(), joules.into_into_dart().into_dart()].into_dart()
             }
+            crate::api::readings::Measurement::EnergyBurned { joules } => {
+                [10.into_dart(), joules.into_into_dart().into_dart()].into_dart()
+            }
             crate::api::readings::Measurement::RespiratoryRate { breaths_per_minute } => [
-                10.into_dart(),
+                11.into_dart(),
                 breaths_per_minute.into_into_dart().into_dart(),
             ]
             .into_dart(),
             crate::api::readings::Measurement::RestingHeartRate { bpm } => {
-                [11.into_dart(), bpm.into_into_dart().into_dart()].into_dart()
+                [12.into_dart(), bpm.into_into_dart().into_dart()].into_dart()
             }
             _ => {
                 unimplemented!("");
@@ -3098,12 +3108,16 @@ impl SseEncode for crate::api::readings::Measurement {
                 <i32>::sse_encode(9, serializer);
                 <u32>::sse_encode(joules, serializer);
             }
-            crate::api::readings::Measurement::RespiratoryRate { breaths_per_minute } => {
+            crate::api::readings::Measurement::EnergyBurned { joules } => {
                 <i32>::sse_encode(10, serializer);
+                <u32>::sse_encode(joules, serializer);
+            }
+            crate::api::readings::Measurement::RespiratoryRate { breaths_per_minute } => {
+                <i32>::sse_encode(11, serializer);
                 <u8>::sse_encode(breaths_per_minute, serializer);
             }
             crate::api::readings::Measurement::RestingHeartRate { bpm } => {
-                <i32>::sse_encode(11, serializer);
+                <i32>::sse_encode(12, serializer);
                 <u8>::sse_encode(bpm, serializer);
             }
             _ => {

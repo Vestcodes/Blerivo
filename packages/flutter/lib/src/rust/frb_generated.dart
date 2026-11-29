@@ -1380,10 +1380,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 9:
         return Measurement_ActiveEnergy(joules: dco_decode_u_32(raw[1]));
       case 10:
+        return Measurement_EnergyBurned(joules: dco_decode_u_32(raw[1]));
+      case 11:
         return Measurement_RespiratoryRate(
           breathsPerMinute: dco_decode_u_8(raw[1]),
         );
-      case 11:
+      case 12:
         return Measurement_RestingHeartRate(bpm: dco_decode_u_8(raw[1]));
       default:
         throw Exception("unreachable");
@@ -2113,11 +2115,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         var var_joules = sse_decode_u_32(deserializer);
         return Measurement_ActiveEnergy(joules: var_joules);
       case 10:
+        var var_joules = sse_decode_u_32(deserializer);
+        return Measurement_EnergyBurned(joules: var_joules);
+      case 11:
         var var_breathsPerMinute = sse_decode_u_8(deserializer);
         return Measurement_RespiratoryRate(
           breathsPerMinute: var_breathsPerMinute,
         );
-      case 11:
+      case 12:
         var var_bpm = sse_decode_u_8(deserializer);
         return Measurement_RestingHeartRate(bpm: var_bpm);
       default:
@@ -2871,13 +2876,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case Measurement_ActiveEnergy(joules: final joules):
         sse_encode_i_32(9, serializer);
         sse_encode_u_32(joules, serializer);
+      case Measurement_EnergyBurned(joules: final joules):
+        sse_encode_i_32(10, serializer);
+        sse_encode_u_32(joules, serializer);
       case Measurement_RespiratoryRate(
         breathsPerMinute: final breathsPerMinute,
       ):
-        sse_encode_i_32(10, serializer);
+        sse_encode_i_32(11, serializer);
         sse_encode_u_8(breathsPerMinute, serializer);
       case Measurement_RestingHeartRate(bpm: final bpm):
-        sse_encode_i_32(11, serializer);
+        sse_encode_i_32(12, serializer);
         sse_encode_u_8(bpm, serializer);
     }
   }

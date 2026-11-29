@@ -53,7 +53,7 @@ extension MeasurementPatterns on Measurement {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( Measurement_StepCount value)?  stepCount,TResult Function( Measurement_HeartRate value)?  heartRate,TResult Function( Measurement_Sleep value)?  sleep,TResult Function( Measurement_OxygenSaturation value)?  oxygenSaturation,TResult Function( Measurement_SkinTemperature value)?  skinTemperature,TResult Function( Measurement_BloodPressure value)?  bloodPressure,TResult Function( Measurement_Stress value)?  stress,TResult Function( Measurement_HeartRateVariability value)?  heartRateVariability,TResult Function( Measurement_Distance value)?  distance,TResult Function( Measurement_ActiveEnergy value)?  activeEnergy,TResult Function( Measurement_RespiratoryRate value)?  respiratoryRate,TResult Function( Measurement_RestingHeartRate value)?  restingHeartRate,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( Measurement_StepCount value)?  stepCount,TResult Function( Measurement_HeartRate value)?  heartRate,TResult Function( Measurement_Sleep value)?  sleep,TResult Function( Measurement_OxygenSaturation value)?  oxygenSaturation,TResult Function( Measurement_SkinTemperature value)?  skinTemperature,TResult Function( Measurement_BloodPressure value)?  bloodPressure,TResult Function( Measurement_Stress value)?  stress,TResult Function( Measurement_HeartRateVariability value)?  heartRateVariability,TResult Function( Measurement_Distance value)?  distance,TResult Function( Measurement_ActiveEnergy value)?  activeEnergy,TResult Function( Measurement_EnergyBurned value)?  energyBurned,TResult Function( Measurement_RespiratoryRate value)?  respiratoryRate,TResult Function( Measurement_RestingHeartRate value)?  restingHeartRate,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case Measurement_StepCount() when stepCount != null:
@@ -66,7 +66,8 @@ return bloodPressure(_that);case Measurement_Stress() when stress != null:
 return stress(_that);case Measurement_HeartRateVariability() when heartRateVariability != null:
 return heartRateVariability(_that);case Measurement_Distance() when distance != null:
 return distance(_that);case Measurement_ActiveEnergy() when activeEnergy != null:
-return activeEnergy(_that);case Measurement_RespiratoryRate() when respiratoryRate != null:
+return activeEnergy(_that);case Measurement_EnergyBurned() when energyBurned != null:
+return energyBurned(_that);case Measurement_RespiratoryRate() when respiratoryRate != null:
 return respiratoryRate(_that);case Measurement_RestingHeartRate() when restingHeartRate != null:
 return restingHeartRate(_that);case _:
   return orElse();
@@ -86,7 +87,7 @@ return restingHeartRate(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( Measurement_StepCount value)  stepCount,required TResult Function( Measurement_HeartRate value)  heartRate,required TResult Function( Measurement_Sleep value)  sleep,required TResult Function( Measurement_OxygenSaturation value)  oxygenSaturation,required TResult Function( Measurement_SkinTemperature value)  skinTemperature,required TResult Function( Measurement_BloodPressure value)  bloodPressure,required TResult Function( Measurement_Stress value)  stress,required TResult Function( Measurement_HeartRateVariability value)  heartRateVariability,required TResult Function( Measurement_Distance value)  distance,required TResult Function( Measurement_ActiveEnergy value)  activeEnergy,required TResult Function( Measurement_RespiratoryRate value)  respiratoryRate,required TResult Function( Measurement_RestingHeartRate value)  restingHeartRate,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( Measurement_StepCount value)  stepCount,required TResult Function( Measurement_HeartRate value)  heartRate,required TResult Function( Measurement_Sleep value)  sleep,required TResult Function( Measurement_OxygenSaturation value)  oxygenSaturation,required TResult Function( Measurement_SkinTemperature value)  skinTemperature,required TResult Function( Measurement_BloodPressure value)  bloodPressure,required TResult Function( Measurement_Stress value)  stress,required TResult Function( Measurement_HeartRateVariability value)  heartRateVariability,required TResult Function( Measurement_Distance value)  distance,required TResult Function( Measurement_ActiveEnergy value)  activeEnergy,required TResult Function( Measurement_EnergyBurned value)  energyBurned,required TResult Function( Measurement_RespiratoryRate value)  respiratoryRate,required TResult Function( Measurement_RestingHeartRate value)  restingHeartRate,}){
 final _that = this;
 switch (_that) {
 case Measurement_StepCount():
@@ -99,7 +100,8 @@ return bloodPressure(_that);case Measurement_Stress():
 return stress(_that);case Measurement_HeartRateVariability():
 return heartRateVariability(_that);case Measurement_Distance():
 return distance(_that);case Measurement_ActiveEnergy():
-return activeEnergy(_that);case Measurement_RespiratoryRate():
+return activeEnergy(_that);case Measurement_EnergyBurned():
+return energyBurned(_that);case Measurement_RespiratoryRate():
 return respiratoryRate(_that);case Measurement_RestingHeartRate():
 return restingHeartRate(_that);}
 }
@@ -115,7 +117,7 @@ return restingHeartRate(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( Measurement_StepCount value)?  stepCount,TResult? Function( Measurement_HeartRate value)?  heartRate,TResult? Function( Measurement_Sleep value)?  sleep,TResult? Function( Measurement_OxygenSaturation value)?  oxygenSaturation,TResult? Function( Measurement_SkinTemperature value)?  skinTemperature,TResult? Function( Measurement_BloodPressure value)?  bloodPressure,TResult? Function( Measurement_Stress value)?  stress,TResult? Function( Measurement_HeartRateVariability value)?  heartRateVariability,TResult? Function( Measurement_Distance value)?  distance,TResult? Function( Measurement_ActiveEnergy value)?  activeEnergy,TResult? Function( Measurement_RespiratoryRate value)?  respiratoryRate,TResult? Function( Measurement_RestingHeartRate value)?  restingHeartRate,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( Measurement_StepCount value)?  stepCount,TResult? Function( Measurement_HeartRate value)?  heartRate,TResult? Function( Measurement_Sleep value)?  sleep,TResult? Function( Measurement_OxygenSaturation value)?  oxygenSaturation,TResult? Function( Measurement_SkinTemperature value)?  skinTemperature,TResult? Function( Measurement_BloodPressure value)?  bloodPressure,TResult? Function( Measurement_Stress value)?  stress,TResult? Function( Measurement_HeartRateVariability value)?  heartRateVariability,TResult? Function( Measurement_Distance value)?  distance,TResult? Function( Measurement_ActiveEnergy value)?  activeEnergy,TResult? Function( Measurement_EnergyBurned value)?  energyBurned,TResult? Function( Measurement_RespiratoryRate value)?  respiratoryRate,TResult? Function( Measurement_RestingHeartRate value)?  restingHeartRate,}){
 final _that = this;
 switch (_that) {
 case Measurement_StepCount() when stepCount != null:
@@ -128,7 +130,8 @@ return bloodPressure(_that);case Measurement_Stress() when stress != null:
 return stress(_that);case Measurement_HeartRateVariability() when heartRateVariability != null:
 return heartRateVariability(_that);case Measurement_Distance() when distance != null:
 return distance(_that);case Measurement_ActiveEnergy() when activeEnergy != null:
-return activeEnergy(_that);case Measurement_RespiratoryRate() when respiratoryRate != null:
+return activeEnergy(_that);case Measurement_EnergyBurned() when energyBurned != null:
+return energyBurned(_that);case Measurement_RespiratoryRate() when respiratoryRate != null:
 return respiratoryRate(_that);case Measurement_RestingHeartRate() when restingHeartRate != null:
 return restingHeartRate(_that);case _:
   return null;
@@ -147,7 +150,7 @@ return restingHeartRate(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( int steps)?  stepCount,TResult Function( int bpm)?  heartRate,TResult Function( SleepStage stage)?  sleep,TResult Function( int percent)?  oxygenSaturation,TResult Function( int deciCelsius)?  skinTemperature,TResult Function( int systolicMmhg,  int diastolicMmhg)?  bloodPressure,TResult Function( int score)?  stress,TResult Function( int milliseconds)?  heartRateVariability,TResult Function( int meters)?  distance,TResult Function( int joules)?  activeEnergy,TResult Function( int breathsPerMinute)?  respiratoryRate,TResult Function( int bpm)?  restingHeartRate,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( int steps)?  stepCount,TResult Function( int bpm)?  heartRate,TResult Function( SleepStage stage)?  sleep,TResult Function( int percent)?  oxygenSaturation,TResult Function( int deciCelsius)?  skinTemperature,TResult Function( int systolicMmhg,  int diastolicMmhg)?  bloodPressure,TResult Function( int score)?  stress,TResult Function( int milliseconds)?  heartRateVariability,TResult Function( int meters)?  distance,TResult Function( int joules)?  activeEnergy,TResult Function( int joules)?  energyBurned,TResult Function( int breathsPerMinute)?  respiratoryRate,TResult Function( int bpm)?  restingHeartRate,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case Measurement_StepCount() when stepCount != null:
 return stepCount(_that.steps);case Measurement_HeartRate() when heartRate != null:
@@ -159,7 +162,8 @@ return bloodPressure(_that.systolicMmhg,_that.diastolicMmhg);case Measurement_St
 return stress(_that.score);case Measurement_HeartRateVariability() when heartRateVariability != null:
 return heartRateVariability(_that.milliseconds);case Measurement_Distance() when distance != null:
 return distance(_that.meters);case Measurement_ActiveEnergy() when activeEnergy != null:
-return activeEnergy(_that.joules);case Measurement_RespiratoryRate() when respiratoryRate != null:
+return activeEnergy(_that.joules);case Measurement_EnergyBurned() when energyBurned != null:
+return energyBurned(_that.joules);case Measurement_RespiratoryRate() when respiratoryRate != null:
 return respiratoryRate(_that.breathsPerMinute);case Measurement_RestingHeartRate() when restingHeartRate != null:
 return restingHeartRate(_that.bpm);case _:
   return orElse();
@@ -179,7 +183,7 @@ return restingHeartRate(_that.bpm);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( int steps)  stepCount,required TResult Function( int bpm)  heartRate,required TResult Function( SleepStage stage)  sleep,required TResult Function( int percent)  oxygenSaturation,required TResult Function( int deciCelsius)  skinTemperature,required TResult Function( int systolicMmhg,  int diastolicMmhg)  bloodPressure,required TResult Function( int score)  stress,required TResult Function( int milliseconds)  heartRateVariability,required TResult Function( int meters)  distance,required TResult Function( int joules)  activeEnergy,required TResult Function( int breathsPerMinute)  respiratoryRate,required TResult Function( int bpm)  restingHeartRate,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( int steps)  stepCount,required TResult Function( int bpm)  heartRate,required TResult Function( SleepStage stage)  sleep,required TResult Function( int percent)  oxygenSaturation,required TResult Function( int deciCelsius)  skinTemperature,required TResult Function( int systolicMmhg,  int diastolicMmhg)  bloodPressure,required TResult Function( int score)  stress,required TResult Function( int milliseconds)  heartRateVariability,required TResult Function( int meters)  distance,required TResult Function( int joules)  activeEnergy,required TResult Function( int joules)  energyBurned,required TResult Function( int breathsPerMinute)  respiratoryRate,required TResult Function( int bpm)  restingHeartRate,}) {final _that = this;
 switch (_that) {
 case Measurement_StepCount():
 return stepCount(_that.steps);case Measurement_HeartRate():
@@ -191,7 +195,8 @@ return bloodPressure(_that.systolicMmhg,_that.diastolicMmhg);case Measurement_St
 return stress(_that.score);case Measurement_HeartRateVariability():
 return heartRateVariability(_that.milliseconds);case Measurement_Distance():
 return distance(_that.meters);case Measurement_ActiveEnergy():
-return activeEnergy(_that.joules);case Measurement_RespiratoryRate():
+return activeEnergy(_that.joules);case Measurement_EnergyBurned():
+return energyBurned(_that.joules);case Measurement_RespiratoryRate():
 return respiratoryRate(_that.breathsPerMinute);case Measurement_RestingHeartRate():
 return restingHeartRate(_that.bpm);}
 }
@@ -207,7 +212,7 @@ return restingHeartRate(_that.bpm);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( int steps)?  stepCount,TResult? Function( int bpm)?  heartRate,TResult? Function( SleepStage stage)?  sleep,TResult? Function( int percent)?  oxygenSaturation,TResult? Function( int deciCelsius)?  skinTemperature,TResult? Function( int systolicMmhg,  int diastolicMmhg)?  bloodPressure,TResult? Function( int score)?  stress,TResult? Function( int milliseconds)?  heartRateVariability,TResult? Function( int meters)?  distance,TResult? Function( int joules)?  activeEnergy,TResult? Function( int breathsPerMinute)?  respiratoryRate,TResult? Function( int bpm)?  restingHeartRate,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( int steps)?  stepCount,TResult? Function( int bpm)?  heartRate,TResult? Function( SleepStage stage)?  sleep,TResult? Function( int percent)?  oxygenSaturation,TResult? Function( int deciCelsius)?  skinTemperature,TResult? Function( int systolicMmhg,  int diastolicMmhg)?  bloodPressure,TResult? Function( int score)?  stress,TResult? Function( int milliseconds)?  heartRateVariability,TResult? Function( int meters)?  distance,TResult? Function( int joules)?  activeEnergy,TResult? Function( int joules)?  energyBurned,TResult? Function( int breathsPerMinute)?  respiratoryRate,TResult? Function( int bpm)?  restingHeartRate,}) {final _that = this;
 switch (_that) {
 case Measurement_StepCount() when stepCount != null:
 return stepCount(_that.steps);case Measurement_HeartRate() when heartRate != null:
@@ -219,7 +224,8 @@ return bloodPressure(_that.systolicMmhg,_that.diastolicMmhg);case Measurement_St
 return stress(_that.score);case Measurement_HeartRateVariability() when heartRateVariability != null:
 return heartRateVariability(_that.milliseconds);case Measurement_Distance() when distance != null:
 return distance(_that.meters);case Measurement_ActiveEnergy() when activeEnergy != null:
-return activeEnergy(_that.joules);case Measurement_RespiratoryRate() when respiratoryRate != null:
+return activeEnergy(_that.joules);case Measurement_EnergyBurned() when energyBurned != null:
+return energyBurned(_that.joules);case Measurement_RespiratoryRate() when respiratoryRate != null:
 return respiratoryRate(_that.breathsPerMinute);case Measurement_RestingHeartRate() when restingHeartRate != null:
 return restingHeartRate(_that.bpm);case _:
   return null;
@@ -562,6 +568,40 @@ int get hashCode {
 @override
 String toString() {
     return 'Measurement.activeEnergy(joules: $joules)';
+}
+
+
+}
+
+
+
+
+/// @nodoc
+
+
+class Measurement_EnergyBurned extends Measurement {
+  const Measurement_EnergyBurned({required this.joules}): super._();
+  
+
+ final  int joules;
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is Measurement_EnergyBurned&&(identical(other.joules, joules) || other.joules == joules));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,joules);
+}
+
+@override
+String toString() {
+    return 'Measurement.energyBurned(joules: $joules)';
 }
 
 

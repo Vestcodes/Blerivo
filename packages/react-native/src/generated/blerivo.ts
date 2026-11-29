@@ -563,6 +563,7 @@ export enum Measurement_Tags {
     HeartRateVariability = "HeartRateVariability",
     Distance = "Distance",
     ActiveEnergy = "ActiveEnergy",
+    EnergyBurned = "EnergyBurned",
     RespiratoryRate = "RespiratoryRate",
     RestingHeartRate = "RestingHeartRate"
 }
@@ -893,6 +894,41 @@ inner: {joules: number }): ActiveEnergy_ {
 
     }
 
+    type EnergyBurned__interface = {
+        tag: Measurement_Tags.EnergyBurned;
+        inner: 
+Readonly<{joules: number}>
+    };
+    /**
+     * Energy burned over the sample's interval, in joules, where the watch does not say
+     * whether it is active or total energy.
+     */
+    class EnergyBurned_ extends UniffiEnum implements EnergyBurned__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "Measurement";
+        readonly tag = Measurement_Tags.EnergyBurned;
+        readonly inner: 
+Readonly<{joules: number}>;
+        constructor(
+inner: {joules: number }) {
+            super("Measurement", "EnergyBurned");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {joules: number }): EnergyBurned_ {
+            return new EnergyBurned_(inner);
+        }
+
+        static instanceOf(obj: any): obj is EnergyBurned_ {
+            return obj.tag === Measurement_Tags.EnergyBurned;
+        }
+
+    }
+
     type RespiratoryRate__interface = {
         tag: Measurement_Tags.RespiratoryRate;
         inner: 
@@ -977,13 +1013,14 @@ inner: {bpm: number }): RestingHeartRate_ {
   HeartRateVariability: HeartRateVariability_, 
   Distance: Distance_, 
   ActiveEnergy: ActiveEnergy_, 
+  EnergyBurned: EnergyBurned_, 
   RespiratoryRate: RespiratoryRate_, 
   RestingHeartRate: RestingHeartRate_
     });
 
 })();
 export type Measurement = InstanceType<
-    typeof Measurement['StepCount' | 'HeartRate' | 'Sleep' | 'OxygenSaturation' | 'SkinTemperature' | 'BloodPressure' | 'Stress' | 'HeartRateVariability' | 'Distance' | 'ActiveEnergy' | 'RespiratoryRate' | 'RestingHeartRate']
+    typeof Measurement['StepCount' | 'HeartRate' | 'Sleep' | 'OxygenSaturation' | 'SkinTemperature' | 'BloodPressure' | 'Stress' | 'HeartRateVariability' | 'Distance' | 'ActiveEnergy' | 'EnergyBurned' | 'RespiratoryRate' | 'RestingHeartRate']
 >;
 
 // FfiConverter for enum Measurement
@@ -1002,8 +1039,9 @@ const FfiConverterTypeMeasurement = (() => {
                 case 8: return new Measurement.HeartRateVariability({milliseconds: FfiConverterUInt16.readFromCursor(c) });
                 case 9: return new Measurement.Distance({meters: FfiConverterUInt32.readFromCursor(c) });
                 case 10: return new Measurement.ActiveEnergy({joules: FfiConverterUInt32.readFromCursor(c) });
-                case 11: return new Measurement.RespiratoryRate({breathsPerMinute: FfiConverterUInt8.readFromCursor(c) });
-                case 12: return new Measurement.RestingHeartRate({bpm: FfiConverterUInt8.readFromCursor(c) });
+                case 11: return new Measurement.EnergyBurned({joules: FfiConverterUInt32.readFromCursor(c) });
+                case 12: return new Measurement.RespiratoryRate({breathsPerMinute: FfiConverterUInt8.readFromCursor(c) });
+                case 13: return new Measurement.RestingHeartRate({bpm: FfiConverterUInt8.readFromCursor(c) });
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
@@ -1070,14 +1108,20 @@ const FfiConverterTypeMeasurement = (() => {
                     FfiConverterUInt32.writeIntoCursor(inner.joules, c);
                     return;
                 }
-                case Measurement_Tags.RespiratoryRate: {
+                case Measurement_Tags.EnergyBurned: {
                     c.writeI32(11);
+                    const inner = value.inner;
+                    FfiConverterUInt32.writeIntoCursor(inner.joules, c);
+                    return;
+                }
+                case Measurement_Tags.RespiratoryRate: {
+                    c.writeI32(12);
                     const inner = value.inner;
                     FfiConverterUInt8.writeIntoCursor(inner.breathsPerMinute, c);
                     return;
                 }
                 case Measurement_Tags.RestingHeartRate: {
-                    c.writeI32(12);
+                    c.writeI32(13);
                     const inner = value.inner;
                     FfiConverterUInt8.writeIntoCursor(inner.bpm, c);
                     return;
@@ -1145,6 +1189,12 @@ const FfiConverterTypeMeasurement = (() => {
                     return size;
                 }
                 case Measurement_Tags.ActiveEnergy: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterUInt32.allocationSize(inner.joules);
+                    return size;
+                }
+                case Measurement_Tags.EnergyBurned: {
                     const inner = value.inner;
                     let size = 4;
                     size += FfiConverterUInt32.allocationSize(inner.joules);
