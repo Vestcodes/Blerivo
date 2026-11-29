@@ -1,6 +1,6 @@
 use super::fields::{has_field, require_exact_length, require_length, u16_le, u32_le};
 use super::{Error, Request, encode_frame};
-use crate::readings::{Measurement, Sample, SleepStage};
+use crate::readings::{Measurement, Sample, SleepStage, divide_rounding_half_up};
 use crate::time::UnixSeconds;
 
 const DATA_COUNTS: u8 = 0x52;
@@ -25,6 +25,7 @@ const HEART_RATE_RECORD_LENGTH: usize = 7;
 const STRESS_RECORD_LENGTH: usize = 10;
 const STRESS_SPO2_OFFSET: usize = 10;
 const NO_READING: u16 = 0;
+const CALORIES_PER_KILOCALORIE: u32 = 1_000;
 
 /// Stored record counts; older watches send only the first two.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -229,9 +230,20 @@ pub(super) fn record_time(payload: &[u8]) -> UnixSeconds {
 }
 
 impl SportRecord {
-    /// The record's time marks its end and its start is not documented, so its steps fall at that instant.
-    pub fn sample(&self) -> Sample {
-        instant(self.at, Measurement::StepCount(self.steps))
+    /// The record's time marks its end and its start is not documented, so its readings fall at that instant.
+    pub fn samples(&self) -> Vec<Sample> {
+        [
+            Measurement::StepCount(self.steps),
+            Measurement::Distance {
+                meters: self.distance_metres,
+            },
+            Measurement::ActiveEnergy {
+                kilocalories: divide_rounding_half_up(self.calories, CALORIES_PER_KILOCALORIE),
+            },
+        ]
+        .into_iter()
+        .map(|measurement| instant(self.at, measurement))
+        .collect()
     }
 }
 
@@ -564,21 +576,51 @@ mod tests {
         );
     }
 
-    #[test]
-    fn places_a_sport_record_s_steps_at_its_time() {
-        let record = SportRecord {
+    fn sport_record(calories: u32) -> SportRecord {
+        SportRecord {
             index: 1,
             at: NOVEMBER_29_2026_08_00,
             steps: 1_234,
-            calories: 56_000,
+            calories,
             distance_metres: 890,
             sport_minutes: None,
             average_heart_rate: None,
             sport_type: None,
-        };
+        }
+    }
 
+    fn measurements(record: &SportRecord) -> Vec<Measurement> {
+        record
+            .samples()
+            .into_iter()
+            .map(|sample| sample.measurement)
+            .collect()
+    }
+
+    #[test]
+    fn reads_a_sport_record_as_steps_distance_and_energy() {
         assert_eq!(
-            record.sample(),
+            measurements(&sport_record(56_000)),
+            vec![
+                Measurement::StepCount(1_234),
+                Measurement::Distance { meters: 890 },
+                Measurement::ActiveEnergy { kilocalories: 56 },
+            ]
+        );
+    }
+
+    #[test]
+    fn rounds_small_calories_half_up_to_kilocalories() {
+        assert_eq!(
+            measurements(&sport_record(56_500))[2],
+            Measurement::ActiveEnergy { kilocalories: 57 }
+        );
+    }
+
+    #[test]
+    fn places_a_sport_record_s_readings_at_its_time() {
+        assert_eq!(
+            sport_record(56_000).samples()[0],
             Sample {
                 start: NOVEMBER_29_2026_08_00,
                 end: NOVEMBER_29_2026_08_00,

@@ -166,7 +166,7 @@ impl HistorySync {
         match history {
             History::Sport => {
                 let record = decode_sport_record(payload)?;
-                Ok((record.index, vec![record.sample()]))
+                Ok((record.index, record.samples()))
             }
             History::HeartRate => {
                 let record = decode_heart_rate_record(payload)?;
