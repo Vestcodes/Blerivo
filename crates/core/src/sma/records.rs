@@ -1,5 +1,7 @@
 use super::{Error, KeyFlag, request_frame};
-use crate::readings::{InstantOutOfRange, Measurement, Sample, divide_rounding_half_up};
+use crate::readings::{
+    InstantOutOfRange, Measurement, Sample, divide_rounding_half_up, joules_from_kilocalorie_parts,
+};
 use crate::time::{UnixSeconds, UtcOffset};
 
 const DATA_COMMAND: u8 = 0x05;
@@ -172,7 +174,7 @@ impl DailyTotals {
     fn since(&self, baseline: DailyTotals) -> Vec<Measurement> {
         let calories =
             increase(self.calories, baseline.calories).map(|calories| Measurement::ActiveEnergy {
-                kilocalories: divide_rounding_half_up(calories, TEN_THOUSANDTHS_PER_UNIT),
+                joules: joules_from_kilocalorie_parts(calories, TEN_THOUSANDTHS_PER_UNIT),
             });
         let distance =
             increase(self.distance, baseline.distance).map(|distance| Measurement::Distance {
@@ -841,7 +843,7 @@ mod tests {
                 interval(MIDNIGHT_INSTANT, Measurement::Distance { meters: 800 }),
                 interval(
                     MIDNIGHT_INSTANT,
-                    Measurement::ActiveEnergy { kilocalories: 25 }
+                    Measurement::ActiveEnergy { joules: 104600 }
                 ),
             ])
         );
@@ -858,7 +860,7 @@ mod tests {
                 interval(SEVEN_AM_INSTANT, Measurement::Distance { meters: 150 }),
                 interval(
                     SEVEN_AM_INSTANT,
-                    Measurement::ActiveEnergy { kilocalories: 6 }
+                    Measurement::ActiveEnergy { joules: 23012 }
                 ),
             ])
         );
@@ -875,7 +877,7 @@ mod tests {
                 .map(|samples| samples.iter().map(|sample| sample.measurement).collect()),
             Ok(vec![
                 Measurement::Distance { meters: 0 },
-                Measurement::ActiveEnergy { kilocalories: 1 },
+                Measurement::ActiveEnergy { joules: 2092 },
             ])
         );
     }
@@ -889,7 +891,7 @@ mod tests {
             record.totals_since(Some(previous), INDIA),
             Ok(vec![interval(
                 SEVEN_AM_INSTANT,
-                Measurement::ActiveEnergy { kilocalories: 6 }
+                Measurement::ActiveEnergy { joules: 23012 }
             )])
         );
     }

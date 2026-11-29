@@ -2,14 +2,13 @@ use super::history::History;
 use super::samples::{minute_samples, minutes_from};
 use crate::jstyle::{Error, HistoryBatch, decode_history};
 use crate::readings::{
-    InstantOutOfRange, Measurement, Sample, SlotReading, StepSample, divide_rounding_half_up,
+    InstantOutOfRange, Measurement, Sample, SlotReading, StepSample, joules_from_calories,
     slot_samples,
 };
 use crate::time::{LocalDateTime, LocalDay, MinuteOfDay, UtcOffset};
 
 const MINUTES_PER_RECORD: usize = 10;
 const RECORD_SLOT_MINUTES: u16 = 10;
-const CAL_PER_KILOCALORIE: u32 = 1_000;
 const STEPS_VALUES_LENGTH: usize = 16;
 const CAL_PER_HUNDREDTH_KCAL: u32 = 10;
 const METRES_PER_HUNDREDTH_KM: u32 = 10;
@@ -66,7 +65,7 @@ impl StepsRecord {
                 meters: self.distance_metres,
             },
             Measurement::ActiveEnergy {
-                kilocalories: divide_rounding_half_up(self.calories_cal, CAL_PER_KILOCALORIE),
+                joules: joules_from_calories(self.calories_cal),
             },
         ]
         .map(|measurement| RecordTotal {
@@ -180,19 +179,19 @@ mod tests {
             total_samples_of(record),
             Ok(vec![
                 ten_minutes(Measurement::Distance { meters: 2_000 }),
-                ten_minutes(Measurement::ActiveEnergy { kilocalories: 12 }),
+                ten_minutes(Measurement::ActiveEnergy { joules: 51631 }),
             ])
         );
     }
 
     #[test]
-    fn rounds_half_a_kilocalorie_up() {
+    fn converts_half_a_kilocalorie_to_joules() {
         let mut record = decode_steps(&STEPS_RECORD).unwrap().records[0];
         record.calories_cal = 12_500;
 
         assert_eq!(
             total_samples_of(record).map(|samples| samples[1].measurement),
-            Ok(Measurement::ActiveEnergy { kilocalories: 13 })
+            Ok(Measurement::ActiveEnergy { joules: 52300 })
         );
     }
 }

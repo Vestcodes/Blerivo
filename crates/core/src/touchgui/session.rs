@@ -859,15 +859,11 @@ mod tests {
         let spo2 = |percent| Measurement::OxygenSaturation { percent };
         let heart_rate = |start, bpm| sample(start, start, Measurement::HeartRate { bpm });
         let resting = |start, end| sample(start, end, Measurement::RestingHeartRate { bpm: 58 });
-        let slot = |start, seconds, steps, meters, kilocalories| {
+        let slot = |start, seconds, steps, meters, joules| {
             [
                 sample(start, start + seconds, Measurement::StepCount(steps)),
                 sample(start, start + seconds, Measurement::Distance { meters }),
-                sample(
-                    start,
-                    start + seconds,
-                    Measurement::ActiveEnergy { kilocalories },
-                ),
+                sample(start, start + seconds, Measurement::ActiveEnergy { joules }),
             ]
         };
         let stress = |at, score| sample(at, at, Measurement::Stress { score });
@@ -882,8 +878,8 @@ mod tests {
                     heart_rate(1_795_915_800, 70),
                     resting(1_795_890_600, 1_795_977_000),
                 ],
-                slot(1_795_912_200, 900, 120, 85, 7).to_vec(),
-                slot(1_795_913_100, 900, 300, 210, 12).to_vec(),
+                slot(1_795_912_200, 900, 120, 85, 29_288).to_vec(),
+                slot(1_795_913_100, 900, 300, 210, 50_208).to_vec(),
                 vec![
                     light_sleep(1_795_910_400, 1_795_912_800),
                     sample(

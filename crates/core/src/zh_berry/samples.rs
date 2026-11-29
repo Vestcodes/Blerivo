@@ -2,7 +2,7 @@ use std::ops::{RangeFrom, RangeInclusive};
 
 use super::Error;
 use super::records::{DailyActivity, HeartRateDay, Spo2Day, SpotSpo2, StressDay};
-use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use crate::readings::{InstantOutOfRange, Measurement, Sample, joules_from_kilocalories};
 use crate::time::{LocalDay, UtcOffset};
 use crate::zh_common::DaySlots;
 
@@ -30,7 +30,9 @@ impl DailyActivity {
                 meters,
             })?,
             hourly_samples(day, &self.hourly_calories, |kilocalories| {
-                Measurement::ActiveEnergy { kilocalories }
+                Measurement::ActiveEnergy {
+                    joules: joules_from_kilocalories(kilocalories),
+                }
             })?,
         ]
         .concat())
@@ -238,7 +240,7 @@ mod tests {
                 1_795_973_400,
                 1_795_977_000,
                 Measurement::ActiveEnergy {
-                    kilocalories: 65_535
+                    joules: 274_198_440
                 }
             )])
         );
@@ -265,7 +267,7 @@ mod tests {
             [
                 std::mem::discriminant(&Measurement::StepCount(0)),
                 std::mem::discriminant(&Measurement::Distance { meters: 0 }),
-                std::mem::discriminant(&Measurement::ActiveEnergy { kilocalories: 0 }),
+                std::mem::discriminant(&Measurement::ActiveEnergy { joules: 0 }),
             ]
         );
     }

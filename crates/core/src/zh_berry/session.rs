@@ -1046,12 +1046,12 @@ mod tests {
                 sample(
                     1_795_915_800,
                     1_795_919_400,
-                    Measurement::ActiveEnergy { kilocalories: 60 }
+                    Measurement::ActiveEnergy { joules: 251_040 }
                 ),
                 sample(
                     1_795_919_400,
                     1_795_923_000,
-                    Measurement::ActiveEnergy { kilocalories: 20 }
+                    Measurement::ActiveEnergy { joules: 83_680 }
                 ),
                 sample(
                     1_795_888_800,

@@ -44,9 +44,9 @@ pub enum Measurement {
     Distance {
         meters: u32,
     },
-    /// Active energy burned over the sample's interval, in kilocalories.
+    /// Active energy burned over the sample's interval, in joules.
     ActiveEnergy {
-        kilocalories: u32,
+        joules: u32,
     },
     /// Breaths per minute.
     RespiratoryRate {
@@ -116,9 +116,7 @@ impl From<core::Measurement> for Measurement {
                 Measurement::HeartRateVariability { milliseconds }
             }
             core::Measurement::Distance { meters } => Measurement::Distance { meters },
-            core::Measurement::ActiveEnergy { kilocalories } => {
-                Measurement::ActiveEnergy { kilocalories }
-            }
+            core::Measurement::ActiveEnergy { joules } => Measurement::ActiveEnergy { joules },
             core::Measurement::RespiratoryRate { breaths_per_minute } => {
                 Measurement::RespiratoryRate { breaths_per_minute }
             }
@@ -151,9 +149,7 @@ impl From<Measurement> for core::Measurement {
                 core::Measurement::HeartRateVariability { milliseconds }
             }
             Measurement::Distance { meters } => core::Measurement::Distance { meters },
-            Measurement::ActiveEnergy { kilocalories } => {
-                core::Measurement::ActiveEnergy { kilocalories }
-            }
+            Measurement::ActiveEnergy { joules } => core::Measurement::ActiveEnergy { joules },
             Measurement::RespiratoryRate { breaths_per_minute } => {
                 core::Measurement::RespiratoryRate { breaths_per_minute }
             }
@@ -213,7 +209,7 @@ mod tests {
 
     #[test]
     fn keeps_active_energy_both_ways() {
-        let energy = Measurement::ActiveEnergy { kilocalories: 85 };
+        let energy = Measurement::ActiveEnergy { joules: 85 };
 
         assert_eq!(round_trip(energy), energy);
     }

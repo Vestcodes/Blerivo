@@ -1,5 +1,5 @@
 use super::records::{ActivityItem, OffsetValue};
-use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use crate::readings::{InstantOutOfRange, Measurement, Sample, joules_from_kilocalories};
 use crate::time::{LocalDay, UnixSeconds};
 
 const OFFSETS_WITHOUT_SAMPLE: [u8; 2] = [0, 255];
@@ -119,7 +119,7 @@ pub(super) fn activity_samples(
                     meters: u32::from(item.distance_meters),
                 }),
                 slot(Measurement::ActiveEnergy {
-                    kilocalories: u32::from(item.activity_kilocalories),
+                    joules: joules_from_kilocalories(item.activity_kilocalories.into()),
                 }),
             ])
         })
@@ -286,7 +286,7 @@ mod tests {
             Ok(Sample {
                 start: UnixSeconds(1_795_890_600),
                 end: UnixSeconds(1_795_891_500),
-                measurement: Measurement::ActiveEnergy { kilocalories: 15 },
+                measurement: Measurement::ActiveEnergy { joules: 62_760 },
             })
         );
     }
@@ -298,7 +298,7 @@ mod tests {
                 .map(|samples| (samples[1].measurement, samples[2].measurement)),
             Ok((
                 Measurement::Distance { meters: 65_535 },
-                Measurement::ActiveEnergy { kilocalories: 255 }
+                Measurement::ActiveEnergy { joules: 1_066_920 }
             ))
         );
     }

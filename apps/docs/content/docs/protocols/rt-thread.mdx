@@ -33,7 +33,7 @@ Besides `settings` and `saved_state`:
 ## Limits
 
 - The session uses the SDK's BLE mode; NoiseFit itself talks to these watches over classic Bluetooth SPP.
-- Distance and active energy come per minute from the motion records; the energy is rounded to whole kilocalories each minute.
+- Distance and active energy come per minute from the motion records; the energy is converted to joules each minute, so minutes under a kilocalorie keep their energy.
 - A stress of 0 means no value and is skipped, as is a stress above 100.
 - Resting heart rate is not synced: the vendor says nothing about it.
 - The saved state carries the sync checkpoint, so the next sync continues where this one stopped.

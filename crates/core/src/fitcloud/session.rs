@@ -783,10 +783,10 @@ mod tests {
             Ok(vec![
                 at(1_795_919_400, Measurement::StepCount(100)),
                 at(1_795_919_400, Measurement::Distance { meters: 3 }),
-                at(1_795_919_400, Measurement::ActiveEnergy { kilocalories: 2 }),
+                at(1_795_919_400, Measurement::ActiveEnergy { joules: 6276 }),
                 at(1_795_921_200, Measurement::StepCount(250)),
                 at(1_795_921_200, Measurement::Distance { meters: 1 }),
-                at(1_795_921_200, Measurement::ActiveEnergy { kilocalories: 0 }),
+                at(1_795_921_200, Measurement::ActiveEnergy { joules: 2088 }),
                 sample(1_795_893_900, 1_795_894_200, sleep(SleepStage::Light)),
                 sample(1_795_894_200, 1_795_894_500, sleep(SleepStage::Deep)),
                 sample(1_795_894_500, 1_795_894_800, sleep(SleepStage::Awake)),

@@ -594,13 +594,13 @@ mod tests {
                 sample(
                     1_795_919_400,
                     1_795_920_300,
-                    Measurement::ActiveEnergy { kilocalories: 1 }
+                    Measurement::ActiveEnergy { joules: 4184 }
                 ),
                 sample(1_795_920_300, 1_795_921_200, Measurement::StepCount(50)),
                 sample(
                     1_795_920_300,
                     1_795_921_200,
-                    Measurement::ActiveEnergy { kilocalories: 1 }
+                    Measurement::ActiveEnergy { joules: 2092 }
                 ),
                 sample(
                     1_795_887_000,

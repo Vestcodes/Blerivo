@@ -2,7 +2,7 @@ use serde_json::Value;
 
 use super::json::parse_json;
 use super::{Error, Ubjson, decode_ubjson, encode_request, encode_ubjson};
-use crate::readings::{Measurement, Sample, SleepStage};
+use crate::readings::{Measurement, Sample, SleepStage, joules_from_calories};
 use crate::time::UnixSeconds;
 
 const QUERY_COUNT: &str = "tsdb_query_count";
@@ -10,7 +10,6 @@ const QUERY: &str = "tsdb_query";
 const FOUND: i64 = 0;
 const ALL_RECORDS: i64 = -1;
 const SECONDS_PER_MINUTE: u32 = 60;
-const CALORIES_PER_KILOCALORIE: u32 = 1_000;
 const LOWEST_STRESS_SCORE: u8 = 1;
 const HIGHEST_STRESS_SCORE: u8 = 100;
 
@@ -278,7 +277,7 @@ pub fn decode_workout(record: &TsdbRecord) -> Result<WorkoutSummary, Error> {
     })
 }
 
-/// Per-minute steps, then distance in metres, then active energy in kilocalories (rounded half up).
+/// Per-minute steps, then distance in metres, then active energy in joules.
 pub fn motion_samples(motion: &MotionMinutes) -> Vec<Sample> {
     let steps = minute_samples(motion, &motion.steps, Measurement::StepCount);
     let distance = minute_samples(motion, &motion.distance, |meters| Measurement::Distance {
@@ -286,7 +285,7 @@ pub fn motion_samples(motion: &MotionMinutes) -> Vec<Sample> {
     });
     let energy = minute_samples(motion, &motion.calories, |calories| {
         Measurement::ActiveEnergy {
-            kilocalories: kilocalories_from(calories),
+            joules: joules_from_calories(calories),
         }
     });
     steps.chain(distance).chain(energy).collect()
@@ -305,11 +304,6 @@ fn minute_samples<'a>(
             end: UnixSeconds(start + SECONDS_PER_MINUTE),
             measurement: measurement(*value),
         })
-}
-
-fn kilocalories_from(calories: u32) -> u32 {
-    let half = CALORIES_PER_KILOCALORIE / 2;
-    calories.saturating_add(half) / CALORIES_PER_KILOCALORIE
 }
 
 /// Scores 1 to 100 as instant samples; 0 means no reading and larger scores are not a score.
@@ -704,29 +698,27 @@ mod tests {
     }
 
     #[test]
-    fn turns_motion_calories_into_kilocalories_rounded_half_up() {
+    fn turns_motion_calories_into_joules() {
         let samples = motion_samples(&motion_of(vec![499, 500, 1_499, 1_500], vec![]));
 
         assert_eq!(
             measurements(samples)[1..],
             [
-                Measurement::ActiveEnergy { kilocalories: 0 },
-                Measurement::ActiveEnergy { kilocalories: 1 },
-                Measurement::ActiveEnergy { kilocalories: 1 },
-                Measurement::ActiveEnergy { kilocalories: 2 },
+                Measurement::ActiveEnergy { joules: 2088 },
+                Measurement::ActiveEnergy { joules: 2092 },
+                Measurement::ActiveEnergy { joules: 6272 },
+                Measurement::ActiveEnergy { joules: 6276 },
             ]
         );
     }
 
     #[test]
-    fn keeps_the_largest_calorie_count_from_overflowing() {
+    fn saturates_the_largest_calorie_count() {
         let samples = motion_samples(&motion_of(vec![u32::MAX], vec![]));
 
         assert_eq!(
             samples[1].measurement,
-            Measurement::ActiveEnergy {
-                kilocalories: 4_294_967
-            }
+            Measurement::ActiveEnergy { joules: u32::MAX }
         );
     }
 

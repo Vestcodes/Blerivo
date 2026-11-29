@@ -844,21 +844,21 @@ mod tests {
                 sample(
                     MIDNIGHT,
                     SEVEN_AM,
-                    Measurement::ActiveEnergy { kilocalories: 25 }
+                    Measurement::ActiveEnergy { joules: 104600 }
                 ),
                 sample(SEVEN_AM, EIGHT_AM, Measurement::StepCount(200)),
                 sample(SEVEN_AM, EIGHT_AM, Measurement::Distance { meters: 150 }),
                 sample(
                     SEVEN_AM,
                     EIGHT_AM,
-                    Measurement::ActiveEnergy { kilocalories: 6 }
+                    Measurement::ActiveEnergy { joules: 23012 }
                 ),
                 sample(EIGHT_AM, NINE_AM, Measurement::StepCount(300)),
                 sample(EIGHT_AM, NINE_AM, Measurement::Distance { meters: 250 }),
                 sample(
                     EIGHT_AM,
                     NINE_AM,
-                    Measurement::ActiveEnergy { kilocalories: 7 }
+                    Measurement::ActiveEnergy { joules: 28033 }
                 ),
                 sample(1_795_887_000, 1_795_887_900, sleep(SleepStage::Light)),
                 sample(1_795_887_900, 1_795_897_800, sleep(SleepStage::Deep)),

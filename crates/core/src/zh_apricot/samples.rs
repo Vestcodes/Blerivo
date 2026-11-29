@@ -3,7 +3,7 @@ use std::ops::{RangeFrom, RangeInclusive};
 use super::Error;
 use super::records::{DailyActivity, HeartRateDay};
 use super::vitals::{ContinuousSpo2Day, StressDay, TemperatureDay};
-use crate::readings::{Measurement, Sample};
+use crate::readings::{Measurement, Sample, joules_from_kilocalories};
 use crate::time::UtcOffset;
 use crate::zh_common::DaySlots;
 
@@ -38,7 +38,9 @@ impl DailyActivity {
                 offset,
                 self.calorie_slot_length,
                 &self.calories,
-                |kilocalories| Measurement::ActiveEnergy { kilocalories },
+                |kilocalories| Measurement::ActiveEnergy {
+                    joules: joules_from_kilocalories(kilocalories),
+                },
             )?,
         ]
         .concat())
@@ -214,7 +216,7 @@ mod tests {
             Ok(sample(
                 1_795_890_600,
                 1_795_897_800,
-                Measurement::ActiveEnergy { kilocalories: 5 }
+                Measurement::ActiveEnergy { joules: 20_920 }
             ))
         );
     }

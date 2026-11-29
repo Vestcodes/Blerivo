@@ -43,7 +43,7 @@ WatchSession::zh_berry_ring(settings, saved_state)
 ## Limits
 
 - Watches are Android only: they talk over classic Bluetooth SPP. Feed the socket in as characteristic 1101 of service 1101: `Connected` when it opens, writes as bytes, reads as `Notified`.
-- Distance and active energy come from the hourly arrays of the daily record, in metres and kilocalories, for watches and rings alike. Hours with none are left out, and the day sums are not emitted.
+- Distance and active energy come from the hourly arrays of the daily record, in metres and joules, for watches and rings alike. Hours with none are left out, and the day sums are not emitted.
 - The resting heart rate is the one in the heart rate record and covers that whole day. A value of 0 or 255 is read as none.
 - Stress scores run 1 to 100; anything above 100 is skipped.
 - Respiratory rate is not emitted: the sleep record's average has no settled unit.

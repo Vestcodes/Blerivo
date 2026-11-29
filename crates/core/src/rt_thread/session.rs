@@ -824,17 +824,17 @@ mod tests {
                 sample(
                     1_795_915_740,
                     1_795_915_800,
-                    Measurement::ActiveEnergy { kilocalories: 1 }
+                    Measurement::ActiveEnergy { joules: 2092 }
                 ),
                 sample(
                     1_795_915_800,
                     1_795_915_860,
-                    Measurement::ActiveEnergy { kilocalories: 0 }
+                    Measurement::ActiveEnergy { joules: 0 }
                 ),
                 sample(
                     1_795_915_860,
                     1_795_915_920,
-                    Measurement::ActiveEnergy { kilocalories: 1 }
+                    Measurement::ActiveEnergy { joules: 2510 }
                 ),
                 sample(1_795_919_340, 1_795_919_400, Measurement::StepCount(5)),
                 sample(
@@ -845,7 +845,7 @@ mod tests {
                 sample(
                     1_795_919_340,
                     1_795_919_400,
-                    Measurement::ActiveEnergy { kilocalories: 0 }
+                    Measurement::ActiveEnergy { joules: 1046 }
                 ),
                 sample(
                     1_795_924_800,

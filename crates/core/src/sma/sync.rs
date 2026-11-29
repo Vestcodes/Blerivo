@@ -548,7 +548,7 @@ mod tests {
             Some(vec![
                 hour(Measurement::StepCount(0)),
                 hour(Measurement::Distance { meters: 150 }),
-                hour(Measurement::ActiveEnergy { kilocalories: 6 }),
+                hour(Measurement::ActiveEnergy { joules: 23012 }),
             ])
         );
     }
