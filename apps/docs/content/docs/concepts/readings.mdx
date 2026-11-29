@@ -18,6 +18,7 @@ the watch's local times with the UTC offset from the sync settings.
 | `StepCount` | Steps in the interval |
 | `Distance` | Metres walked or run in the interval |
 | `ActiveEnergy` | Joules burned by activity in the interval |
+| `EnergyBurned` | Joules burned in the interval; the watch does not say if active or total |
 | `HeartRate` | Beats per minute |
 | `RestingHeartRate` | Beats per minute at rest, usually for a whole day |
 | `HeartRateVariability` | Milliseconds |
@@ -30,6 +31,12 @@ the watch's local times with the UTC offset from the sync settings.
 
 A spot reading, such as a single SpO2 check, is a sample whose start and end are the same instant. An ECG is a
 waveform, not one value, so it comes as an [ECG recording](/concepts/ecg-recordings) instead.
+
+## Active or unstated energy
+
+`ActiveEnergy` claims the energy is active. A watch that only reports calories, without saying whether they are
+active or total, gets `EnergyBurned` instead. Do not add the two kinds together, and do not treat `EnergyBurned` as
+active energy.
 
 ## Units are fixed
 
