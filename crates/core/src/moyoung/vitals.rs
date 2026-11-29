@@ -20,13 +20,15 @@ const BREATH_RATE_GROUP: u8 = 0x0A;
 const REPLY_GROUP_OFFSET: u8 = 0x10;
 const LAST_SCHEDULED_DAY: u8 = 1;
 const HEADER_LENGTH: usize = 3;
+const SUBCOMMAND_OFFSET: usize = 1;
 const NOT_SUPPORTED: u8 = 0;
 const HIGHEST_BREATH_RATE: u8 = i8::MAX as u8;
 const LOWEST_STRESS_SCORE: u8 = 1;
 const HIGHEST_STRESS_SCORE: u8 = 100;
+const LOWEST_HRV_MILLISECONDS: u8 = 1;
+const HIGHEST_HRV_MILLISECONDS: u8 = 249;
 
-/// Values the watch computes: a 0-100 stress score, an HRV value of an unstated method and unit, and a
-/// breath rate per minute.
+/// Values the watch computes: a 0-100 stress score, an HRV value in milliseconds, and a breath rate per minute.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Vital {
     Stress,
@@ -146,6 +148,21 @@ impl VitalRecord {
         }))
     }
 
+    /// The facts keep an HRV only from 1 to 249 milliseconds; its method is not part of the reading.
+    pub fn hrv_sample(&self, offset: UtcOffset) -> Result<Option<Sample>, InstantOutOfRange> {
+        if !(LOWEST_HRV_MILLISECONDS..=HIGHEST_HRV_MILLISECONDS).contains(&self.value) {
+            return Ok(None);
+        }
+        let instant = self.at.instant(offset).ok_or(InstantOutOfRange)?;
+        Ok(Some(Sample {
+            start: instant,
+            end: instant,
+            measurement: Measurement::HeartRateVariability {
+                milliseconds: u16::from(self.value),
+            },
+        }))
+    }
+
     /// The facts store a breath rate in a signed byte, so a value above 127 is negative and has no sample.
     pub fn breath_rate_sample(
         &self,
@@ -168,6 +185,24 @@ impl VitalRecord {
 /// The records of a stress reply: group, subcommand, an unread byte, then five-byte records.
 pub fn decode_stress_records(payload: &[u8]) -> Result<Vec<VitalRecord>, Error> {
     decode_vital_records(payload)
+}
+
+/// The records of an HRV reply: group, subcommand, an unread byte, then five-byte records.
+pub fn decode_hrv_records(payload: &[u8]) -> Result<Vec<VitalRecord>, Error> {
+    decode_vital_records(payload)
+}
+
+/// Whether the watch measures HRV, from the support reply.
+pub fn decode_hrv_support(payload: &[u8]) -> Result<bool, Error> {
+    match decode_vital_reply(payload)? {
+        VitalReply {
+            vital: Vital::Hrv,
+            content: VitalContent::Supported(supported),
+        } => Ok(supported),
+        _ => Err(Error::UnexpectedSubcommand {
+            subcommand: payload[SUBCOMMAND_OFFSET],
+        }),
+    }
 }
 
 /// The records of a breath-rate reply: group, subcommand, an unread byte, then five-byte records.
@@ -548,5 +583,87 @@ mod tests {
     #[test]
     fn drops_a_stress_score_above_one_hundred() {
         assert_eq!(breath_rate_at_eight(101).stress_sample(INDIA), Ok(None));
+    }
+
+    fn hrv_record(value: u8) -> VitalRecord {
+        VitalRecord {
+            value,
+            at: EIGHT_AM_WATCH,
+        }
+    }
+
+    #[test]
+    fn reads_hrv_records_after_the_unread_byte() {
+        let payload = [0x16, 0x02, 0x07, 48, 0x00, 0x6B, 0x0B, 0x6B];
+
+        assert_eq!(decode_hrv_records(&payload), Ok(vec![hrv_record(48)]));
+    }
+
+    #[test]
+    fn rejects_an_hrv_reply_without_its_header() {
+        assert_eq!(
+            decode_hrv_records(&[0x16, 0x02]),
+            Err(Error::PayloadTooShort {
+                length: 2,
+                minimum: 3
+            })
+        );
+    }
+
+    #[test]
+    fn reads_an_hrv_support_flag_above_zero_as_supported() {
+        assert_eq!(decode_hrv_support(&[0x16, 0x04, 0x01]), Ok(true));
+    }
+
+    #[test]
+    fn reads_an_hrv_support_flag_of_zero_as_unsupported() {
+        assert_eq!(decode_hrv_support(&[0x16, 0x04, 0x00]), Ok(false));
+    }
+
+    #[test]
+    fn rejects_an_hrv_support_reply_that_is_a_stress_support_reply() {
+        assert_eq!(
+            decode_hrv_support(&[0x11, 0x04, 0x01]),
+            Err(Error::UnexpectedSubcommand { subcommand: 4 })
+        );
+    }
+
+    #[test]
+    fn anchors_an_hrv_at_the_record_time() {
+        assert_eq!(
+            hrv_record(48).hrv_sample(INDIA),
+            Ok(Some(Sample {
+                start: UnixSeconds(1_795_919_400),
+                end: UnixSeconds(1_795_919_400),
+                measurement: Measurement::HeartRateVariability { milliseconds: 48 },
+            }))
+        );
+    }
+
+    #[test]
+    fn keeps_the_hrv_bounds_of_1_and_249() {
+        let milliseconds = [1, 249].map(|value| {
+            hrv_record(value)
+                .hrv_sample(INDIA)
+                .map(|sample| sample.map(|sample| sample.measurement))
+        });
+
+        assert_eq!(
+            milliseconds,
+            [
+                Ok(Some(Measurement::HeartRateVariability { milliseconds: 1 })),
+                Ok(Some(Measurement::HeartRateVariability {
+                    milliseconds: 249
+                })),
+            ]
+        );
+    }
+
+    #[test]
+    fn skips_an_hrv_of_zero_and_above_249() {
+        assert_eq!(
+            [0, 250].map(|value| hrv_record(value).hrv_sample(INDIA)),
+            [Ok(None), Ok(None)]
+        );
     }
 }
