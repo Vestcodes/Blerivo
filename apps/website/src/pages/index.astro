@@ -12,10 +12,15 @@ import HowItWorks from '../components/HowItWorks.astro';
 import Navbar from '../components/Navbar.astro';
 import OpenSource from '../components/OpenSource.astro';
 import Platforms from '../components/Platforms.astro';
+import { platforms } from '../platforms';
+import { buildStructuredData, serializeStructuredData } from '../structured-data';
 
-const title = 'Blerivo · Open-source wearable connectivity, India-first';
-const description =
-  'Blerivo talks over Bluetooth to the OEM platforms inside India’s popular smartwatches and gives your app one vendor-agnostic data model. Apache-2.0, in development.';
+const title = 'Blerivo · Open-source smartwatch connectivity, India-first';
+const description = `An open-source Rust core and SDKs that sync ${platforms.length} OEM watch protocols behind India’s popular smartwatches into one vendor-agnostic data model. Apache-2.0.`;
+const pageUrl = new URL('/', Astro.site).href;
+const imageUrl = new URL('/og.png', Astro.site).href;
+const imageAlt = 'Blerivo, the open connectivity layer for the watches India wears';
+const structuredData = serializeStructuredData(buildStructuredData({ url: pageUrl, title, description, imageUrl }));
 ---
 
 <!doctype html>
@@ -25,11 +30,24 @@ const description =
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href={pageUrl} />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Blerivo" />
+    <meta property="og:locale" content="en_IN" />
+    <meta property="og:url" content={pageUrl} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
+    <meta property="og:image" content={imageUrl} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={imageAlt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image:alt" content={imageAlt} />
     <meta name="theme-color" content="#ffffff" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <script type="application/ld+json" set:html={structuredData} />
     <Font cssVariable="--font-switzer" preload />
     <Font cssVariable="--font-fragment-mono" />
   </head>

@@ -2,6 +2,8 @@ const repository = 'https://github.com/Vestcodes/Blerivo';
 
 export const links = {
   repository,
+  docs: 'https://docs.blerivo.xyz',
+  vestcodes: 'https://www.vestcodes.com/open-source',
   contributing: `${repository}/blob/main/CONTRIBUTING.md`,
   licence: `${repository}/blob/main/LICENSE`,
   security: `${repository}/blob/main/SECURITY.md`,
