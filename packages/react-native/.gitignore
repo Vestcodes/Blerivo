@@ -1,0 +1,4 @@
+*.a
+*.xcframework
+android/build/
+android/src/main/jniLibs/

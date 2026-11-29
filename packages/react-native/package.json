@@ -1,0 +1,44 @@
+{
+  "name": "react-native-blerivo",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Open wearable connectivity for React Native, backed by the Blerivo Rust core",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Vestcodes/Blerivo.git"
+  },
+  "main": "src/index.tsx",
+  "scripts": {
+    "generate": "./generate.sh",
+    "lint": "./generate.sh && git diff --exit-code -- .",
+    "typecheck": "tsc --noEmit"
+  },
+  "codegenConfig": {
+    "name": "BlerivoSpec",
+    "type": "modules",
+    "jsSrcsDir": "src",
+    "android": {
+      "javaPackageName": "com.vestcodes.blerivo"
+    }
+  },
+  "dependencies": {
+    "@ubjs/core": "0.31.0-7",
+    "uniffi-bindgen-react-native": "0.31.0-7"
+  },
+  "peerDependencies": {
+    "react-native": "*"
+  },
+  "devDependencies": {
+    "react-native": "0.88.1",
+    "typescript": "^6.0.3"
+  },
+  "files": [
+    "src",
+    "cpp",
+    "android",
+    "ios",
+    "Blerivo.podspec",
+    "!**/__tests__"
+  ]
+}
