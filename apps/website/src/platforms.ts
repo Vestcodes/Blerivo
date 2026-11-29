@@ -1,10 +1,7 @@
-export type Coverage = 'several' | 'fewer';
-
 export interface Platform {
   name: string;
   foundIn: string;
   syncs: string[];
-  coverage: Coverage;
   note?: string;
 }
 
@@ -14,124 +11,100 @@ export const platforms: Platform[] = [
   {
     name: 'Moyoung V2',
     foundIn: 'many Fire-Boltt, Noise, Boult and Zebronics watches',
-    syncs: ['Sleep', 'Steps', 'Heart rate', 'SpO2', 'Blood pressure'],
-    coverage: 'several',
+    syncs: ['Sleep', 'Steps', 'Distance', 'Heart rate', 'SpO2', 'Blood pressure', 'Stress', 'Respiratory rate'],
   },
   {
     name: 'KaHa',
     foundIn: 'many boAt watches',
     syncs: ['Steps', 'Sleep', 'Heart rate', 'Skin temperature', 'SpO2', 'Stress'],
-    coverage: 'several',
   },
   {
     name: 'SMA',
     foundIn: 'boAt Wave, Lunar, Ultima and other lines',
-    syncs: ['Steps', 'Sleep', 'Heart rate', 'Blood pressure', 'Temperature', 'SpO2', 'Stress'],
-    coverage: 'several',
+    syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'Blood pressure', 'Temperature', 'SpO2', 'Stress'],
   },
   {
     name: 'ZH NavPlus',
     foundIn: 'many older Noise watches',
-    syncs: ['Steps', 'Sleep', 'Heart rate', 'SpO2', 'Temperature', 'Blood pressure'],
-    coverage: 'several',
+    syncs: ['Steps', 'Sleep', 'Heart rate', 'SpO2', 'Stress', 'Temperature', 'Blood pressure'],
   },
   {
     name: 'QC ring',
     foundIn: 'the boAt Smart Ring Active and other QRing rings',
-    syncs: ['Steps', 'Sleep', 'Heart rate', 'Temperature', 'SpO2'],
-    coverage: 'several',
+    syncs: ['Steps', 'Active energy', 'Sleep', 'Heart rate', 'Temperature', 'SpO2'],
   },
   {
     name: 'RT-Thread',
     foundIn: 'NoiseFit’s “dfuture” watches',
-    syncs: ['Steps', 'Heart rate', 'SpO2', 'Sleep'],
-    coverage: 'several',
+    syncs: ['Steps', 'Distance', 'Active energy', 'Heart rate', 'SpO2', 'Stress', 'Sleep'],
   },
   {
     name: 'EastApex',
     foundIn: 'boAt Leap Call, Storm Call, Wave Call and others',
-    syncs: ['Sleep', 'Steps', 'Heart rate', 'SpO2'],
-    coverage: 'several',
+    syncs: ['Sleep', 'Steps', 'Distance', 'Active energy', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress'],
     note: `Binding a new watch ${iosCannotReadAddress}.`,
   },
   {
     name: 'IDO V3',
     foundIn: 'Noise ColorFit Pro watches, NoiseFit Assist and boAt ProGear',
-    syncs: ['SpO2', 'Sleep', 'Steps', 'Blood pressure', 'Heart rate'],
-    coverage: 'several',
+    syncs: ['SpO2', 'Stress', 'Sleep', 'Steps', 'Blood pressure', 'Heart rate', 'Resting heart rate'],
   },
   {
     name: 'TouchGui',
     foundIn: 'Noise Evolve 2, ColorFit Pulse 2 and other NoiseFit “evolve” watches',
-    syncs: ['Heart rate', 'Steps', 'Sleep', 'SpO2'],
-    coverage: 'several',
+    syncs: ['Steps', 'Distance', 'Active energy', 'Heart rate', 'Resting heart rate', 'Sleep', 'SpO2', 'Stress'],
   },
   {
     name: 'FitCloud',
     foundIn: 'some Noise, boAt and Boult watches',
-    syncs: ['Heart rate', 'SpO2', 'Steps'],
-    coverage: 'fewer',
+    syncs: ['Heart rate', 'SpO2', 'Steps', 'Distance', 'Active energy', 'Respiratory rate', 'Stress'],
     note: `The session ${iosCannotReadAddress}.`,
   },
   {
     name: 'Wiiteer',
     foundIn: 'Fire-Boltt watches paired with the Fire-Boltt Fit app',
-    syncs: ['Steps', 'Sleep', 'Heart rate', 'SpO2'],
-    coverage: 'several',
+    syncs: ['Steps', 'Distance', 'Active energy', 'Heart rate', 'Sleep', 'SpO2'],
   },
   {
     name: 'YC/UTE',
     foundIn: 'boAt GloryFit and Crossbeats SmartFit watches',
-    syncs: ['Steps', 'Sleep', 'Heart rate', 'SpO2', 'Stress'],
-    coverage: 'several',
+    syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'SpO2', 'Stress'],
   },
   {
     name: 'J-Style 1860',
     foundIn: 'the boAt Wanderer',
-    syncs: ['Steps', 'Sleep', 'Spot heart rate', 'SpO2', 'Stress', 'Heart-rate variability'],
-    coverage: 'several',
+    syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Spot heart rate', 'SpO2', 'Stress', 'Heart-rate variability'],
   },
   {
     name: 'ZH Berry',
     foundIn: 'ZH Berry watches and rings',
-    syncs: ['Steps', 'Sleep', 'Heart rate', 'SpO2', 'Stress'],
-    coverage: 'several',
+    syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Spot SpO2'],
     note: 'Watches are Android only, over classic Bluetooth; rings use BLE.',
   },
   {
     name: 'ZH Apricot',
     foundIn: 'many Noise watches',
-    syncs: ['Steps', 'Sleep', 'Heart rate', 'SpO2', 'Stress', 'Temperature'],
-    coverage: 'several',
+    syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Temperature', 'Spot heart rate', 'Spot SpO2', 'Spot stress'],
   },
   {
     name: 'Noise_Wear',
     foundIn: 'watches on Noise’s own protocol',
-    syncs: ['Health history'],
-    coverage: 'fewer',
+    syncs: ['Steps', 'Distance', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Sleep'],
   },
   {
     name: 'Ryeex',
     foundIn: 'NoiseFit’s Ryeex Wear watches',
-    syncs: ['Health history'],
-    coverage: 'fewer',
+    syncs: ['Steps', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Sleep'],
     note: `A first bind ${iosCannotReadAddress}.`,
   },
   {
     name: 'Appscomm',
     foundIn: 'NoiseFit’s Hybrid, ColorFit Nav and ColorFit Vision watches',
-    syncs: ['Steps', 'Sleep', 'Heart rate', 'SpO2', 'Stress'],
-    coverage: 'several',
+    syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'SpO2', 'Stress'],
   },
   {
     name: 'Creek',
     foundIn: 'NoiseFit’s “creek” watches',
-    syncs: ['Heart rate', 'Stress', 'Steps'],
-    coverage: 'fewer',
+    syncs: ['Heart rate', 'Resting heart rate', 'Stress', 'Steps', 'Distance', 'Active energy'],
   },
-];
-
-export const coverageGroups: { coverage: Coverage; title: string }[] = [
-  { coverage: 'several', title: 'Several readings' },
-  { coverage: 'fewer', title: 'Fewer readings' },
 ];
