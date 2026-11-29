@@ -1,5 +1,5 @@
 use super::{Error, encode_packet};
-use crate::time::{LocalDate, LocalDateTime};
+use crate::time::{LocalDate, LocalDateTime, LocalDay, UnixSeconds, UtcOffset};
 
 const SETTINGS_COMMAND: u8 = 0x02;
 const SET_TIME_KEY: u8 = 0x01;
@@ -46,6 +46,17 @@ impl BitField {
 pub struct RecordTime {
     pub date: LocalDate,
     pub minutes: u32,
+}
+
+impl RecordTime {
+    /// The watch records local time without a zone, so `offset` is the one in force at the time.
+    pub fn instant(&self, offset: UtcOffset) -> Option<UnixSeconds> {
+        LocalDay {
+            date: self.date,
+            offset,
+        }
+        .instant(self.minutes)
+    }
 }
 
 /// Sets the watch to local wall time; the watch keeps no time zone, so resend it when the zone changes.
