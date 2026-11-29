@@ -19,6 +19,8 @@ const HEART_RATE_MEASUREMENT: Characteristic = on(Uuid::short(0x180D), 0x2A37);
 const OTA_CONTROL_POINT: Characteristic = on(Uuid::short(0x1530), 0x1531);
 /// 7006 takes the remote pair over from 6006 when it has 8003.
 const REMOTE_SERVICES: [Uuid; 2] = [NEWER_REMOTE_SERVICE, COMMAND_SERVICE];
+const SAVED_STATE_VERSION: u8 = 1;
+const SAVED_BOUND: u8 = 1;
 
 /// Whether this phone has bound the watch before.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +29,23 @@ pub enum Pairing {
     Unbound,
     /// Later connects only check that the watch still holds the bind.
     Bound,
+}
+
+impl Pairing {
+    /// The bytes the app keeps after a bind; nothing to keep before one.
+    pub fn to_saved_state(self) -> Option<Vec<u8>> {
+        match self {
+            Pairing::Unbound => None,
+            Pairing::Bound => Some(vec![SAVED_STATE_VERSION, SAVED_BOUND]),
+        }
+    }
+
+    pub fn from_saved_state(state: &[u8]) -> Result<Self, Error> {
+        match state {
+            [SAVED_STATE_VERSION, SAVED_BOUND] => Ok(Pairing::Bound),
+            _ => Err(Error::InvalidSavedState),
+        }
+    }
 }
 
 /// What the phone knows before it connects.
@@ -46,6 +65,7 @@ pub struct AppscommSession {
     config: SessionConfig,
     replies: FrameAssembler,
     step: Step,
+    pairing: Pairing,
 }
 
 /// The bind commands still to send after the one in flight.
@@ -67,7 +87,13 @@ impl AppscommSession {
             config,
             replies: FrameAssembler::default(),
             step: Step::AwaitingServices,
+            pairing: config.pairing,
         }
+    }
+
+    /// `Bound` as soon as the watch acknowledges the last bind end; the app keeps it for the next connect.
+    pub fn pairing(&self) -> Pairing {
+        self.pairing
     }
 
     fn advance(&mut self, step: Step, event: Event) -> Advance {
@@ -87,7 +113,7 @@ impl AppscommSession {
         }
     }
 
-    fn connect(&self, characteristics: &[Characteristic]) -> Advance {
+    fn connect(&mut self, characteristics: &[Characteristic]) -> Advance {
         for characteristic in [COMMANDS, REPLIES] {
             require(characteristics, characteristic)?;
         }
@@ -97,7 +123,7 @@ impl AppscommSession {
         Ok((step, requesting(requests)))
     }
 
-    fn open(&self, mut link: Link) -> Advance {
+    fn open(&mut self, mut link: Link) -> Advance {
         match self.config.pairing {
             Pairing::Unbound => self.bind_next(link, bind_requests().into_iter()),
             Pairing::Bound => {
@@ -115,7 +141,7 @@ impl AppscommSession {
         }
     }
 
-    fn take_frame(&self, step: Step, frame: &Frame) -> Advance {
+    fn take_frame(&mut self, step: Step, frame: &Frame) -> Advance {
         let Some(link) = step.link() else {
             return unchanged(step);
         };
@@ -125,7 +151,7 @@ impl AppscommSession {
         }
     }
 
-    fn answered(&self, step: Step, reply: Reply) -> Advance {
+    fn answered(&mut self, step: Step, reply: Reply) -> Advance {
         match (step, reply) {
             (Step::Binding(link, rest), Reply::Acknowledged) => self.bind_next(link, rest),
             (Step::CheckingBind(link), Reply::Data(init_state)) => {
@@ -146,13 +172,16 @@ impl AppscommSession {
     }
 
     /// Each bind command goes out once the watch acknowledges the one before it.
-    fn bind_next(&self, mut link: Link, mut rest: BindRequests) -> Advance {
+    fn bind_next(&mut self, mut link: Link, mut rest: BindRequests) -> Advance {
         match rest.next() {
             Some(frame) => {
                 let requests = link.request(&frame);
                 Ok((Step::Binding(link, rest), requesting(requests)))
             }
-            None => self.set_clock(link),
+            None => {
+                self.pairing = Pairing::Bound;
+                self.set_clock(link)
+            }
         }
     }
 
@@ -466,6 +495,54 @@ mod tests {
                 command: 0x93,
                 status: AckStatus::Failed
             })
+        );
+    }
+
+    #[test]
+    fn saves_the_bind_once_the_watch_acknowledges_the_last_bind_end() {
+        let mut session = connected_session(NEW_WATCH);
+        for reply in [
+            BIND_START_ACKED,
+            BIND_END_ACKED,
+            BIND_START_ACKED,
+            BIND_END_ACKED,
+        ] {
+            let _ = session.handle(notified(&reply));
+        }
+
+        assert_eq!(session.pairing(), Pairing::Bound);
+    }
+
+    #[test]
+    fn keeps_a_new_watch_unbound_until_the_last_bind_end() {
+        let mut session = connected_session(NEW_WATCH);
+        for reply in [BIND_START_ACKED, BIND_END_ACKED, BIND_START_ACKED] {
+            let _ = session.handle(notified(&reply));
+        }
+
+        assert_eq!(session.pairing(), Pairing::Unbound);
+    }
+
+    #[test]
+    fn keeps_nothing_for_an_unbound_watch() {
+        assert_eq!(Pairing::Unbound.to_saved_state(), None);
+    }
+
+    #[test]
+    fn reads_back_a_saved_bind() {
+        let saved = Pairing::Bound.to_saved_state();
+
+        assert_eq!(
+            saved.map(|state| Pairing::from_saved_state(&state)),
+            Some(Ok(Pairing::Bound))
+        );
+    }
+
+    #[test]
+    fn rejects_a_saved_state_of_another_version() {
+        assert_eq!(
+            Pairing::from_saved_state(&[0x02, 0x01]),
+            Err(Error::InvalidSavedState)
         );
     }
 

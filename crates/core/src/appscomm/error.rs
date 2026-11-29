@@ -16,6 +16,7 @@ pub enum Error {
     MissingCharacteristic { uuid: Uuid },
     CommandFailed { command: u8, status: AckStatus },
     WatchNotBound,
+    InvalidSavedState,
 }
 
 impl fmt::Display for Error {
@@ -61,6 +62,9 @@ impl fmt::Display for Error {
             }
             Error::WatchNotBound => {
                 write!(formatter, "watch no longer holds the bind; pair it again")
+            }
+            Error::InvalidSavedState => {
+                write!(formatter, "saved state is not an appscomm pairing")
             }
         }
     }
