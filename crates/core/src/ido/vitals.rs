@@ -1,5 +1,5 @@
 use super::Error;
-use super::bytes::{array_at, byte_at, date_at, items_at, u16_at, u32_at};
+use super::bytes::{array_at, byte_at, date_at, items_at, size_at, u16_at, u32_at};
 use crate::time::{LocalDate, MinuteOfDay};
 
 const DATE_OFFSET: usize = 0;
@@ -73,7 +73,7 @@ pub struct TemperatureRecord {
 
 /// Data type 12.
 pub fn decode_blood_pressure_day(record: &[u8]) -> Result<BloodPressureDay, Error> {
-    let data_size = u32_at(record, BLOOD_PRESSURE_DATA_SIZE_OFFSET)? as usize;
+    let data_size = size_at(record, BLOOD_PRESSURE_DATA_SIZE_OFFSET)?;
     let items =
         items_at::<BLOOD_PRESSURE_ITEM_LENGTH>(record, BLOOD_PRESSURE_HEAD_LENGTH, data_size)?
             .iter()

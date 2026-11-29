@@ -1,5 +1,5 @@
 use super::Error;
-use super::bytes::{byte_at, date_at, items_at, u32_at};
+use super::bytes::{byte_at, date_at, items_at, size_at, u32_at};
 use crate::time::LocalDate;
 
 const DATE_OFFSET: usize = 0;
@@ -102,7 +102,7 @@ fn day_series(record: &[u8], layout: &SeriesLayout) -> Result<DaySeries, Error> 
 }
 
 fn series_items(record: &[u8], layout: &SeriesLayout) -> Result<Vec<SeriesItem>, Error> {
-    let data_size = u32_at(record, layout.data_size_offset)? as usize;
+    let data_size = size_at(record, layout.data_size_offset)?;
     let items = items_at::<ITEM_LENGTH>(record, layout.head_length, data_size)?;
     Ok(items
         .iter()
