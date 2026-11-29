@@ -154,7 +154,7 @@ impl EastApexSession {
     }
 
     fn bound(&self) -> Advance {
-        let sync = HistorySync::default();
+        let sync = HistorySync::new(self.config.offset);
         let upload = sync.request();
         self.ask(Step::Syncing(sync), &upload)
     }
@@ -518,6 +518,13 @@ mod tests {
         0xEA, 0x10, 0x00, 0xBF, 0x0B, 0x08, 0x03, 0x12, 0x0A, 0x08, 0xA8, 0x9C, 0xAE, 0xD8, 0x06,
         0x10, 0x2A, 0x18, 0x02, 0xEF,
     ];
+    const RESTING_HEART_RATE: [u8; 18] = [
+        0xEA, 0x0E, 0x00, 0xC2, 0x0B, 0x08, 0x03, 0x12, 0x08, 0x08, 0xA8, 0x9C, 0xAE, 0xD8, 0x06,
+        0x10, 0x3A, 0xEF,
+    ];
+    const ACK_RESTING_HEART_RATE: [u8; 11] = [
+        0xEA, 0x07, 0x00, 0xB8, 0x0B, 0x08, 0xC2, 0x17, 0x10, 0x03, 0xEF,
+    ];
     const ACK_HEART_RATE: [u8; 11] = [
         0xEA, 0x07, 0x00, 0xB8, 0x0B, 0x08, 0xBB, 0x17, 0x10, 0x03, 0xEF,
     ];
@@ -559,6 +566,7 @@ mod tests {
                 notified(HISTORY, &[&HEART_RATE[..], &SPO2[..]].concat()),
             ),
             ("stress", notified(HISTORY, &STRESS)),
+            ("resting heart rate", notified(HISTORY, &RESTING_HEART_RATE)),
             ("upload finished", notified(EVENTS, &UPLOAD_FINISHED)),
         ]
     }
@@ -614,6 +622,14 @@ mod tests {
         assert_eq!(
             progress_after("heart rate and spo2").map(|progress| progress.requests),
             Some(vec![ack(&ACK_HEART_RATE), ack(&ACK_SPO2)])
+        );
+    }
+
+    #[test]
+    fn conversation_acks_the_resting_heart_rate_frame() {
+        assert_eq!(
+            progress_after("resting heart rate").map(|progress| progress.requests),
+            Some(vec![ack(&ACK_RESTING_HEART_RATE)])
         );
     }
 
@@ -679,12 +695,30 @@ mod tests {
                     Measurement::Sleep(SleepStage::Awake)
                 ),
                 sample(at_8_00, at_8_00, Measurement::StepCount(120)),
+                sample(at_8_00, at_8_00, Measurement::Distance { meters: 90 }),
+                sample(
+                    at_8_00,
+                    at_8_00,
+                    Measurement::ActiveEnergy { kilocalories: 5 }
+                ),
                 sample(at_8_01, at_8_01, Measurement::StepCount(80)),
+                sample(at_8_01, at_8_01, Measurement::Distance { meters: 0 }),
+                sample(
+                    at_8_01,
+                    at_8_01,
+                    Measurement::ActiveEnergy { kilocalories: 0 }
+                ),
                 sample(at_8_00, at_8_00, Measurement::HeartRate { bpm: 72 }),
                 sample(
                     at_8_00,
                     at_8_00,
                     Measurement::OxygenSaturation { percent: 97 }
+                ),
+                sample(at_8_00, at_8_00, Measurement::Stress { score: 42 }),
+                sample(
+                    1_795_890_600,
+                    1_795_977_000,
+                    Measurement::RestingHeartRate { bpm: 58 }
                 ),
             ])
         );

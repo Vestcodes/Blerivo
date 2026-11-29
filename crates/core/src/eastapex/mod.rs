@@ -26,8 +26,8 @@ pub use events::{WatchEvent, decode_event};
 pub use frame::{Frame, FrameAssembler, PieceSize, decode_frame, encode_frame};
 pub use history::{UploadKind, history_ack, upload_request};
 pub use records::{
-    ActivityRecord, HeartRateRecord, History, SleepNode, SleepRecord, Spo2Record, StressLevel,
-    StressRecord, decode_history,
+    ActivityRecord, HeartRateRecord, History, RestingHeartRateRecord, SleepNode, SleepRecord,
+    Spo2Record, StressLevel, StressRecord, decode_history,
 };
 pub use session::{EastApexSession, SessionConfig};
 pub use settings::{
