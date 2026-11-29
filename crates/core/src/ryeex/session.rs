@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 
 use super::calls::{MessageSessions, PendingReply, answer_to};
 use super::link::{Link, OPEN_CHANNEL, RC4_CHANNEL, Received, VOICE_STREAM};
+use super::state::to_saved_state;
 use super::sync::HealthSync;
 use super::{
     BindAck, Channel, Cmd, DeviceStatus, Error, LoginKey, MacAddress, Message, MessageKind,
@@ -11,7 +12,9 @@ use super::{
     register_session_start, register_token, set_phone_app_info, set_time_param,
 };
 use crate::readings::Sample;
-use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError, Uuid};
+use crate::session::{
+    Characteristic, Event, Progress, Request, SavedState, Session, SessionError, Uuid,
+};
 use crate::time::{LocalDateTime, UtcOffset};
 
 const MI_SERVICE: u16 = 0xFE95;
@@ -141,11 +144,6 @@ impl RyeexSession {
             pending: None,
             step: Step::AwaitingServices,
         }
-    }
-
-    /// The token for the next login once the watch holds it; keep it with `to_saved_state`.
-    pub fn bound_token(&self) -> Option<&Token> {
-        self.bound_token.as_ref()
     }
 
     fn advance(&mut self, step: Step, event: Event) -> Advance {
@@ -391,6 +389,10 @@ impl Session for RyeexSession {
         let (step, progress) = self.advance(step, event)?;
         self.step = step;
         Ok(progress)
+    }
+
+    fn saved_state(&self) -> Option<SavedState> {
+        self.bound_token.as_ref().map(to_saved_state)
     }
 }
 
@@ -804,12 +806,15 @@ mod tests {
 
     #[test]
     fn keeps_a_stored_token_for_the_next_login() {
-        assert_eq!(RyeexSession::new(bound()).bound_token(), Some(&token()));
+        assert_eq!(
+            RyeexSession::new(bound()).saved_state(),
+            Some(to_saved_state(&token()))
+        );
     }
 
     #[test]
     fn has_no_token_to_keep_before_the_register() {
-        assert_eq!(registering().bound_token(), None);
+        assert_eq!(registering().saved_state(), None);
     }
 
     #[test]
@@ -817,7 +822,7 @@ mod tests {
         let mut session = registering();
         let _ = session.handle(notified(MI_TOKEN, REGISTER_ANSWER));
 
-        assert_eq!(session.bound_token(), Some(&token()));
+        assert_eq!(session.saved_state(), Some(to_saved_state(&token())));
     }
 
     #[test]
