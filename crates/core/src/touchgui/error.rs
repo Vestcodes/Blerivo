@@ -28,12 +28,12 @@ impl fmt::Display for Error {
                 )
             }
             Error::MissingPacket { serial } => {
-                write!(formatter, "health day has no packet {serial}")
+                write!(formatter, "packet {serial} is missing")
             }
             Error::MissingItems { expected, actual } => {
                 write!(
                     formatter,
-                    "health day declares {expected} items but its packets hold {actual}"
+                    "{expected} items are declared but only {actual} arrived"
                 )
             }
         }
