@@ -1,6 +1,7 @@
 use super::Error;
 use super::fields::{has_field, require_exact_length, require_length, u16_le, u32_le};
-use super::history::{WatchSeconds, get, record_time, set};
+use super::history::{get, record_time, set};
+use crate::time::UnixSeconds;
 
 const WORKOUT_COUNT: u8 = 0x66;
 const WORKOUT_DATA: u8 = 0x67;
@@ -60,13 +61,13 @@ pub struct WorkoutDetails {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Workout {
     pub index: u16,
-    pub start: WatchSeconds,
+    pub start: UnixSeconds,
     pub steps: u32,
     pub calories: u32,
     pub distance_metres: u32,
     pub sport_minutes: u32,
     pub average_heart_rate: u32,
-    pub end: Option<WatchSeconds>,
+    pub end: Option<UnixSeconds>,
     pub details: Option<WorkoutDetails>,
 }
 
@@ -75,7 +76,7 @@ pub struct Workout {
 pub struct GpsPoint {
     pub track: u8,
     pub index: u16,
-    pub at: Option<WatchSeconds>,
+    pub at: Option<UnixSeconds>,
     pub direction_bits: u8,
     pub latitude_millionths: Option<u32>,
     pub longitude_millionths: Option<u32>,
@@ -141,7 +142,7 @@ pub fn decode_workout(payload: &[u8]) -> Result<Workout, Error> {
         } else {
             u32::from(payload[HEART_RATE_OFFSET])
         },
-        end: is_long.then(|| WatchSeconds(u32_le(payload, END_OFFSET))),
+        end: is_long.then(|| UnixSeconds(u32_le(payload, END_OFFSET))),
         details: has_details.then(|| WorkoutDetails {
             sport_type: payload[SPORT_TYPE_OFFSET],
             pace: u32_le(payload, PACE_OFFSET),
@@ -159,7 +160,7 @@ pub fn decode_gps_point(payload: &[u8]) -> Result<GpsPoint, Error> {
     Ok(GpsPoint {
         track: payload[0],
         index: u16_le(payload, 1),
-        at: is_timed.then(|| WatchSeconds(u32_le(payload, POINT_TIME_OFFSET))),
+        at: is_timed.then(|| UnixSeconds(u32_le(payload, POINT_TIME_OFFSET))),
         direction_bits: payload[layout.flags],
         latitude_millionths: coordinate(payload, layout.latitude),
         longitude_millionths: coordinate(payload, layout.longitude),
@@ -177,7 +178,7 @@ fn coordinate(payload: &[u8], offset: usize) -> Option<u32> {
 mod tests {
     use super::*;
 
-    const NOVEMBER_29_2026_08_00: WatchSeconds = WatchSeconds(1_795_939_200);
+    const NOVEMBER_29_2026_08_00: UnixSeconds = UnixSeconds(1_795_939_200);
     const LONG_WORKOUT: [u8; 43] = [
         0x01, 0x00, 0x80, 0xDB, 0x0B, 0x6B, 0x88, 0x13, 0x00, 0x00, 0x40, 0x0D, 0x03, 0x00, 0xA0,
         0x0F, 0x00, 0x00, 0x2D, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x0C, 0xE6, 0x0B, 0x6B,
@@ -252,7 +253,7 @@ mod tests {
                 distance_metres: 4_000,
                 sport_minutes: 45,
                 average_heart_rate: 128,
-                end: Some(WatchSeconds(1_795_941_900)),
+                end: Some(UnixSeconds(1_795_941_900)),
                 details: Some(WorkoutDetails {
                     sport_type: 7,
                     pace: 360,
@@ -267,7 +268,7 @@ mod tests {
     fn decodes_the_30_byte_form_without_details() {
         assert_eq!(
             decode_workout(&LONG_WORKOUT[..30]).map(|workout| (workout.end, workout.details)),
-            Ok((Some(WatchSeconds(1_795_941_900)), None))
+            Ok((Some(UnixSeconds(1_795_941_900)), None))
         );
     }
 
