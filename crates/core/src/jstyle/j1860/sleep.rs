@@ -1,0 +1,133 @@
+use super::history::History;
+use crate::jstyle::{Error, HistoryBatch, decode_history};
+use crate::readings::SleepStage;
+use crate::time::LocalDateTime;
+
+const SLEEP_VALUES_LENGTH: usize = 25;
+const AWAKE_OR_NO_DATA: u8 = 0xFF;
+
+/// The highest quality value of each stage in the vendor's REM sleep table.
+const STAGE_CEILINGS: [(u8, SleepStage); 4] = [
+    (14, SleepStage::Deep),
+    (44, SleepStage::Light),
+    (104, SleepStage::Rem),
+    (200, SleepStage::Awake),
+];
+
+/// Sleep-quality values from `starts_at`; the vendor app gives each 5 minutes, but the firmware's period is unknown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SleepRecord {
+    pub starts_at: LocalDateTime,
+    pub quality: Vec<u8>,
+}
+
+impl SleepRecord {
+    /// Values 201 to 254 fall outside the vendor's table and stay unknown; FF counts as awake.
+    pub fn stages(&self) -> Vec<SleepStage> {
+        self.quality.iter().map(|&quality| stage(quality)).collect()
+    }
+}
+
+fn stage(quality: u8) -> SleepStage {
+    if quality == AWAKE_OR_NO_DATA {
+        return SleepStage::Awake;
+    }
+    STAGE_CEILINGS
+        .iter()
+        .find(|(ceiling, _)| quality <= *ceiling)
+        .map_or(SleepStage::Unknown(quality), |&(_, stage)| stage)
+}
+
+pub fn decode_sleep(notification: &[u8]) -> Result<HistoryBatch<SleepRecord>, Error> {
+    decode_history(notification, History::Sleep as u8, sleep_record)
+}
+
+/// Byte 0 counts the values in use among the 24 that follow.
+fn sleep_record(
+    starts_at: LocalDateTime,
+    values: [u8; SLEEP_VALUES_LENGTH],
+) -> Result<SleepRecord, Error> {
+    let [count, quality @ ..] = values;
+    let used = quality
+        .get(..usize::from(count))
+        .ok_or(Error::SleepSampleCountOutOfRange { count })?;
+    Ok(SleepRecord {
+        starts_at,
+        quality: used.to_vec(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ELEVEN_PM: LocalDateTime = LocalDateTime {
+        year: 2026,
+        month: 11,
+        day: 29,
+        hour: 23,
+        minute: 0,
+        second: 0,
+    };
+
+    fn record_with_count(count: u8) -> Vec<u8> {
+        let mut record = vec![0x53, 0x02, 0x00, 0x26, 0x11, 0x29, 0x23, 0x00, 0x00, count];
+        record.extend_from_slice(&[0x0A, 0x20, 0x70]);
+        record.resize(34, AWAKE_OR_NO_DATA);
+        record
+    }
+
+    fn stages(quality: &[u8]) -> Vec<SleepStage> {
+        SleepRecord {
+            starts_at: ELEVEN_PM,
+            quality: quality.to_vec(),
+        }
+        .stages()
+    }
+
+    #[test]
+    fn keeps_only_the_counted_quality_values() {
+        assert_eq!(
+            decode_sleep(&record_with_count(3)).map(|batch| batch.records),
+            Ok(vec![SleepRecord {
+                starts_at: ELEVEN_PM,
+                quality: vec![10, 32, 112],
+            }])
+        );
+    }
+
+    #[test]
+    fn rejects_a_count_above_the_24_values() {
+        assert_eq!(
+            decode_sleep(&record_with_count(25)),
+            Err(Error::SleepSampleCountOutOfRange { count: 25 })
+        );
+    }
+
+    #[test]
+    fn maps_each_band_edge_of_the_rem_table() {
+        assert_eq!(
+            stages(&[0, 14, 15, 44, 45, 104, 105, 200]),
+            vec![
+                SleepStage::Deep,
+                SleepStage::Deep,
+                SleepStage::Light,
+                SleepStage::Light,
+                SleepStage::Rem,
+                SleepStage::Rem,
+                SleepStage::Awake,
+                SleepStage::Awake
+            ]
+        );
+    }
+
+    #[test]
+    fn keeps_values_above_the_table_unknown() {
+        assert_eq!(stages(&[201]), vec![SleepStage::Unknown(201)]);
+    }
+
+    #[test]
+    fn counts_ff_as_awake() {
+        assert_eq!(stages(&[0xFF]), vec![SleepStage::Awake]);
+    }
+}

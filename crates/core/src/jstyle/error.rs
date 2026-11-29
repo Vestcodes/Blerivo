@@ -8,6 +8,9 @@ pub enum Error {
     InvalidBcd { byte: u8 },
     YearOutOfRange { year: u16 },
     UtcOffsetOutOfRange { minutes: i16 },
+    TruncatedRecord { length: usize, record_length: usize },
+    SleepSampleCountOutOfRange { count: u8 },
+    DeleteNotDocumented { command: u8 },
 }
 
 impl fmt::Display for Error {
@@ -34,6 +37,22 @@ impl fmt::Display for Error {
                 write!(
                     formatter,
                     "UTC offset of {minutes} minutes does not fit 15 bits"
+                )
+            }
+            Error::TruncatedRecord {
+                length,
+                record_length,
+            } => write!(
+                formatter,
+                "{length} trailing bytes are neither a {record_length}-byte record nor the end marker"
+            ),
+            Error::SleepSampleCountOutOfRange { count } => {
+                write!(formatter, "sleep record counts {count} of its 24 values")
+            }
+            Error::DeleteNotDocumented { command } => {
+                write!(
+                    formatter,
+                    "no delete is documented for history {command:#04x}"
                 )
             }
         }
