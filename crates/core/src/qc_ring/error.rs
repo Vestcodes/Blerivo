@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::session::Uuid;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     PayloadTooLong { length: usize },
@@ -20,6 +22,7 @@ pub enum Error {
     PayloadTooShort { length: usize, minimum: usize },
     InvalidRecordLength { length: usize, record_length: usize },
     ZeroSlotLength,
+    MissingCharacteristic { uuid: Uuid },
 }
 
 impl fmt::Display for Error {
@@ -91,6 +94,9 @@ impl fmt::Display for Error {
                 )
             }
             Error::ZeroSlotLength => write!(formatter, "a series slot cannot last zero minutes"),
+            Error::MissingCharacteristic { uuid } => {
+                write!(formatter, "ring lacks characteristic {:032X}", uuid.0)
+            }
         }
     }
 }
