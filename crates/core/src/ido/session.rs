@@ -1,6 +1,7 @@
 use super::link::{
     COMMANDS, HEALTH_NOTIFY, NOTIFY, Replies, Reply, characteristic, write, write_long,
 };
+use super::state::{Pairing, ResumeOffsets, SyncState};
 use super::sync::{EarlierDays, HealthSync};
 use super::{
     BindReply, ChallengeCode, Error, LongFrame, ShortFrame, bind_request, decode_bind_reply,
@@ -13,48 +14,17 @@ use crate::time::{LocalDateTime, UtcOffset};
 
 const REQUIRED_CHARACTERISTICS: [u16; 3] = [COMMANDS, NOTIFY, HEALTH_NOTIFY];
 const SUBSCRIPTION_ORDER: [u16; 2] = [NOTIFY, HEALTH_NOTIFY];
-const SAVED_STATE_VERSION: u8 = 1;
-const SAVED_BOUND: u8 = 1;
-const SAVED_BOUND_WITH_CHALLENGE: u8 = 2;
-
-/// How the watch and this phone were bound before this connect.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Pairing {
-    /// Never bound: the session binds as the vendor app does, which asks the watch to clear its stored data.
-    Unbound,
-    /// Bound without a challenge.
-    Bound,
-    /// Bound by answering the watch's 12-byte challenge, which the watch wants answered on every connect.
-    BoundWithChallenge,
-}
-
-impl Pairing {
-    pub fn to_saved_state(self) -> Option<SavedState> {
-        let code = match self {
-            Pairing::Unbound => return None,
-            Pairing::Bound => SAVED_BOUND,
-            Pairing::BoundWithChallenge => SAVED_BOUND_WITH_CHALLENGE,
-        };
-        Some(SavedState(vec![SAVED_STATE_VERSION, code]))
-    }
-
-    pub fn from_saved_state(state: &SavedState) -> Result<Self, Error> {
-        match state.0.as_slice() {
-            [SAVED_STATE_VERSION, SAVED_BOUND] => Ok(Pairing::Bound),
-            [SAVED_STATE_VERSION, SAVED_BOUND_WITH_CHALLENGE] => Ok(Pairing::BoundWithChallenge),
-            _ => Err(Error::InvalidSavedState),
-        }
-    }
-}
 
 /// What the phone knows before it connects.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionConfig {
     /// The phone's local wall-clock time.
     pub now: LocalDateTime,
     /// The offset in force now; the watch takes it in whole hours.
     pub offset: UtcOffset,
     pub pairing: Pairing,
+    /// The offsets the last sync saved; none before the first.
+    pub resume_offsets: Option<ResumeOffsets>,
     pub earlier_days: EarlierDays,
 }
 
@@ -65,6 +35,7 @@ pub struct IdoSession {
     replies: Replies,
     step: Step,
     bound_as: Pairing,
+    resume_offsets: ResumeOffsets,
 }
 
 enum Step {
@@ -80,12 +51,15 @@ enum Step {
 type Advance = Result<(Step, Progress), SessionError>;
 
 impl IdoSession {
-    pub fn new(config: SessionConfig) -> Self {
+    pub fn new(mut config: SessionConfig) -> Self {
+        let resume_offsets =
+            ResumeOffsets::for_today(config.resume_offsets.take(), config.now.date());
         IdoSession {
+            bound_as: config.pairing,
             config,
             replies: Replies::default(),
             step: Step::AwaitingServices,
-            bound_as: Pairing::Unbound,
+            resume_offsets,
         }
     }
 
@@ -140,7 +114,7 @@ impl IdoSession {
     fn receive(&mut self, step: Step, notification: &[u8]) -> Advance {
         match self.replies.push(notification) {
             Some(Reply::Short(frame)) => self.take_short(step, &frame),
-            Some(Reply::Long(frame)) => take_long(step, &frame),
+            Some(Reply::Long(frame)) => self.take_long(step, &frame),
             None => unchanged(step),
         }
     }
@@ -167,7 +141,36 @@ impl IdoSession {
 
     fn start_sync(&self) -> (Step, Progress) {
         let sync = HealthSync::new(self.config.offset, self.config.earlier_days);
-        syncing(sync, Vec::new())
+        self.syncing(sync, Vec::new())
+    }
+
+    fn take_long(&mut self, step: Step, frame: &LongFrame) -> Advance {
+        match step {
+            Step::Syncing(mut sync) => match sync.take(frame, &mut self.resume_offsets)? {
+                Some(samples) => Ok(self.syncing(sync, samples)),
+                None => unchanged(Step::Syncing(sync)),
+            },
+            step => unchanged(step),
+        }
+    }
+
+    fn syncing(&self, sync: HealthSync, samples: Vec<Sample>) -> (Step, Progress) {
+        match sync.request(&self.resume_offsets) {
+            Some(request) => {
+                let progress = Progress {
+                    samples,
+                    ..requesting(write_long(&request))
+                };
+                (Step::Syncing(sync), progress)
+            }
+            None => (
+                Step::Finished,
+                Progress {
+                    samples,
+                    ..finished()
+                },
+            ),
+        }
     }
 
     fn bound(&mut self, reply: BindReply) -> Advance {
@@ -193,36 +196,11 @@ impl Session for IdoSession {
     }
 
     fn saved_state(&self) -> Option<SavedState> {
-        self.bound_as.to_saved_state()
-    }
-}
-
-fn take_long(step: Step, frame: &LongFrame) -> Advance {
-    match step {
-        Step::Syncing(mut sync) => match sync.take(frame)? {
-            Some(samples) => Ok(syncing(sync, samples)),
-            None => unchanged(Step::Syncing(sync)),
-        },
-        step => unchanged(step),
-    }
-}
-
-fn syncing(sync: HealthSync, samples: Vec<Sample>) -> (Step, Progress) {
-    match sync.request() {
-        Some(request) => {
-            let progress = Progress {
-                samples,
-                ..requesting(write_long(&request))
-            };
-            (Step::Syncing(sync), progress)
-        }
-        None => (
-            Step::Finished,
-            Progress {
-                samples,
-                ..finished()
-            },
-        ),
+        let state = SyncState {
+            pairing: self.bound_as,
+            resume_offsets: Some(self.resume_offsets.clone()),
+        };
+        state.to_saved_state()
     }
 }
 
@@ -298,6 +276,7 @@ mod tests {
         now: NOVEMBER_29_2026_10_AM,
         offset: UtcOffset { minutes: 330 },
         pairing: Pairing::Unbound,
+        resume_offsets: None,
         earlier_days: EarlierDays::new(1),
     };
     const SET_TIME: [u8; 16] = [
@@ -473,7 +452,40 @@ mod tests {
         let (mut session, _) = connected_session(UNBOUND_WATCH);
         let _ = session.handle(notified(&[0x04, 0x01, 0x00, 0x00]));
 
-        assert_eq!(session.saved_state(), Some(SavedState(vec![0x01, 0x01])));
+        assert_eq!(
+            session.saved_state(),
+            Some(SavedState(hex("020101ea070b1d")))
+        );
+    }
+
+    fn resuming(saved_state: &str) -> SessionConfig {
+        let state =
+            SyncState::from_saved_state(&SavedState(hex(saved_state))).expect("a saved ido state");
+        SessionConfig {
+            pairing: state.pairing,
+            resume_offsets: state.resume_offsets,
+            ..UNBOUND_WATCH
+        }
+    }
+
+    #[test]
+    fn hands_back_the_offsets_saved_today_at_once() {
+        let saved_today = "020201ea070b1d010300000003780000000824000000";
+
+        assert_eq!(
+            IdoSession::new(resuming(saved_today)).saved_state(),
+            Some(SavedState(hex(saved_today)))
+        );
+    }
+
+    #[test]
+    fn drops_the_offsets_saved_on_an_earlier_date() {
+        let saved_yesterday = "020101ea070b1c0103000000";
+
+        assert_eq!(
+            IdoSession::new(resuming(saved_yesterday)).saved_state(),
+            Some(SavedState(hex("020101ea070b1d")))
+        );
     }
 
     #[test]
@@ -481,24 +493,6 @@ mod tests {
         let (session, _) = connected_session(UNBOUND_WATCH);
 
         assert_eq!(session.saved_state(), None);
-    }
-
-    #[test]
-    fn reads_back_a_saved_challenge_pairing() {
-        let saved = Pairing::BoundWithChallenge.to_saved_state();
-
-        assert_eq!(
-            saved.map(|state| Pairing::from_saved_state(&state)),
-            Some(Ok(Pairing::BoundWithChallenge))
-        );
-    }
-
-    #[test]
-    fn rejects_a_saved_pairing_it_does_not_know() {
-        assert_eq!(
-            Pairing::from_saved_state(&SavedState(vec![0x01, 0x09])),
-            Err(Error::InvalidSavedState)
-        );
     }
 
     #[test]
@@ -559,9 +553,11 @@ mod tests {
     const HEALTH_SIZE_REQUEST: [u8; 14] = [
         0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x0B, 0x00, 0x05, 0x00, 0x02, 0x00, 0x16, 0x36,
     ];
-    const TODAY_SPO2_START: &str = "33daaddaad011000040003000001010000da60";
+    const SAVED_TODAY: &str = "020201ea070b1d010300000003780000000824000000";
+    const TODAY_SPO2_START: &str = "33daaddaad0110000400030000010103008935";
     const TODAY_SPO2_STOP: &str = "33daaddaad011000040004000101010000cfd3";
     const TODAY_SLEEP_START: &str = "33daaddaad01100004000500000701000066e6";
+    const TODAY_STEPS_START: &str = "33daaddaad0110000400070000080124004998";
     const EARLIER_HEART_RATE_START: &str = "33daaddaad01100004000d0000030000000a88";
 
     fn hex(text: &str) -> Vec<u8> {
@@ -599,10 +595,10 @@ mod tests {
             written.clone(),
             health("size", "33daaddaad011000050002000004000000edb8"),
             written.clone(),
-            health("spo2 today 1", "33daaddaad012a0004000300000101000002000d"),
+            health("spo2 today 1", "33daaddaad012a0004000300000101030002000d"),
             reply("live data", "02a01027"),
             health("spo2 today 2", "33001100000000ea070b1d680100000104000000"),
-            health("spo2 today 3", "3300601e613418"),
+            health("spo2 today 3", "3300601e618875"),
             written.clone(),
             health("spo2 stopped 1", "33daaddaad011900040004000101010000000000"),
             health("spo2 stopped 2", "3300000000000048c4"),
@@ -618,11 +614,11 @@ mod tests {
             ),
             health("sleep stopped 2", "330000000000004a0b"),
             written.clone(),
-            health("steps today 1", "33daaddaad015100040007000008010000020024"),
+            health("steps today 1", "33daaddaad015100040007000008012400020024"),
             health("steps today 2", "3300380000000001ea070b1d00000f2b02000072"),
             health("steps today 3", "3306000090010000140000000200190000000000"),
             health("steps today 4", "330000000001a4010c12002c0109000187000406"),
-            health("steps today 5", "33005a00090001ed"),
+            health("steps today 5", "33005a000900635d"),
             written.clone(),
             health(
                 "steps stopped 1",
@@ -652,7 +648,7 @@ mod tests {
             written.clone(),
             health(
                 "heart rate today 1",
-                "33daaddaad013c0004000b00000301000003001d",
+                "33daaddaad013c0004000b00000301780003001d",
             ),
             health(
                 "heart rate today 2",
@@ -662,7 +658,7 @@ mod tests {
                 "heart rate today 3",
                 "337814008c1e00a02800b42c01060000000048ff",
             ),
-            health("heart rate today 4", "33002d4bd1d4"),
+            health("heart rate today 4", "33002d4bba0b"),
             written.clone(),
             health(
                 "heart rate more days 1",
@@ -692,10 +688,12 @@ mod tests {
         ]
     }
 
+    type Transcript = Vec<(&'static str, Progress)>;
+
     /// Plays the whole conversation; an error ends it and names the event that caused it.
-    fn converse() -> Result<Vec<(&'static str, Progress)>, String> {
-        let mut session = IdoSession::new(paired(Pairing::BoundWithChallenge));
-        conversation_events()
+    fn converse() -> Result<(Transcript, IdoSession), String> {
+        let mut session = IdoSession::new(resuming(SAVED_TODAY));
+        let transcript = conversation_events()
             .into_iter()
             .map(|(label, event)| {
                 session
@@ -703,12 +701,14 @@ mod tests {
                     .map(|progress| (label, progress))
                     .map_err(|error| format!("{label}: {error}"))
             })
-            .collect()
+            .collect::<Result<_, _>>()?;
+        Ok((transcript, session))
     }
 
     fn progress_after(label: &str) -> Option<Progress> {
         converse()
             .ok()?
+            .0
             .into_iter()
             .find(|(event, _)| *event == label)
             .map(|(_, progress)| progress)
@@ -743,7 +743,7 @@ mod tests {
     }
 
     #[test]
-    fn conversation_asks_for_the_spo2_of_today_after_the_size() {
+    fn conversation_resumes_todays_spo2_from_its_saved_offset() {
         assert_eq!(
             requests_after_event("size"),
             Some(vec![write_request(&hex(TODAY_SPO2_START))])
@@ -763,6 +763,24 @@ mod tests {
         assert_eq!(
             requests_after_event("spo2 stopped 2"),
             Some(vec![write_request(&hex(TODAY_SLEEP_START))])
+        );
+    }
+
+    #[test]
+    fn conversation_resumes_todays_steps_from_their_saved_offset() {
+        assert_eq!(
+            requests_after_event("sleep stopped 2"),
+            Some(vec![write_request(&hex(TODAY_STEPS_START))])
+        );
+    }
+
+    #[test]
+    fn conversation_saves_where_each_record_of_today_ended() {
+        assert_eq!(
+            converse().map(|(_, session)| session.saved_state()),
+            Ok(Some(SavedState(hex(
+                "020201ea070b1d0105000000037b00000008260000000c02000000"
+            ))))
         );
     }
 
@@ -795,7 +813,7 @@ mod tests {
 
     #[test]
     fn conversation_turns_every_synced_record_into_samples() {
-        let samples = converse().map(|transcript| {
+        let samples = converse().map(|(transcript, _)| {
             transcript
                 .into_iter()
                 .flat_map(|(_, progress)| progress.samples)
@@ -824,8 +842,8 @@ mod tests {
                 sleep(1_795_888_800, 1_795_890_600, SleepStage::Light),
                 sleep(1_795_890_600, 1_795_893_300, SleepStage::Deep),
                 sleep(1_795_893_300, 1_795_893_600, SleepStage::Awake),
-                steps(1_795_890_600, 1_795_891_500, 420),
-                steps(1_795_891_500, 1_795_892_400, 135),
+                steps(1_795_923_000, 1_795_923_900, 420),
+                steps(1_795_923_900, 1_795_924_800, 135),
                 blood_pressure(1_795_915_800, 121, 79),
                 blood_pressure(1_795_917_600, 118, 76),
                 heart_rate(1_795_923_000, 72),

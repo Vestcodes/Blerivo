@@ -68,7 +68,7 @@ impl fmt::Display for Error {
             }
             Error::BindFailed => write!(formatter, "watch failed the bind"),
             Error::AlreadyBound => write!(formatter, "watch is already bound"),
-            Error::InvalidSavedState => write!(formatter, "saved state is not an ido pairing"),
+            Error::InvalidSavedState => write!(formatter, "saved state is not an ido sync state"),
             Error::BindCodeRequired { digits } => write!(
                 formatter,
                 "watch wants the {digits}-digit code it shows typed in, which a session cannot ask for"

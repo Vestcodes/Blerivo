@@ -11,6 +11,7 @@ mod link;
 mod session;
 mod short_frame;
 mod sleep;
+mod state;
 mod sync;
 mod vitals;
 
@@ -37,11 +38,12 @@ pub use health::{
     decode_health_reply, decode_health_size, health_size_request, health_sync_start_request,
     health_sync_stop_request, transfer_abort_status,
 };
-pub use session::{IdoSession, Pairing, SessionConfig};
+pub use session::{IdoSession, SessionConfig};
 pub use short_frame::{
     ShortFrame, WriteCharacteristic, decode_short_frame, encode_short_frame, write_characteristic,
 };
 pub use sleep::{SleepNight, SleepSpan, decode_sleep};
+pub use state::{Pairing, ResumeOffsets, SyncState};
 pub use sync::EarlierDays;
 pub use vitals::{
     BloodPressureDay, BloodPressureItem, RespirationDay, RespirationReading, TemperatureItem,
