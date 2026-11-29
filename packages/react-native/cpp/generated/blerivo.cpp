@@ -129,6 +129,23 @@ extern "C" {
     uint64_t callback_data, 
     UniffiForeignFutureResultVoid result
     );
+    /*handle*/ uint64_t uniffi_blerivo_fn_clone_watchsession(
+        /*handle*/ uint64_t handle, 
+        RustCallStatus *uniffi_out_err
+    );
+    void uniffi_blerivo_fn_free_watchsession(
+        /*handle*/ uint64_t handle, 
+        RustCallStatus *uniffi_out_err
+    );
+    /*handle*/ uint64_t uniffi_blerivo_fn_constructor_watchsession_moyoung(
+        RustBuffer config, 
+        RustCallStatus *uniffi_out_err
+    );
+    RustBuffer uniffi_blerivo_fn_method_watchsession_handle(
+        /*handle*/ uint64_t ptr, 
+        RustBuffer event, 
+        RustCallStatus *uniffi_out_err
+    );
     RustBuffer uniffi_blerivo_fn_func_merge(
         RustBuffer sources_by_priority, 
         RustCallStatus *uniffi_out_err
@@ -337,6 +354,10 @@ extern "C" {
     uint16_t uniffi_blerivo_checksum_func_merge(
     );
     uint16_t uniffi_blerivo_checksum_func_identify(
+    );
+    uint16_t uniffi_blerivo_checksum_method_watchsession_handle(
+    );
+    uint16_t uniffi_blerivo_checksum_constructor_watchsession_moyoung(
     );
     uint32_t ffi_blerivo_uniffi_contract_version(
     );
@@ -1838,6 +1859,38 @@ NativeBlerivo::NativeBlerivo(
             return this->cpp_uniffi_internal_fn_func_ffi__read_string_from_buffer(rt, thisVal, args, count);
         }
     );
+    props["ubrn_uniffi_blerivo_fn_clone_watchsession"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_blerivo_fn_clone_watchsession"),
+        1,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_blerivo_fn_clone_watchsession(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_blerivo_fn_free_watchsession"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_blerivo_fn_free_watchsession"),
+        1,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_blerivo_fn_free_watchsession(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_blerivo_fn_constructor_watchsession_moyoung"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_blerivo_fn_constructor_watchsession_moyoung"),
+        1,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_blerivo_fn_constructor_watchsession_moyoung(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_blerivo_fn_method_watchsession_handle"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_blerivo_fn_method_watchsession_handle"),
+        2,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_blerivo_fn_method_watchsession_handle(rt, thisVal, args, count);
+        }
+    );
     props["ubrn_uniffi_blerivo_fn_func_merge"] = jsi::Function::createFromHostFunction(
         rt,
         jsi::PropNameID::forAscii(rt, "ubrn_uniffi_blerivo_fn_func_merge"),
@@ -1870,12 +1923,36 @@ NativeBlerivo::NativeBlerivo(
             return this->cpp_uniffi_blerivo_checksum_func_identify(rt, thisVal, args, count);
         }
     );
+    props["ubrn_uniffi_blerivo_checksum_method_watchsession_handle"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_blerivo_checksum_method_watchsession_handle"),
+        0,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_blerivo_checksum_method_watchsession_handle(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_blerivo_checksum_constructor_watchsession_moyoung"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_blerivo_checksum_constructor_watchsession_moyoung"),
+        0,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_blerivo_checksum_constructor_watchsession_moyoung(rt, thisVal, args, count);
+        }
+    );
     props["ubrn_ffi_blerivo_uniffi_contract_version"] = jsi::Function::createFromHostFunction(
         rt,
         jsi::PropNameID::forAscii(rt, "ubrn_ffi_blerivo_uniffi_contract_version"),
         0,
         [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
             return this->cpp_ffi_blerivo_uniffi_contract_version(rt, thisVal, args, count);
+        }
+    );
+    props["ubrn_uniffi_internal_fn_method_watchsession_ffi__bless_pointer"] = jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "ubrn_uniffi_internal_fn_method_watchsession_ffi__bless_pointer"),
+        1,
+        [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_internal_fn_method_watchsession_ffi__bless_pointer(rt, thisVal, args, count);
         }
     );
 
@@ -2031,9 +2108,58 @@ jsi::Value NativeBlerivo::cpp_uniffi_internal_fn_func_ffi__string_from_buffer(js
 
 jsi::Value NativeBlerivo::cpp_uniffi_internal_fn_func_ffi__read_string_from_buffer(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
     return uniffi_jsi::Bridging<std::string>::read_string_from_buffer(rt, args[0], args[1], args[2]);
+}jsi::Value NativeBlerivo::cpp_uniffi_internal_fn_method_watchsession_ffi__bless_pointer(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+    auto pointer = uniffi_jsi::Bridging<uint64_t>::fromJs(rt, callInvoker, args[0]);
+    auto static destructor = [](uint64_t p) {
+        RustCallStatus status = {0};
+        uniffi_blerivo_fn_free_watchsession(p, &status);
+    };
+    auto ptrObj = std::make_shared<uniffi_jsi::DestructibleObject>(pointer, destructor);
+    auto obj = jsi::Object::createFromHostObject(rt, ptrObj);
+    return jsi::Value(rt, obj);
 }
 
 // Methods calling directly into the uniffi generated C API of the Rust crate.
+jsi::Value NativeBlerivo::cpp_uniffi_blerivo_fn_clone_watchsession(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        RustCallStatus status = uniffi::blerivo::Bridging<RustCallStatus>::rustSuccess(rt);
+        auto value = uniffi_blerivo_fn_clone_watchsession(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), 
+            &status
+        );
+        uniffi::blerivo::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status, args[count - 1]);
+
+        
+        return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeBlerivo::cpp_uniffi_blerivo_fn_free_watchsession(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        RustCallStatus status = uniffi::blerivo::Bridging<RustCallStatus>::rustSuccess(rt);
+        uniffi_blerivo_fn_free_watchsession(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), 
+            &status
+        );
+        uniffi::blerivo::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status, args[count - 1]);
+
+        
+        return jsi::Value::undefined();
+}
+jsi::Value NativeBlerivo::cpp_uniffi_blerivo_fn_constructor_watchsession_moyoung(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        RustCallStatus status = uniffi::blerivo::Bridging<RustCallStatus>::rustSuccess(rt);
+        auto value = uniffi_blerivo_fn_constructor_watchsession_moyoung(uniffi::blerivo::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[0]), 
+            &status
+        );
+        uniffi::blerivo::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status, args[count - 1]);
+
+        
+        return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeBlerivo::cpp_uniffi_blerivo_fn_method_watchsession_handle(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        RustCallStatus status = uniffi::blerivo::Bridging<RustCallStatus>::rustSuccess(rt);
+        auto value = uniffi_blerivo_fn_method_watchsession_handle(uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker, args[0]), uniffi::blerivo::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]), 
+            &status
+        );
+        uniffi::blerivo::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status, args[count - 1]);
+
+        
+        return uniffi::blerivo::Bridging<RustBuffer>::toJs(rt, callInvoker, value);
+}
 jsi::Value NativeBlerivo::cpp_uniffi_blerivo_fn_func_merge(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         RustCallStatus status = uniffi::blerivo::Bridging<RustCallStatus>::rustSuccess(rt);
         auto value = uniffi_blerivo_fn_func_merge(uniffi::blerivo::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[0]), 
@@ -2063,6 +2189,20 @@ jsi::Value NativeBlerivo::cpp_uniffi_blerivo_checksum_func_merge(jsi::Runtime& r
 }
 jsi::Value NativeBlerivo::cpp_uniffi_blerivo_checksum_func_identify(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         auto value = uniffi_blerivo_checksum_func_identify(
+        );
+
+        
+        return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeBlerivo::cpp_uniffi_blerivo_checksum_method_watchsession_handle(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_blerivo_checksum_method_watchsession_handle(
+        );
+
+        
+        return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeBlerivo::cpp_uniffi_blerivo_checksum_constructor_watchsession_moyoung(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
+        auto value = uniffi_blerivo_checksum_constructor_watchsession_moyoung(
         );
 
         
