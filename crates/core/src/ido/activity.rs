@@ -1,6 +1,7 @@
 use super::Error;
 use super::bytes::{array_at, byte_at, date_at, date_time_at, items_at, u16_at, u32_at};
-use crate::time::{LocalDate, LocalDateTime};
+use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use crate::time::{LocalDate, LocalDateTime, LocalDay, UnixSeconds, UtcOffset};
 
 const VERSION_OFFSET: usize = 0;
 const UNIVERSAL_LAYOUT_VERSION: u8 = 0x10;
@@ -17,6 +18,7 @@ const DAILY_ITEM_COUNT_OFFSET: usize = 24;
 const DAILY_TOTAL_ACTIVITY_CALORIES_OFFSET: usize = 26;
 const DAILY_HEAD_LENGTH: usize = 36;
 const DAILY_ITEM_LENGTH: usize = 10;
+const STEP_SLOT_MINUTES: u32 = 15;
 
 const WORKOUT_START_OFFSET: usize = 5;
 const HEART_RATE_INTERVAL_OFFSET: usize = 13;
@@ -92,6 +94,31 @@ pub struct DailyActivity {
     pub raw_total_activity_calories: u32,
     pub raw_total_rest_calories: u32,
     pub intervals: Vec<ActivityInterval>,
+}
+
+impl DailyActivity {
+    /// Item n of the day holds the steps of minutes 15n to 15n + 15, as NoiseFit reads it; `first_item` is the day
+    /// index of this record's first item, which a resumed reply starts past 0.
+    pub fn step_samples(
+        &self,
+        first_item: u16,
+        offset: UtcOffset,
+    ) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let day = LocalDay {
+            date: self.date,
+            offset,
+        };
+        (u32::from(first_item)..)
+            .zip(&self.intervals)
+            .map(|(slot, interval)| {
+                Ok(Sample {
+                    start: slot_start(day, slot)?,
+                    end: slot_start(day, slot + 1)?,
+                    measurement: Measurement::StepCount(u32::from(interval.steps)),
+                })
+            })
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -246,6 +273,11 @@ fn zone_minutes(packed: u64) -> ZoneMinutes {
         anaerobic: minutes(ANAEROBIC),
         limit: minutes(LIMIT),
     }
+}
+
+fn slot_start(day: LocalDay, slot: u32) -> Result<UnixSeconds, InstantOutOfRange> {
+    day.instant(slot * STEP_SLOT_MINUTES)
+        .ok_or(InstantOutOfRange)
 }
 
 fn require_base_layout(record: &[u8]) -> Result<(), Error> {
@@ -435,6 +467,26 @@ mod tests {
         assert_eq!(
             decode_workout(&record),
             Err(Error::UnsupportedRecordVersion { version: 0x30 })
+        );
+    }
+
+    #[test]
+    fn lays_resumed_step_items_in_15_minute_slots_from_their_day_index() {
+        let record = [&DAILY_HEAD[..], &DAILY_ITEMS].concat();
+        let steps = |start, end, count| Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement: Measurement::StepCount(count),
+        };
+
+        assert_eq!(
+            decode_daily_activity(&record)
+                .ok()
+                .map(|day| day.step_samples(36, UtcOffset { minutes: 330 })),
+            Some(Ok(vec![
+                steps(1_795_923_000, 1_795_923_900, 420),
+                steps(1_795_923_900, 1_795_924_800, 0),
+            ]))
         );
     }
 }
