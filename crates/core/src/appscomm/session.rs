@@ -5,7 +5,9 @@ use super::commands::{
 };
 use super::frame::{Frame, FrameAssembler};
 use super::link::{Link, Reply};
-use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError, Uuid};
+use crate::session::{
+    Characteristic, Event, Progress, Request, SavedState, Session, SessionError, Uuid,
+};
 use crate::time::{LocalDateTime, UtcOffset};
 
 const COMMAND_SERVICE: Uuid = Uuid::short(0x6006);
@@ -33,15 +35,15 @@ pub enum Pairing {
 
 impl Pairing {
     /// The bytes the app keeps after a bind; nothing to keep before one.
-    pub fn to_saved_state(self) -> Option<Vec<u8>> {
+    pub fn to_saved_state(self) -> Option<SavedState> {
         match self {
             Pairing::Unbound => None,
-            Pairing::Bound => Some(vec![SAVED_STATE_VERSION, SAVED_BOUND]),
+            Pairing::Bound => Some(SavedState(vec![SAVED_STATE_VERSION, SAVED_BOUND])),
         }
     }
 
-    pub fn from_saved_state(state: &[u8]) -> Result<Self, Error> {
-        match state {
+    pub fn from_saved_state(state: &SavedState) -> Result<Self, Error> {
+        match state.0.as_slice() {
             [SAVED_STATE_VERSION, SAVED_BOUND] => Ok(Pairing::Bound),
             _ => Err(Error::InvalidSavedState),
         }
@@ -89,11 +91,6 @@ impl AppscommSession {
             step: Step::AwaitingServices,
             pairing: config.pairing,
         }
-    }
-
-    /// `Bound` as soon as the watch acknowledges the last bind end; the app keeps it for the next connect.
-    pub fn pairing(&self) -> Pairing {
-        self.pairing
     }
 
     fn advance(&mut self, step: Step, event: Event) -> Advance {
@@ -198,6 +195,10 @@ impl Session for AppscommSession {
         let (step, progress) = self.advance(step, event)?;
         self.step = step;
         Ok(progress)
+    }
+
+    fn saved_state(&self) -> Option<SavedState> {
+        self.pairing.to_saved_state()
     }
 }
 
@@ -510,7 +511,7 @@ mod tests {
             let _ = session.handle(notified(&reply));
         }
 
-        assert_eq!(session.pairing(), Pairing::Bound);
+        assert_eq!(session.saved_state(), Pairing::Bound.to_saved_state());
     }
 
     #[test]
@@ -520,7 +521,7 @@ mod tests {
             let _ = session.handle(notified(&reply));
         }
 
-        assert_eq!(session.pairing(), Pairing::Unbound);
+        assert_eq!(session.saved_state(), None);
     }
 
     #[test]
@@ -541,7 +542,7 @@ mod tests {
     #[test]
     fn rejects_a_saved_state_of_another_version() {
         assert_eq!(
-            Pairing::from_saved_state(&[0x02, 0x01]),
+            Pairing::from_saved_state(&SavedState(vec![0x02, 0x01])),
             Err(Error::InvalidSavedState)
         );
     }
