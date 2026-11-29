@@ -6,11 +6,14 @@ mod features;
 mod frame;
 mod heart_rate;
 mod history;
+mod link;
 mod minutes;
+mod session;
 mod sleep;
 mod spo2;
 mod steps;
 mod stress;
+mod sync;
 mod workouts;
 
 pub use commands::{
@@ -27,6 +30,7 @@ pub use heart_rate::{
 };
 pub use history::{BlockEnd, BlockStep};
 pub use minutes::{MinuteDay, MinuteReading, MinuteSync, minute_samples};
+pub use session::{SessionConfig, YcUteSession};
 pub use sleep::{SleepFormat, SleepNight, SleepSegment, SleepSync, sleep_history_request};
 pub use spo2::{Spo2Block, Spo2BlockSync, Spo2Format, spo2_block_samples, spo2_history_request};
 pub use steps::{
