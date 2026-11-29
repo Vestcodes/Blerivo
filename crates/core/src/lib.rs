@@ -11,5 +11,6 @@ pub mod protobuf;
 pub mod readings;
 pub mod sma;
 pub mod time;
+pub mod wiiteer;
 pub mod zh_apricot;
 pub mod zh_navplus;
