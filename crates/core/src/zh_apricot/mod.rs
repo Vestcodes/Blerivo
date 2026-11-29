@@ -1,10 +1,15 @@
 //! ZH Apricot, the protobuf watch protocol behind many Noise watches (service 16186F00).
 
 mod error;
+mod history;
 mod packet;
 mod sewear;
 
 pub use error::Error;
+pub use history::{
+    FitnessKind, FitnessRecordId, confirm_fitness_record_command, decode_fitness_id_list,
+    fitness_id_list_command, request_fitness_record_command,
+};
 pub use packet::{
     ControlFrame, DEFAULT_PACKET_SIZE, READY_FRAME, RECEIVED_FRAME, TransferEvent,
     TransferReceiver, command_writes, decode_control_frame,
