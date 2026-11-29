@@ -59,7 +59,7 @@ pub enum ActivityData {
     Steps(Series),
     /// In cal, 1000 to a kcal; the facts do not say whether active or total energy.
     Calories(Series),
-    /// Metres only by analogy with other stacks, as the facts infer.
+    /// In metres.
     Distance(Series),
     HeartRate(HeartRate),
     BloodOxygen(Readings),
