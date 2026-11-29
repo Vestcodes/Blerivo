@@ -10,6 +10,7 @@ mod link;
 mod session;
 mod short_frame;
 mod sleep;
+mod sync;
 mod vitals;
 
 pub use crate::long_frame::{
@@ -33,13 +34,14 @@ pub use error::Error;
 pub use health::{
     HealthDataType, HealthQuery, HealthRecord, HealthReply, HistoryDay, LONG_FRAME_WRITE_LENGTH,
     decode_health_reply, decode_health_size, health_size_request, health_sync_start_request,
-    health_sync_stop_request,
+    health_sync_stop_request, transfer_abort_status,
 };
 pub use session::{IdoSession, Pairing, SessionConfig};
 pub use short_frame::{
     ShortFrame, WriteCharacteristic, decode_short_frame, encode_short_frame, write_characteristic,
 };
 pub use sleep::{SleepNight, SleepSpan, decode_sleep};
+pub use sync::EarlierDays;
 pub use vitals::{
     BloodPressureDay, BloodPressureItem, RespirationDay, RespirationReading, TemperatureItem,
     TemperatureRecord, decode_blood_pressure_day, decode_respiration_day, decode_temperature,

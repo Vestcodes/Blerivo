@@ -1,9 +1,13 @@
-use super::link::{COMMANDS, HEALTH_NOTIFY, NOTIFY, Replies, Reply, characteristic, write};
-use super::{
-    BindReply, ChallengeCode, Error, ShortFrame, bind_request, decode_bind_reply,
-    decode_encrypted_auth_reply, decode_encrypted_code, encrypted_auth_request,
-    encrypted_code_request, is_bind_refusal, set_time_request,
+use super::link::{
+    COMMANDS, HEALTH_NOTIFY, NOTIFY, Replies, Reply, characteristic, write, write_long,
 };
+use super::sync::{EarlierDays, HealthSync};
+use super::{
+    BindReply, ChallengeCode, Error, LongFrame, ShortFrame, bind_request, decode_bind_reply,
+    decode_encrypted_auth_reply, decode_encrypted_code, encrypted_auth_request,
+    encrypted_code_request, is_bind_refusal, set_time_request, transfer_abort_status,
+};
+use crate::readings::Sample;
 use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError};
 use crate::time::{LocalDateTime, UtcOffset};
 
@@ -29,9 +33,10 @@ pub struct SessionConfig {
     /// The offset in force now; the watch takes it in whole hours.
     pub offset: UtcOffset,
     pub pairing: Pairing,
+    pub earlier_days: EarlierDays,
 }
 
-/// One IDO V3 sync: bind or answer the challenge, then set the clock.
+/// One IDO V3 sync: bind or answer the challenge, set the clock, then pull the stored sleep.
 pub struct IdoSession {
     config: SessionConfig,
     replies: Replies,
@@ -44,6 +49,7 @@ enum Step {
     FetchingChallenge,
     AnsweringChallenge(Vec<u8>),
     SettingClock,
+    Syncing(HealthSync),
     Finished,
 }
 
@@ -109,7 +115,8 @@ impl IdoSession {
     fn receive(&mut self, step: Step, notification: &[u8]) -> Advance {
         match self.replies.push(notification) {
             Some(Reply::Short(frame)) => self.take_short(step, &frame),
-            Some(Reply::Long(_)) | None => unchanged(step),
+            Some(Reply::Long(frame)) => take_long(step, &frame),
+            None => unchanged(step),
         }
     }
 
@@ -126,11 +133,15 @@ impl IdoSession {
                 decode_encrypted_auth_reply(&frame.payload)?;
                 Ok(one_request(self.set_clock()))
             }
-            Step::SettingClock if frame.answers(&self.set_time()) => {
-                Ok((Step::Finished, finished()))
-            }
+            Step::SettingClock if frame.answers(&self.set_time()) => Ok(self.start_sync()),
+            Step::Syncing(sync) => abort_or_wait(sync, frame),
             step => unchanged(step),
         }
+    }
+
+    fn start_sync(&self) -> (Step, Progress) {
+        let sync = HealthSync::new(self.config.offset, self.config.earlier_days);
+        syncing(sync, Vec::new())
     }
 
     fn bound(&self, reply: BindReply) -> Advance {
@@ -153,10 +164,46 @@ impl Session for IdoSession {
     }
 }
 
+fn take_long(step: Step, frame: &LongFrame) -> Advance {
+    match step {
+        Step::Syncing(mut sync) => match sync.take(frame)? {
+            Some(samples) => Ok(syncing(sync, samples)),
+            None => unchanged(Step::Syncing(sync)),
+        },
+        step => unchanged(step),
+    }
+}
+
+fn syncing(sync: HealthSync, samples: Vec<Sample>) -> (Step, Progress) {
+    match sync.request() {
+        Some(request) => {
+            let progress = Progress {
+                samples,
+                ..requesting(write_long(&request))
+            };
+            (Step::Syncing(sync), progress)
+        }
+        None => (
+            Step::Finished,
+            Progress {
+                samples,
+                ..finished()
+            },
+        ),
+    }
+}
+
+/// The vendor library ends the health sync when the watch aborts the transfer.
+fn abort_or_wait(sync: HealthSync, frame: &ShortFrame) -> Advance {
+    match transfer_abort_status(frame) {
+        Some(status) => Err(Error::HealthSyncAborted { status }.into()),
+        None => unchanged(Step::Syncing(sync)),
+    }
+}
+
 fn answer(code: &ChallengeCode) -> (Step, Progress) {
-    let answer = encrypted_auth_request(code);
-    let request = write(answer.clone());
-    one_request((Step::AnsweringChallenge(answer), request))
+    let frame = encrypted_auth_request(code);
+    one_request((Step::AnsweringChallenge(frame.clone()), write(frame)))
 }
 
 /// The vendor names no channel per reply, so replies are read from both 0AF7 and 0AF2.
@@ -197,7 +244,9 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::readings::{Measurement, SleepStage};
     use crate::session::Uuid;
+    use crate::time::UnixSeconds;
 
     const SERVICE: Uuid = Uuid::short(0x0AF0);
     const AF6: Characteristic = ido_characteristic(0x0AF6);
@@ -216,6 +265,7 @@ mod tests {
         now: NOVEMBER_29_2026_10_AM,
         offset: UtcOffset { minutes: 330 },
         pairing: Pairing::Unbound,
+        earlier_days: EarlierDays::new(1),
     };
     const SET_TIME: [u8; 16] = [
         0x03, 0x01, 0xEA, 0x07, 0x0B, 0x1D, 0x0A, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x05,
@@ -278,11 +328,11 @@ mod tests {
         last.map(|progress| progress.requests)
     }
 
-    fn error_after(config: SessionConfig, reply: &[u8]) -> Option<Error> {
+    fn error_after(config: SessionConfig, replies: &[&[u8]]) -> Option<Error> {
         let (mut session, _) = connected_session(config);
-        session
-            .handle(notified(reply))
-            .err()
+        replies
+            .iter()
+            .find_map(|reply| session.handle(notified(reply)).err())
             .and_then(|error| error.downcast_ref::<Error>().cloned())
     }
 
@@ -372,7 +422,7 @@ mod tests {
     #[test]
     fn fails_when_the_bind_wants_a_code_typed_in() {
         assert_eq!(
-            error_after(UNBOUND_WATCH, &[0x04, 0x01, 0x00, 0x04]),
+            error_after(UNBOUND_WATCH, &[&[0x04, 0x01, 0x00, 0x04]]),
             Some(Error::BindCodeRequired { digits: 4 })
         );
     }
@@ -380,7 +430,7 @@ mod tests {
     #[test]
     fn fails_when_the_watch_fails_the_bind() {
         assert_eq!(
-            error_after(UNBOUND_WATCH, &[0x04, 0x01, 0x01]),
+            error_after(UNBOUND_WATCH, &[&[0x04, 0x01, 0x01]]),
             Some(Error::BindFailed)
         );
     }
@@ -388,7 +438,7 @@ mod tests {
     #[test]
     fn fails_when_the_watch_is_already_bound() {
         assert_eq!(
-            error_after(UNBOUND_WATCH, &[0x04, 0x01, 0x02]),
+            error_after(UNBOUND_WATCH, &[&[0x04, 0x01, 0x02]]),
             Some(Error::AlreadyBound)
         );
     }
@@ -396,21 +446,15 @@ mod tests {
     #[test]
     fn fails_when_the_user_refuses_the_bind_on_the_watch() {
         assert_eq!(
-            error_after(UNBOUND_WATCH, &[0x04, 0x04]),
+            error_after(UNBOUND_WATCH, &[&[0x04, 0x04]]),
             Some(Error::BindRefused)
         );
     }
 
     #[test]
     fn fails_when_the_watch_rejects_the_answer() {
-        let (mut session, _) = connected_session(UNBOUND_WATCH);
-        let _ = session.handle(notified(&BIND_CHALLENGE));
-        let result = session.handle(notified(&[0x04, 0x05, 0x01]));
-
         assert_eq!(
-            result
-                .err()
-                .and_then(|error| error.downcast_ref::<Error>().cloned()),
+            error_after(UNBOUND_WATCH, &[&BIND_CHALLENGE, &[0x04, 0x05, 0x01]]),
             Some(Error::AuthRejected { code: 1 })
         );
     }
@@ -435,24 +479,250 @@ mod tests {
     }
 
     #[test]
-    fn reads_replies_on_the_0af2_health_channel() {
-        let (mut session, _) = connected_session(UNBOUND_WATCH);
-        let progress = session.handle(Event::Notified {
-            characteristic: AF2,
-            value: vec![0x04, 0x01, 0x00, 0x00],
-        });
-
+    fn fails_when_the_watch_aborts_the_health_transfer() {
         assert_eq!(
-            progress.ok().map(|progress| progress.requests),
-            Some(vec![write_request(&SET_TIME)])
+            error_after(
+                paired(Pairing::Bound),
+                &[&[0x03, 0x01], &[0x34, 0x02, 0x00]]
+            ),
+            Some(Error::HealthSyncAborted { status: 0 })
+        );
+    }
+
+    const AF1: Characteristic = ido_characteristic(0x0AF1);
+    const HEALTH_SIZE_REQUEST: [u8; 14] = [
+        0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x0B, 0x00, 0x05, 0x00, 0x02, 0x00, 0x16, 0x36,
+    ];
+    const TODAY_SLEEP_START: [u8; 19] = [
+        0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x10, 0x00, 0x04, 0x00, 0x03, 0x00, 0x00, 0x07, 0x01,
+        0x00, 0x00, 0x43, 0x47,
+    ];
+    const TODAY_SLEEP_STOP: [u8; 19] = [
+        0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x10, 0x00, 0x04, 0x00, 0x04, 0x00, 0x01, 0x07, 0x01,
+        0x00, 0x00, 0x56, 0xF4,
+    ];
+    const EARLIER_SLEEP_START: [u8; 19] = [
+        0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x10, 0x00, 0x04, 0x00, 0x05, 0x00, 0x00, 0x07, 0x00,
+        0x00, 0x00, 0x56, 0xD1,
+    ];
+
+    fn conversation_events() -> Vec<(&'static str, Event)> {
+        let reply = |label, value: &[u8]| (label, notified(value));
+        let health = |label, value: &[u8]| {
+            let event = Event::Notified {
+                characteristic: AF2,
+                value: value.to_vec(),
+            };
+            (label, event)
+        };
+        let written = ("written", Event::Written(AF6));
+        vec![
+            (
+                "connected",
+                Event::Connected {
+                    characteristics: vec![AF1, AF2, AF4, AF6, AF7],
+                },
+            ),
+            ("subscribed", Event::Subscribed(AF7)),
+            ("subscribed", Event::Subscribed(AF2)),
+            written.clone(),
+            reply("bind challenge", &BIND_CHALLENGE),
+            written.clone(),
+            reply("answer accepted", &[0x04, 0x05, 0x00, 0x01]),
+            written.clone(),
+            reply("clock acknowledged", &[0x03, 0x01]),
+            written.clone(),
+            health(
+                "size",
+                &[
+                    0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x10, 0x00, 0x05, 0x00, 0x02, 0x00, 0x00,
+                    0x10, 0x00, 0x00, 0x00, 0xBB, 0x69,
+                ],
+            ),
+            written.clone(),
+            health(
+                "last night 1",
+                &[
+                    0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x47, 0x00, 0x04, 0x00, 0x03, 0x00, 0x00,
+                    0x07, 0x01, 0x00, 0x00, 0x03, 0x00, 0x28,
+                ],
+            ),
+            health(
+                "last night 2",
+                &[
+                    0x33, 0x00, 0x2E, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0xEA, 0x07, 0x0B, 0x1C,
+                    0x17, 0x1E, 0xEA, 0x07, 0x0B, 0x1D, 0x00,
+                ],
+            ),
+            reply("live data", &[0x02, 0xA0, 0x10, 0x27]),
+            health(
+                "last night 3",
+                &[
+                    0x33, 0x32, 0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00,
+                ],
+            ),
+            health(
+                "last night 4",
+                &[
+                    0x33, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x1E, 0x03, 0x2D,
+                    0x01, 0x05, 0x5D, 0x80,
+                ],
+            ),
+            written.clone(),
+            health(
+                "more days 1",
+                &[
+                    0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x19, 0x00, 0x04, 0x00, 0x04, 0x00, 0x01,
+                    0x07, 0x01, 0x00, 0x00, 0x00, 0x00, 0x28,
+                ],
+            ),
+            health(
+                "more days 2",
+                &[0x33, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x59, 0xA6],
+            ),
+            written.clone(),
+            health(
+                "earlier night 1",
+                &[
+                    0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x45, 0x00, 0x04, 0x00, 0x05, 0x00, 0x00,
+                    0x07, 0x00, 0x00, 0x00, 0x02, 0x00, 0x28,
+                ],
+            ),
+            health(
+                "earlier night 2",
+                &[
+                    0x33, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0xEA, 0x07, 0x0B, 0x1B,
+                    0x16, 0x00, 0xEA, 0x07, 0x0B, 0x1B, 0x17,
+                ],
+            ),
+            health(
+                "earlier night 3",
+                &[
+                    0x33, 0x14, 0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00,
+                ],
+            ),
+            health(
+                "earlier night 4",
+                &[
+                    0x33, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x3C, 0x02, 0x14,
+                    0x51, 0x88,
+                ],
+            ),
+            written.clone(),
+            health(
+                "no more days 1",
+                &[
+                    0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x19, 0x00, 0x04, 0x00, 0x06, 0x00, 0x01,
+                    0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x28,
+                ],
+            ),
+            health(
+                "no more days 2",
+                &[0x33, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x64, 0xF5],
+            ),
+        ]
+    }
+
+    /// Plays the whole conversation; an error ends it and names the event that caused it.
+    fn converse() -> Result<Vec<(&'static str, Progress)>, String> {
+        let mut session = IdoSession::new(UNBOUND_WATCH);
+        conversation_events()
+            .into_iter()
+            .map(|(label, event)| {
+                session
+                    .handle(event)
+                    .map(|progress| (label, progress))
+                    .map_err(|error| format!("{label}: {error}"))
+            })
+            .collect()
+    }
+
+    fn progress_after(label: &str) -> Option<Progress> {
+        converse()
+            .ok()?
+            .into_iter()
+            .find(|(event, _)| *event == label)
+            .map(|(_, progress)| progress)
+    }
+
+    fn sleep(start: u32, end: u32, stage: SleepStage) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement: Measurement::Sleep(stage),
+        }
+    }
+
+    #[test]
+    fn conversation_asks_for_the_pending_size_once_the_clock_is_set() {
+        assert_eq!(
+            progress_after("clock acknowledged").map(|progress| progress.requests),
+            Some(vec![write_request(&HEALTH_SIZE_REQUEST)])
         );
     }
 
     #[test]
-    fn finishes_once_the_watch_acknowledges_the_clock() {
-        let (mut session, _) = connected_session(paired(Pairing::Bound));
-        let progress = session.handle(notified(&[0x03, 0x01]));
+    fn conversation_asks_for_the_sleep_of_today_after_the_size() {
+        assert_eq!(
+            progress_after("size").map(|progress| progress.requests),
+            Some(vec![write_request(&TODAY_SLEEP_START)])
+        );
+    }
 
-        assert_eq!(progress.ok().map(|progress| progress.finished), Some(true));
+    #[test]
+    fn conversation_stops_today_once_the_whole_night_arrived() {
+        assert_eq!(
+            progress_after("last night 4").map(|progress| progress.requests),
+            Some(vec![write_request(&TODAY_SLEEP_STOP)])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_the_earlier_day_the_watch_has_pending() {
+        assert_eq!(
+            progress_after("more days 2").map(|progress| progress.requests),
+            Some(vec![write_request(&EARLIER_SLEEP_START)])
+        );
+    }
+
+    #[test]
+    fn conversation_ignores_frames_no_step_waits_for() {
+        let ignored = ["live data", "last night 1", "more days 1", "written"];
+
+        assert_eq!(
+            ignored.map(progress_after),
+            ignored.map(|_| Some(Progress::default()))
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_once_no_more_days_are_pending() {
+        assert_eq!(
+            progress_after("no more days 2").map(|progress| (progress.requests, progress.finished)),
+            Some((Vec::new(), true))
+        );
+    }
+
+    #[test]
+    fn conversation_turns_both_nights_into_samples() {
+        let samples = converse().map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.samples)
+                .collect::<Vec<_>>()
+        });
+
+        assert_eq!(
+            samples,
+            Ok(vec![
+                sleep(1_795_888_800, 1_795_890_600, SleepStage::Light),
+                sleep(1_795_890_600, 1_795_893_300, SleepStage::Deep),
+                sleep(1_795_893_300, 1_795_893_600, SleepStage::Awake),
+                sleep(1_795_797_000, 1_795_800_600, SleepStage::Deep),
+                sleep(1_795_800_600, 1_795_801_800, SleepStage::Light),
+            ])
+        );
     }
 }

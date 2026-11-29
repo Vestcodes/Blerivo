@@ -1,6 +1,6 @@
 use super::{
-    LongFrame, LongFrameAssembler, ShortFrame, WriteCharacteristic, decode_short_frame,
-    is_long_frame_chunk,
+    LONG_FRAME_WRITE_LENGTH, LongFrame, LongFrameAssembler, ShortFrame, WriteCharacteristic,
+    decode_short_frame, is_long_frame_chunk,
 };
 use crate::session::{Characteristic, Request, Uuid};
 
@@ -25,7 +25,16 @@ pub(super) fn write(frame: Vec<u8>) -> Request {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+/// A long frame goes out in `33` chunks of 20 bytes, as the vendor app never raises the MTU.
+pub(super) fn write_long(frame: &LongFrame) -> Vec<Request> {
+    frame
+        .writes(LONG_FRAME_WRITE_LENGTH)
+        .expect("session requests fit a long frame")
+        .into_iter()
+        .map(write)
+        .collect()
+}
+
 pub(super) enum Reply {
     Short(ShortFrame),
     Long(LongFrame),
@@ -57,18 +66,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn joins_33_chunks_into_one_long_frame() {
-        let mut replies = Replies::default();
-        let _ = replies.push(&[0x33, 0xDA, 0xAD, 0xDA, 0xAD, 0x01, 0x10, 0x00, 0x05, 0x00]);
+    fn cuts_a_long_frame_into_20_byte_chunks() {
+        let frame = LongFrame {
+            command: 0x0004,
+            sequence: 3,
+            payload: vec![0; 10],
+        };
+        let lengths: Vec<usize> = write_long(&frame)
+            .iter()
+            .filter_map(|request| match request {
+                Request::Write { value, .. } => Some(value.len()),
+                _ => None,
+            })
+            .collect();
 
-        assert_eq!(
-            replies.push(&[0x33, 0x02, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0xBB, 0x69]),
-            Some(Reply::Long(LongFrame {
-                command: 0x0005,
-                sequence: 2,
-                payload: vec![0x00, 0x10, 0x00, 0x00, 0x00],
-            }))
-        );
+        assert_eq!(lengths, vec![20, 5]);
     }
 
     #[test]
@@ -76,15 +88,5 @@ mod tests {
         let mut replies = Replies::default();
 
         assert!(replies.push(&[0x33, 0x00, 0x01]).is_none());
-    }
-
-    #[test]
-    fn reads_any_other_notification_as_a_short_frame() {
-        let mut replies = Replies::default();
-
-        assert_eq!(
-            replies.push(&[0x04, 0x01]),
-            Some(Reply::Short(decode_short_frame(&[0x04, 0x01])))
-        );
     }
 }

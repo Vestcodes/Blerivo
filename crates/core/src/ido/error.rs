@@ -15,6 +15,8 @@ pub enum Error {
     AlreadyBound,
     BindCodeRequired { digits: u8 },
     BindRefused,
+    HealthReplyOutOfStep,
+    HealthSyncAborted { status: u8 },
 }
 
 impl fmt::Display for Error {
@@ -70,6 +72,16 @@ impl fmt::Display for Error {
                 "watch wants the {digits}-digit code it shows typed in, which a session cannot ask for"
             ),
             Error::BindRefused => write!(formatter, "the user refused the bind on the watch"),
+            Error::HealthReplyOutOfStep => write!(
+                formatter,
+                "watch answered a health sync start with a stop reply or a stop with data"
+            ),
+            Error::HealthSyncAborted { status } => {
+                write!(
+                    formatter,
+                    "watch aborted the health transfer with status {status}"
+                )
+            }
         }
     }
 }
