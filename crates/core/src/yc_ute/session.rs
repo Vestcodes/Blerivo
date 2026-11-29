@@ -19,7 +19,7 @@ pub struct SessionConfig {
     pub since: LocalDate,
 }
 
-/// One YC/UTE history sync: read the feature lists, set the clock, then pull steps, heart rate and SpO2.
+/// One YC/UTE history sync: read the feature lists, set the clock, then pull steps, sleep, heart rate and SpO2.
 pub struct YcUteSession {
     config: SessionConfig,
     step: Step,
@@ -169,7 +169,7 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::readings::Measurement;
+    use crate::readings::{Measurement, SleepStage};
     use crate::session::Uuid;
     use crate::time::UnixSeconds;
 
@@ -182,9 +182,9 @@ mod tests {
     const UTE_NOTIFY: Characteristic =
         on(SERVICE_A, Uuid(0x5F78_DF94_798C_46F5_990A_B3EB_6A06_5C88));
     const JIELI_NOTIFY: Characteristic = on(Uuid::short(0xAE00), Uuid::short(0xAE02));
-    /// Lists 1 (heart rate), 2 (f7 heart rate), 4 (dated history) and 5 (SpO2).
+    /// Lists 1 (heart rate), 2 (f7 heart rate), 4 (dated history, 31 sleep) and 5 (SpO2).
     const COMMAND_LISTS: [u8; 20] = [
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x04, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x40, 0x00, 0x08, 0x00, 0x00,
     ];
     /// A 244-byte write length and list 8 (five-minute blocks).
@@ -285,6 +285,22 @@ mod tests {
             reply("steps end", &[0xB2, 0xFD]),
             ("written", Event::Written(MAIN_WRITE)),
             reply(
+                "night of the 29th",
+                &[0x31, 0x01, 0x07, 0xEA, 0x0B, 0x1D, 0x01],
+            ),
+            (
+                "sleep segments",
+                notified(
+                    BULK_NOTIFY,
+                    &[
+                        0x32, 0x17, 0x00, 0x02, 0x00, 0x00, 0x32, 0x00, 0x00, 0x01, 0x00, 0x00,
+                        0x5A,
+                    ],
+                ),
+            ),
+            reply("sleep end", &[0x31, 0x02]),
+            ("written", Event::Written(MAIN_WRITE)),
+            reply(
                 "heart rate block",
                 &[
                     0xF7, 0x07, 0xEA, 0x0B, 0x1D, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -356,7 +372,7 @@ mod tests {
     }
 
     #[test]
-    fn conversation_writes_the_clock_then_each_history_request_from_midnight_of_since() {
+    fn conversation_writes_the_clock_then_steps_sleep_heart_rate_and_spo2_requests() {
         let writes = converse().map(|transcript| {
             transcript
                 .into_iter()
@@ -375,6 +391,7 @@ mod tests {
             Ok(vec![
                 write(&[0xA3, 0x07, 0xEA, 0x0B, 0x1D, 0x0A, 0x00, 0x00]),
                 write(&[0xB2, 0xFA, 0x07, 0xEA, 0x0B, 0x1C, 0x00, 0x00]),
+                write(&[0x31, 0x01]),
                 write(&[0xF7, 0xFA, 0x07, 0xEA, 0x0B, 0x1C, 0x00, 0x00]),
                 write(&[0x34, 0xFA, 0x07, 0xEA, 0x0B, 0x1C, 0x00, 0x00]),
             ])
@@ -417,12 +434,15 @@ mod tests {
         });
         let heart_rate = |bpm| Measurement::HeartRate { bpm };
         let spo2 = |percent| Measurement::OxygenSaturation { percent };
+        let sleep = Measurement::Sleep;
 
         assert_eq!(
             samples,
             Ok(vec![
                 sample(1_795_833_000, 1_795_836_600, Measurement::StepCount(1_234)),
                 sample(1_795_923_000, 1_795_926_600, Measurement::StepCount(100)),
+                sample(1_795_887_000, 1_795_890_000, sleep(SleepStage::Light)),
+                sample(1_795_890_000, 1_795_895_400, sleep(SleepStage::Deep)),
                 sample(1_795_893_900, 1_795_894_200, heart_rate(72)),
                 sample(1_795_894_200, 1_795_894_500, heart_rate(74)),
                 sample(1_795_897_500, 1_795_897_800, spo2(97)),
