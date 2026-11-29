@@ -5,6 +5,8 @@ pub enum Error {
     UnexpectedFrame { frame: Vec<u8> },
     FrameTooShort { length: usize, minimum: usize },
     ContinuationWithoutStart,
+    InvalidRecordLength { length: usize, record_length: usize },
+    NoReplyLayout,
 }
 
 impl fmt::Display for Error {
@@ -25,6 +27,18 @@ impl fmt::Display for Error {
             }
             Error::ContinuationWithoutStart => {
                 write!(formatter, "data arrived before the record it belongs to")
+            }
+            Error::InvalidRecordLength {
+                length,
+                record_length,
+            } => {
+                write!(
+                    formatter,
+                    "{length} bytes are not whole {record_length}-byte records"
+                )
+            }
+            Error::NoReplyLayout => {
+                write!(formatter, "the replies to this request are not documented")
             }
         }
     }
