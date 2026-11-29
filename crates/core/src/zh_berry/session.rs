@@ -231,16 +231,22 @@ impl ZhBerrySession {
         Ok((Step::Uploading(upload), requesting(vec![request])))
     }
 
-    /// The records stay on the watch: deleting them would lose the kinds this session cannot turn into samples.
+    /// As the vendor does, the parsed records are deleted with 11/139, without waiting for a reply.
     fn take_upload_status(&mut self, upload: DailyUpload, sewear: &[u8]) -> Advance {
         match expected(decode_upload_status(sewear))? {
             Some(status) if status.file_type == FileType::Daily => {
-                let samples = upload.samples(status.outcome, self.config.offset)?;
+                let uploaded = upload.finish(status.outcome, self.config.offset)?;
+                let requests = uploaded
+                    .delete_command()
+                    .map(|delete| self.link.send_sewear(&delete))
+                    .into_iter()
+                    .collect::<Result<_, _>>()?;
                 Ok((
                     Step::Finished,
                     Progress {
-                        samples,
-                        ..finished()
+                        requests,
+                        samples: uploaded.samples,
+                        finished: true,
                     },
                 ))
             }
@@ -660,6 +666,18 @@ mod tests {
         0x20, 0x09, 0x28, 0x00, 0x30, 0x00, 0x10, 0x03, 0x18, 0x14, 0x20, 0x01, 0x28, 0xD5, 0xAA,
         0x01,
     ];
+    /// Deletes the steps, sleep, spot SpO2 and heart rate records, not the offline heart rate the vendor cannot parse.
+    const DELETE_CONVERTED_AS_FRAME_7: [u8; 131] = [
+        0x66, 0x66, 0x48, 0x5A, 0x07, 0x01, 0x03, 0x7A, 0x00, 0x08, 0x0B, 0x10, 0x8B, 0x01, 0x72,
+        0x73, 0xE2, 0x03, 0x70, 0x08, 0x0F, 0x12, 0x6C, 0x0A, 0x19, 0x0A, 0x0D, 0x08, 0xEA, 0x0F,
+        0x10, 0x0B, 0x18, 0x1D, 0x20, 0x00, 0x28, 0x00, 0x30, 0x00, 0x10, 0x00, 0x18, 0x9C, 0x02,
+        0x20, 0x01, 0x28, 0x91, 0x22, 0x0A, 0x19, 0x0A, 0x0D, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18,
+        0x1C, 0x20, 0x17, 0x28, 0x1E, 0x30, 0x00, 0x10, 0x01, 0x18, 0xF5, 0x06, 0x20, 0x01, 0x28,
+        0xA2, 0x44, 0x0A, 0x18, 0x0A, 0x0D, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x20, 0x08,
+        0x28, 0x00, 0x30, 0x00, 0x10, 0x05, 0x18, 0x0F, 0x20, 0x01, 0x28, 0xB3, 0x66, 0x0A, 0x1A,
+        0x0A, 0x0D, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x20, 0x00, 0x28, 0x00, 0x30, 0x00,
+        0x10, 0x02, 0x18, 0xDE, 0x02, 0x20, 0x01, 0x28, 0xC4, 0x88, 0x01,
+    ];
     const UPLOAD_SUCCEEDED: [u8; 26] = [
         0x88, 0x88, 0x48, 0x5A, 0x21, 0x01, 0x03, 0x11, 0x00, 0x08, 0x0B, 0x10, 0x89, 0x01, 0x72,
         0x0A, 0xCA, 0x03, 0x07, 0x08, 0x0F, 0x10, 0x01, 0x18, 0x92, 0x0C,
@@ -860,9 +878,21 @@ mod tests {
         assert_eq!(
             progress_of("daily file")
                 .into_iter()
-                .map(|progress| (progress.requests, progress.finished))
+                .map(|progress| (progress.requests.first().cloned(), progress.finished))
                 .collect::<Vec<_>>(),
-            vec![(Vec::new(), false), (vec![ask(0x21)], true)]
+            vec![(None, false), (Some(ask(0x21)), true)]
+        );
+    }
+
+    #[test]
+    fn conversation_deletes_the_records_it_turned_into_samples_after_the_upload_status() {
+        let last_requests = progress_of("daily file")
+            .pop()
+            .map(|progress| progress.requests[1..].to_vec());
+
+        assert_eq!(
+            last_requests,
+            Some(vec![write(&DELETE_CONVERTED_AS_FRAME_7)])
         );
     }
 
