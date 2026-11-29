@@ -3,6 +3,13 @@ use std::ops::Range;
 use super::Error;
 
 const HEADER: u8 = 0xAB;
+const SECOND_HEADER_BYTE: u8 = 0x00;
+const PHONE_CHECKSUM: [u8; 4] = [0x00; 4];
+const REQUEST_COMMAND: u8 = 0x01;
+const NO_FLAGS: u8 = 0x00;
+const COMMAND_HEADER_LENGTH: u16 = 5;
+const CRC8_MODE: u8 = 0;
+const CRC32_MODE: u8 = 1;
 const HEADER_LENGTH: usize = 13;
 const LENGTH_OVERHEAD: usize = 8;
 const LENGTH_RANGE: Range<usize> = 2..4;
@@ -37,6 +44,18 @@ pub enum ChecksumMode {
     Crc32,
 }
 
+impl TryFrom<u8> for ChecksumMode {
+    type Error = Error;
+
+    fn try_from(code: u8) -> Result<Self, Error> {
+        match code {
+            CRC8_MODE => Ok(ChecksumMode::Crc8),
+            CRC32_MODE => Ok(ChecksumMode::Crc32),
+            mode => Err(Error::UnknownChecksumMode { mode }),
+        }
+    }
+}
+
 /// `[AB][00][length u16 BE = total - 8][checksum, 4 bytes][command][00][key][value length u16 BE][value]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
@@ -49,6 +68,19 @@ impl Frame {
     fn is_checksummed(&self) -> bool {
         self.command == REPORT_COMMAND && CHECKSUMMED_REPORT_KEYS.contains(&self.key)
     }
+}
+
+/// A phone request; the phone always leaves the checksum zero.
+pub(super) fn request_frame(key: u8, value: &[u8]) -> Vec<u8> {
+    let value_length = u16::try_from(value.len()).expect("command values are a few bytes");
+    let length = value_length + COMMAND_HEADER_LENGTH;
+    let mut frame = vec![HEADER, SECOND_HEADER_BYTE];
+    frame.extend(length.to_be_bytes());
+    frame.extend(PHONE_CHECKSUM);
+    frame.extend([REQUEST_COMMAND, NO_FLAGS, key]);
+    frame.extend(value_length.to_be_bytes());
+    frame.extend_from_slice(value);
+    frame
 }
 
 pub fn decode_frame(bytes: &[u8], checksum: ChecksumMode) -> Result<Frame, Error> {
