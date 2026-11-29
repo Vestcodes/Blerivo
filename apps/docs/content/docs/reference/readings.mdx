@@ -58,7 +58,7 @@ In the Rust core, `StepCount(u32)` and `Sleep(SleepStage)` hold their value dire
   A score above 100 is skipped, and most drivers also skip 0, which their watches send for no reading.
 - **Heart-rate variability:** vendors rarely say whether it is RMSSD or SDNN.
 - **Active energy:** it is in joules so that short slots of under a kilocalorie keep their energy. Divide by 4,184
-  for kilocalories. A driver whose vendor does not say whether energy is active or total does not sync it.
+  for kilocalories. Energy that a watch does not mark as active or total is left out for now.
 - **Resting heart rate:** the vendor works it out, usually once a day, so the sample often spans the whole local
   day.
 
