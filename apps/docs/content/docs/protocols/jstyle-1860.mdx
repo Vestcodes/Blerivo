@@ -1,6 +1,6 @@
 ---
 title: J-Style 1860
-description: Syncs steps, spot heart rate and SpO2.
+description: Syncs steps, sleep, spot heart rate, SpO2, stress and heart-rate variability.
 type: reference
 ---
 
@@ -12,6 +12,8 @@ Found in the boAt Wanderer, advertised as “GPSfit Pro 1860” or “WANDERER�
 - Sleep
 - Spot heart rate
 - SpO2
+- Stress
+- Heart-rate variability
 
 ## How a sync runs
 
@@ -27,4 +29,6 @@ It takes only `settings` and `saved_state`.
 
 ## Limits
 
+- A stress or heart-rate variability of 0 means no value and is skipped, as is a stress above 100.
+- Heart-rate variability is in milliseconds; the vendor does not say whether it is RMSSD or SDNN.
 - The watch needs no bond or PIN and keeps no keys between syncs.

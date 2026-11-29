@@ -1,6 +1,6 @@
 ---
 title: SMA
-description: Syncs steps, heart rate, blood pressure, temperature and SpO2.
+description: Syncs steps, sleep, heart rate, blood pressure, temperature, SpO2 and stress.
 type: reference
 ---
 
@@ -14,6 +14,7 @@ Found in boAt Mercury, Primia, Wave, Lunar, Ultima, Solaris and Enigma watches. 
 - Blood pressure
 - Temperature
 - SpO2
+- Stress
 
 ## How a sync runs
 
@@ -33,4 +34,5 @@ It takes only `settings` and `saved_state`.
 - Each history is deleted from the watch once it is read.
 - Sleep is scored per night from noon to noon. A night split across two syncs is scored without its earlier part,
   because the watch has already deleted it.
+- Stress is read only when the watch lists it. A score above 100 is skipped.
 - A saved state from before sleep sync is refused, so the watch binds again.
