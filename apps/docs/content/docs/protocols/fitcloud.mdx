@@ -1,6 +1,6 @@
 ---
 title: FitCloud
-description: Syncs heart rate, SpO2 and steps.
+description: Syncs heart rate, SpO2, steps, distance, active energy, respiratory rate and stress.
 type: reference
 ---
 
@@ -11,6 +11,10 @@ Found in some Noise, boAt and Boult watches. Brand names describe compatibility 
 - Heart rate
 - SpO2
 - Steps
+- Distance
+- Active energy
+- Respiratory rate
+- Stress
 
 ## How a sync runs
 
@@ -30,4 +34,7 @@ Besides `settings` and `saved_state`:
 
 ## Limits
 
+- Distance and active energy come only from watches whose step records carry them, in metres and whole kilocalories rounded half up.
+- Respiratory rate and stress come only from watches that report them; the vendor says no watch supports respiratory rate any more.
+- A stress above 100 is skipped.
 - Needs the watch's 6-byte Bluetooth address, which iOS cannot read.

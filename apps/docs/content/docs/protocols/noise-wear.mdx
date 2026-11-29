@@ -1,6 +1,6 @@
 ---
 title: Noise_Wear
-description: Syncs health history.
+description: Syncs steps, distance, heart rate, resting heart rate, SpO2, stress and sleep.
 type: reference
 ---
 
@@ -8,7 +8,13 @@ Found in watches on Noise's own protocol. Brand names describe compatibility onl
 
 ## What it syncs
 
-- Health history
+- Steps
+- Distance
+- Heart rate
+- Resting heart rate
+- SpO2
+- Stress
+- Sleep
 
 ## How a sync runs
 
@@ -27,4 +33,7 @@ Besides `settings` and `saved_state`:
 
 ## Limits
 
+- Active energy is not synced: the vendor does not say whether the watch counts active or total energy.
+- A stress of 0 means no value and is skipped, as is a stress above 100.
+- The resting heart rate covers the whole local day of its record; 0 is skipped.
 - The watch, not the phone, decides which days of history it holds.
