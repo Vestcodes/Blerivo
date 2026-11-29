@@ -1,6 +1,6 @@
 ---
 title: KaHa
-description: Syncs steps, sleep, heart rate, skin temperature, SpO2 and stress.
+description: Syncs steps, sleep, heart rate, blood pressure, skin temperature, SpO2 and stress.
 type: reference
 ---
 
@@ -11,6 +11,7 @@ Found in many boAt watches, over the Nordic UART service. Brand names describe c
 - Steps
 - Sleep
 - Heart rate
+- Blood pressure
 - Skin temperature
 - SpO2
 - Stress
@@ -32,6 +33,8 @@ Besides `settings` and `saved_state`:
 
 ## Limits
 
+- Blood pressure comes from the same reply as heart rate, one reading per 5-minute slot. A slot whose pressure is
+  FF or 0 is skipped. The fourth byte of each record is undocumented and is not read.
 - Stress comes in 15-minute slots and is rounded to a whole point. Baseline, readiness and empty slots, and a stress
   above 100, are skipped.
 - Distance and active energy are not synced: the vendor's code does not state their units, and the 5-minute step
