@@ -13,9 +13,11 @@ mod fields;
 mod frame;
 mod heart_rate;
 mod history;
+mod link;
 mod live;
 mod parts;
 mod records;
+mod session;
 mod settings;
 mod sleep;
 mod spo2;
@@ -76,6 +78,7 @@ pub use records::{
     blood_pressure_records_request, decode_measurement_records, heart_rate_records_request,
     spo2_records_request,
 };
+pub use session::{MoyoungSession, SessionConfig};
 pub use settings::{
     FunctionMenu, Gender, TimeSystem, UserInfo, decode_function_menu, set_step_goal_command,
     set_time_system_command, set_user_info_command, support_function_request,
