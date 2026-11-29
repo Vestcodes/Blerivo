@@ -1,6 +1,10 @@
 use super::Error;
 use super::history::{decode_time, number};
 use super::sewear::{nested, reply_fields};
+use super::vitals::{
+    ContinuousSpo2Day, SleepHrv, SpotMeasurement, StressDay, TemperatureDay, continuous_spo2,
+    sleep_hrv, spot_measurements, stress_day, temperature_day,
+};
 use crate::protobuf::{Field, decode_fields, find_all_bytes, find_bytes};
 use crate::readings::{Measurement, Sample, SleepStage};
 use crate::time::{LocalDateTime, UnixSeconds};
@@ -10,6 +14,14 @@ const FITNESS_FIELD: u32 = 9;
 const DAILY_FIELD: u32 = 4;
 const SLEEP_FIELD: u32 = 5;
 const CONTINUOUS_HEART_RATE_FIELD: u32 = 6;
+const OFFLINE_HEART_RATE_FIELD: u32 = 7;
+const CONTINUOUS_SPO2_FIELD: u32 = 8;
+const OFFLINE_SPO2_FIELD: u32 = 9;
+const CONTINUOUS_STRESS_FIELD: u32 = 10;
+const OFFLINE_STRESS_FIELD: u32 = 11;
+const CONTINUOUS_TEMPERATURE_FIELD: u32 = 12;
+const OFFLINE_TEMPERATURE_FIELD: u32 = 13;
+const SLEEP_HRV_FIELD: u32 = 31;
 const RECORD_ID_FIELD: u32 = 1;
 const RECORD_TIME_FIELD: u32 = 1;
 const SLOT_LENGTH_FIELD: u32 = 2;
@@ -33,7 +45,54 @@ pub enum FitnessRecord {
     Daily(DailyActivity),
     Sleep(SleepSession),
     ContinuousHeartRate(HeartRateDay),
+    OfflineHeartRate(Vec<SpotMeasurement>),
+    ContinuousSpo2(ContinuousSpo2Day),
+    OfflineSpo2(Vec<SpotMeasurement>),
+    ContinuousStress(StressDay),
+    OfflineStress(Vec<SpotMeasurement>),
+    ContinuousTemperature(TemperatureDay),
+    OfflineTemperature(Vec<SpotMeasurement>),
+    SleepHrv(SleepHrv),
 }
+
+type RecordDecoder = fn(&[Field<'_>]) -> Result<FitnessRecord, Error>;
+
+/// The payload field present in `SEFitness` decides the record type.
+const RECORD_DECODERS: [(u32, RecordDecoder); 11] = [
+    (DAILY_FIELD, |fields| {
+        daily_activity(fields).map(FitnessRecord::Daily)
+    }),
+    (SLEEP_FIELD, |fields| {
+        sleep_session(fields).map(FitnessRecord::Sleep)
+    }),
+    (CONTINUOUS_HEART_RATE_FIELD, |fields| {
+        heart_rate_day(fields).map(FitnessRecord::ContinuousHeartRate)
+    }),
+    (OFFLINE_HEART_RATE_FIELD, |fields| {
+        spot_measurements(fields).map(FitnessRecord::OfflineHeartRate)
+    }),
+    (CONTINUOUS_SPO2_FIELD, |fields| {
+        continuous_spo2(fields).map(FitnessRecord::ContinuousSpo2)
+    }),
+    (OFFLINE_SPO2_FIELD, |fields| {
+        spot_measurements(fields).map(FitnessRecord::OfflineSpo2)
+    }),
+    (CONTINUOUS_STRESS_FIELD, |fields| {
+        stress_day(fields).map(FitnessRecord::ContinuousStress)
+    }),
+    (OFFLINE_STRESS_FIELD, |fields| {
+        spot_measurements(fields).map(FitnessRecord::OfflineStress)
+    }),
+    (CONTINUOUS_TEMPERATURE_FIELD, |fields| {
+        temperature_day(fields).map(FitnessRecord::ContinuousTemperature)
+    }),
+    (OFFLINE_TEMPERATURE_FIELD, |fields| {
+        spot_measurements(fields).map(FitnessRecord::OfflineTemperature)
+    }),
+    (SLEEP_HRV_FIELD, |fields| {
+        Ok(FitnessRecord::SleepHrv(sleep_hrv(fields)))
+    }),
+];
 
 /// Per-slot activity for one day. The vendor does not document the slot length, distance or calorie units.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,14 +154,10 @@ pub struct HeartRateDay {
 pub fn decode_fitness_record(sewear: &[u8]) -> Result<FitnessRecord, Error> {
     let fields = reply_fields(sewear, REQUEST_FITNESS_RECORD)?;
     let fitness = nested(&fields, FITNESS_FIELD, "fitness")?;
-    if let Some(bytes) = find_bytes(&fitness, DAILY_FIELD) {
-        return daily_activity(&decode_fields(bytes)?).map(FitnessRecord::Daily);
-    }
-    if let Some(bytes) = find_bytes(&fitness, SLEEP_FIELD) {
-        return sleep_session(&decode_fields(bytes)?).map(FitnessRecord::Sleep);
-    }
-    if let Some(bytes) = find_bytes(&fitness, CONTINUOUS_HEART_RATE_FIELD) {
-        return heart_rate_day(&decode_fields(bytes)?).map(FitnessRecord::ContinuousHeartRate);
+    for (field, decode) in RECORD_DECODERS {
+        if let Some(bytes) = find_bytes(&fitness, field) {
+            return decode(&decode_fields(bytes)?);
+        }
     }
     Err(Error::UnsupportedRecord)
 }
@@ -157,12 +212,12 @@ fn heart_rate_day(fields: &[Field<'_>]) -> Result<HeartRateDay, Error> {
     })
 }
 
-fn record_time(fields: &[Field<'_>]) -> Result<LocalDateTime, Error> {
+pub(super) fn record_time(fields: &[Field<'_>]) -> Result<LocalDateTime, Error> {
     let record_id = nested(fields, RECORD_ID_FIELD, "fitness_type_id")?;
     decode_time(&nested(&record_id, RECORD_TIME_FIELD, "time")?)
 }
 
-fn big_endian_series(
+pub(super) fn big_endian_series(
     fields: &[Field<'_>],
     number: u32,
     name: &'static str,
@@ -302,7 +357,7 @@ mod tests {
     #[test]
     fn rejects_a_record_type_not_yet_decoded() {
         assert_eq!(
-            decode_fitness_record(&[0x08, 0x71, 0x4A, 0x02, 0x3A, 0x00]),
+            decode_fitness_record(&[0x08, 0x71, 0x4A, 0x02, 0x72, 0x00]),
             Err(Error::UnsupportedRecord)
         );
     }

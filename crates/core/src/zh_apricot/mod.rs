@@ -5,6 +5,7 @@ mod history;
 mod packet;
 mod records;
 mod sewear;
+mod vitals;
 
 pub use error::Error;
 pub use history::{
@@ -21,4 +22,8 @@ pub use records::{
 pub use sewear::{
     BatteryStatus, ChargeState, decode_battery, decode_binding_status, get_battery_command,
     inquiry_binding_status_command, set_time_command,
+};
+pub use vitals::{
+    ContinuousSpo2Day, SleepHrv, SpotMeasurement, StressDay, TemperatureDay,
+    heart_rate_spot_samples, spo2_spot_samples,
 };
