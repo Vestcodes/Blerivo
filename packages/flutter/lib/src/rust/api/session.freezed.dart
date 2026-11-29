@@ -793,13 +793,16 @@ extension SessionErrorPatterns on SessionError {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( SessionError_InvalidUuid value)?  invalidUuid,TResult Function( SessionError_Watch value)?  watch,TResult Function( SessionError_Interrupted value)?  interrupted,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( SessionError_InvalidUuid value)?  invalidUuid,TResult Function( SessionError_Watch value)?  watch,TResult Function( SessionError_Interrupted value)?  interrupted,TResult Function( SessionError_InvalidSavedState value)?  invalidSavedState,TResult Function( SessionError_InvalidBluetoothAddress value)?  invalidBluetoothAddress,TResult Function( SessionError_RandomnessUnavailable value)?  randomnessUnavailable,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case SessionError_InvalidUuid() when invalidUuid != null:
 return invalidUuid(_that);case SessionError_Watch() when watch != null:
 return watch(_that);case SessionError_Interrupted() when interrupted != null:
-return interrupted(_that);case _:
+return interrupted(_that);case SessionError_InvalidSavedState() when invalidSavedState != null:
+return invalidSavedState(_that);case SessionError_InvalidBluetoothAddress() when invalidBluetoothAddress != null:
+return invalidBluetoothAddress(_that);case SessionError_RandomnessUnavailable() when randomnessUnavailable != null:
+return randomnessUnavailable(_that);case _:
   return orElse();
 
 }
@@ -817,13 +820,16 @@ return interrupted(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( SessionError_InvalidUuid value)  invalidUuid,required TResult Function( SessionError_Watch value)  watch,required TResult Function( SessionError_Interrupted value)  interrupted,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( SessionError_InvalidUuid value)  invalidUuid,required TResult Function( SessionError_Watch value)  watch,required TResult Function( SessionError_Interrupted value)  interrupted,required TResult Function( SessionError_InvalidSavedState value)  invalidSavedState,required TResult Function( SessionError_InvalidBluetoothAddress value)  invalidBluetoothAddress,required TResult Function( SessionError_RandomnessUnavailable value)  randomnessUnavailable,}){
 final _that = this;
 switch (_that) {
 case SessionError_InvalidUuid():
 return invalidUuid(_that);case SessionError_Watch():
 return watch(_that);case SessionError_Interrupted():
-return interrupted(_that);}
+return interrupted(_that);case SessionError_InvalidSavedState():
+return invalidSavedState(_that);case SessionError_InvalidBluetoothAddress():
+return invalidBluetoothAddress(_that);case SessionError_RandomnessUnavailable():
+return randomnessUnavailable(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -837,13 +843,16 @@ return interrupted(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( SessionError_InvalidUuid value)?  invalidUuid,TResult? Function( SessionError_Watch value)?  watch,TResult? Function( SessionError_Interrupted value)?  interrupted,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( SessionError_InvalidUuid value)?  invalidUuid,TResult? Function( SessionError_Watch value)?  watch,TResult? Function( SessionError_Interrupted value)?  interrupted,TResult? Function( SessionError_InvalidSavedState value)?  invalidSavedState,TResult? Function( SessionError_InvalidBluetoothAddress value)?  invalidBluetoothAddress,TResult? Function( SessionError_RandomnessUnavailable value)?  randomnessUnavailable,}){
 final _that = this;
 switch (_that) {
 case SessionError_InvalidUuid() when invalidUuid != null:
 return invalidUuid(_that);case SessionError_Watch() when watch != null:
 return watch(_that);case SessionError_Interrupted() when interrupted != null:
-return interrupted(_that);case _:
+return interrupted(_that);case SessionError_InvalidSavedState() when invalidSavedState != null:
+return invalidSavedState(_that);case SessionError_InvalidBluetoothAddress() when invalidBluetoothAddress != null:
+return invalidBluetoothAddress(_that);case SessionError_RandomnessUnavailable() when randomnessUnavailable != null:
+return randomnessUnavailable(_that);case _:
   return null;
 
 }
@@ -860,12 +869,15 @@ return interrupted(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String value)?  invalidUuid,TResult Function( String message)?  watch,TResult Function()?  interrupted,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String value)?  invalidUuid,TResult Function( String message)?  watch,TResult Function()?  interrupted,TResult Function()?  invalidSavedState,TResult Function()?  invalidBluetoothAddress,TResult Function( String message)?  randomnessUnavailable,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case SessionError_InvalidUuid() when invalidUuid != null:
 return invalidUuid(_that.value);case SessionError_Watch() when watch != null:
 return watch(_that.message);case SessionError_Interrupted() when interrupted != null:
-return interrupted();case _:
+return interrupted();case SessionError_InvalidSavedState() when invalidSavedState != null:
+return invalidSavedState();case SessionError_InvalidBluetoothAddress() when invalidBluetoothAddress != null:
+return invalidBluetoothAddress();case SessionError_RandomnessUnavailable() when randomnessUnavailable != null:
+return randomnessUnavailable(_that.message);case _:
   return orElse();
 
 }
@@ -883,12 +895,15 @@ return interrupted();case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String value)  invalidUuid,required TResult Function( String message)  watch,required TResult Function()  interrupted,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String value)  invalidUuid,required TResult Function( String message)  watch,required TResult Function()  interrupted,required TResult Function()  invalidSavedState,required TResult Function()  invalidBluetoothAddress,required TResult Function( String message)  randomnessUnavailable,}) {final _that = this;
 switch (_that) {
 case SessionError_InvalidUuid():
 return invalidUuid(_that.value);case SessionError_Watch():
 return watch(_that.message);case SessionError_Interrupted():
-return interrupted();}
+return interrupted();case SessionError_InvalidSavedState():
+return invalidSavedState();case SessionError_InvalidBluetoothAddress():
+return invalidBluetoothAddress();case SessionError_RandomnessUnavailable():
+return randomnessUnavailable(_that.message);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -902,12 +917,15 @@ return interrupted();}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String value)?  invalidUuid,TResult? Function( String message)?  watch,TResult? Function()?  interrupted,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String value)?  invalidUuid,TResult? Function( String message)?  watch,TResult? Function()?  interrupted,TResult? Function()?  invalidSavedState,TResult? Function()?  invalidBluetoothAddress,TResult? Function( String message)?  randomnessUnavailable,}) {final _that = this;
 switch (_that) {
 case SessionError_InvalidUuid() when invalidUuid != null:
 return invalidUuid(_that.value);case SessionError_Watch() when watch != null:
 return watch(_that.message);case SessionError_Interrupted() when interrupted != null:
-return interrupted();case _:
+return interrupted();case SessionError_InvalidSavedState() when invalidSavedState != null:
+return invalidSavedState();case SessionError_InvalidBluetoothAddress() when invalidBluetoothAddress != null:
+return invalidBluetoothAddress();case SessionError_RandomnessUnavailable() when randomnessUnavailable != null:
+return randomnessUnavailable(_that.message);case _:
   return null;
 
 }
@@ -1007,6 +1025,365 @@ int get hashCode => runtimeType.hashCode;
 @override
 String toString() {
     return 'SessionError.interrupted()';
+}
+
+
+}
+
+
+
+
+/// @nodoc
+
+
+class SessionError_InvalidSavedState extends SessionError {
+  const SessionError_InvalidSavedState(): super._();
+  
+
+
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is SessionError_InvalidSavedState);
+}
+
+
+@override
+int get hashCode => runtimeType.hashCode;
+
+@override
+String toString() {
+    return 'SessionError.invalidSavedState()';
+}
+
+
+}
+
+
+
+
+/// @nodoc
+
+
+class SessionError_InvalidBluetoothAddress extends SessionError {
+  const SessionError_InvalidBluetoothAddress(): super._();
+  
+
+
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is SessionError_InvalidBluetoothAddress);
+}
+
+
+@override
+int get hashCode => runtimeType.hashCode;
+
+@override
+String toString() {
+    return 'SessionError.invalidBluetoothAddress()';
+}
+
+
+}
+
+
+
+
+/// @nodoc
+
+
+class SessionError_RandomnessUnavailable extends SessionError {
+  const SessionError_RandomnessUnavailable({required this.message}): super._();
+  
+
+ final  String message;
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is SessionError_RandomnessUnavailable&&(identical(other.message, message) || other.message == message));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,message);
+}
+
+@override
+String toString() {
+    return 'SessionError.randomnessUnavailable(message: $message)';
+}
+
+
+}
+
+
+
+
+/// @nodoc
+mixin _$WiiteerDeviceType {
+
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is WiiteerDeviceType);
+}
+
+
+@override
+int get hashCode => runtimeType.hashCode;
+
+@override
+String toString() {
+    return 'WiiteerDeviceType()';
+}
+
+
+}
+
+
+
+
+/// Adds pattern-matching-related methods to [WiiteerDeviceType].
+extension WiiteerDeviceTypePatterns on WiiteerDeviceType {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( WiiteerDeviceType_C16 value)?  c16,TResult Function( WiiteerDeviceType_N02 value)?  n02,TResult Function( WiiteerDeviceType_C16T value)?  c16T,required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case WiiteerDeviceType_C16() when c16 != null:
+return c16(_that);case WiiteerDeviceType_N02() when n02 != null:
+return n02(_that);case WiiteerDeviceType_C16T() when c16T != null:
+return c16T(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( WiiteerDeviceType_C16 value)  c16,required TResult Function( WiiteerDeviceType_N02 value)  n02,required TResult Function( WiiteerDeviceType_C16T value)  c16T,}){
+final _that = this;
+switch (_that) {
+case WiiteerDeviceType_C16():
+return c16(_that);case WiiteerDeviceType_N02():
+return n02(_that);case WiiteerDeviceType_C16T():
+return c16T(_that);}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( WiiteerDeviceType_C16 value)?  c16,TResult? Function( WiiteerDeviceType_N02 value)?  n02,TResult? Function( WiiteerDeviceType_C16T value)?  c16T,}){
+final _that = this;
+switch (_that) {
+case WiiteerDeviceType_C16() when c16 != null:
+return c16(_that);case WiiteerDeviceType_N02() when n02 != null:
+return n02(_that);case WiiteerDeviceType_C16T() when c16T != null:
+return c16T(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  c16,TResult Function()?  n02,TResult Function( int standardOffsetMinutes)?  c16T,required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case WiiteerDeviceType_C16() when c16 != null:
+return c16();case WiiteerDeviceType_N02() when n02 != null:
+return n02();case WiiteerDeviceType_C16T() when c16T != null:
+return c16T(_that.standardOffsetMinutes);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  c16,required TResult Function()  n02,required TResult Function( int standardOffsetMinutes)  c16T,}) {final _that = this;
+switch (_that) {
+case WiiteerDeviceType_C16():
+return c16();case WiiteerDeviceType_N02():
+return n02();case WiiteerDeviceType_C16T():
+return c16T(_that.standardOffsetMinutes);}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  c16,TResult? Function()?  n02,TResult? Function( int standardOffsetMinutes)?  c16T,}) {final _that = this;
+switch (_that) {
+case WiiteerDeviceType_C16() when c16 != null:
+return c16();case WiiteerDeviceType_N02() when n02 != null:
+return n02();case WiiteerDeviceType_C16T() when c16T != null:
+return c16T(_that.standardOffsetMinutes);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+
+
+class WiiteerDeviceType_C16 extends WiiteerDeviceType {
+  const WiiteerDeviceType_C16(): super._();
+  
+
+
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is WiiteerDeviceType_C16);
+}
+
+
+@override
+int get hashCode => runtimeType.hashCode;
+
+@override
+String toString() {
+    return 'WiiteerDeviceType.c16()';
+}
+
+
+}
+
+
+
+
+/// @nodoc
+
+
+class WiiteerDeviceType_N02 extends WiiteerDeviceType {
+  const WiiteerDeviceType_N02(): super._();
+  
+
+
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is WiiteerDeviceType_N02);
+}
+
+
+@override
+int get hashCode => runtimeType.hashCode;
+
+@override
+String toString() {
+    return 'WiiteerDeviceType.n02()';
+}
+
+
+}
+
+
+
+
+/// @nodoc
+
+
+class WiiteerDeviceType_C16T extends WiiteerDeviceType {
+  const WiiteerDeviceType_C16T({required this.standardOffsetMinutes}): super._();
+  
+
+ final  int standardOffsetMinutes;
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is WiiteerDeviceType_C16T&&(identical(other.standardOffsetMinutes, standardOffsetMinutes) || other.standardOffsetMinutes == standardOffsetMinutes));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,standardOffsetMinutes);
+}
+
+@override
+String toString() {
+    return 'WiiteerDeviceType.c16T(standardOffsetMinutes: $standardOffsetMinutes)';
 }
 
 

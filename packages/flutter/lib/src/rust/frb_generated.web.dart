@@ -58,19 +58,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Event dco_decode_box_autoadd_event(dynamic raw);
 
   @protected
-  MoyoungConfig dco_decode_box_autoadd_moyoung_config(dynamic raw);
+  NoiseWearTimeZone dco_decode_box_autoadd_noise_wear_time_zone(dynamic raw);
 
   @protected
   Protocol dco_decode_box_autoadd_protocol(dynamic raw);
 
   @protected
+  RyeexTimeZone dco_decode_box_autoadd_ryeex_time_zone(dynamic raw);
+
+  @protected
   SleepStage dco_decode_box_autoadd_sleep_stage(dynamic raw);
+
+  @protected
+  SyncSettings dco_decode_box_autoadd_sync_settings(dynamic raw);
 
   @protected
   int dco_decode_box_autoadd_u_16(dynamic raw);
 
   @protected
-  BigInt dco_decode_box_autoadd_u_64(dynamic raw);
+  WiiteerDeviceType dco_decode_box_autoadd_wiiteer_device_type(dynamic raw);
 
   @protected
   Characteristic dco_decode_characteristic(dynamic raw);
@@ -79,16 +85,34 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Event dco_decode_event(dynamic raw);
 
   @protected
+  FitCloudAuth dco_decode_fit_cloud_auth(dynamic raw);
+
+  @protected
+  HourFormat dco_decode_hour_format(dynamic raw);
+
+  @protected
   int dco_decode_i_16(dynamic raw);
 
   @protected
   int dco_decode_i_32(dynamic raw);
 
   @protected
+  KahaHistory dco_decode_kaha_history(dynamic raw);
+
+  @protected
+  KahaPhoneTypeCommand dco_decode_kaha_phone_type_command(dynamic raw);
+
+  @protected
   List<Characteristic> dco_decode_list_characteristic(dynamic raw);
 
   @protected
+  List<KahaHistory> dco_decode_list_kaha_history(dynamic raw);
+
+  @protected
   List<MergedSample> dco_decode_list_merged_sample(dynamic raw);
+
+  @protected
+  List<int> dco_decode_list_prim_u_8_loose(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
@@ -118,7 +142,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MergedSample dco_decode_merged_sample(dynamic raw);
 
   @protected
-  MoyoungConfig dco_decode_moyoung_config(dynamic raw);
+  NoiseWearTimeZone dco_decode_noise_wear_time_zone(dynamic raw);
 
   @protected
   Protocol? dco_decode_opt_box_autoadd_protocol(dynamic raw);
@@ -127,7 +151,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? dco_decode_opt_box_autoadd_u_16(dynamic raw);
 
   @protected
-  BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
+  Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
 
   @protected
   Progress dco_decode_progress(dynamic raw);
@@ -137,6 +161,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Request dco_decode_request(dynamic raw);
+
+  @protected
+  RyeexTimeZone dco_decode_ryeex_time_zone(dynamic raw);
 
   @protected
   Sample dco_decode_sample(dynamic raw);
@@ -154,13 +181,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SourceSamples dco_decode_source_samples(dynamic raw);
 
   @protected
+  SyncSettings dco_decode_sync_settings(dynamic raw);
+
+  @protected
   int dco_decode_u_16(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
-
-  @protected
-  BigInt dco_decode_u_64(dynamic raw);
 
   @protected
   int dco_decode_u_8(dynamic raw);
@@ -170,6 +197,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt dco_decode_usize(dynamic raw);
+
+  @protected
+  WiiteerDeviceType dco_decode_wiiteer_device_type(dynamic raw);
 
   @protected
   WatchSession
@@ -204,7 +234,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Event sse_decode_box_autoadd_event(SseDeserializer deserializer);
 
   @protected
-  MoyoungConfig sse_decode_box_autoadd_moyoung_config(
+  NoiseWearTimeZone sse_decode_box_autoadd_noise_wear_time_zone(
     SseDeserializer deserializer,
   );
 
@@ -212,13 +242,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Protocol sse_decode_box_autoadd_protocol(SseDeserializer deserializer);
 
   @protected
+  RyeexTimeZone sse_decode_box_autoadd_ryeex_time_zone(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SleepStage sse_decode_box_autoadd_sleep_stage(SseDeserializer deserializer);
+
+  @protected
+  SyncSettings sse_decode_box_autoadd_sync_settings(
+    SseDeserializer deserializer,
+  );
 
   @protected
   int sse_decode_box_autoadd_u_16(SseDeserializer deserializer);
 
   @protected
-  BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
+  WiiteerDeviceType sse_decode_box_autoadd_wiiteer_device_type(
+    SseDeserializer deserializer,
+  );
 
   @protected
   Characteristic sse_decode_characteristic(SseDeserializer deserializer);
@@ -227,10 +269,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Event sse_decode_event(SseDeserializer deserializer);
 
   @protected
+  FitCloudAuth sse_decode_fit_cloud_auth(SseDeserializer deserializer);
+
+  @protected
+  HourFormat sse_decode_hour_format(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_i_16(SseDeserializer deserializer);
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
+
+  @protected
+  KahaHistory sse_decode_kaha_history(SseDeserializer deserializer);
+
+  @protected
+  KahaPhoneTypeCommand sse_decode_kaha_phone_type_command(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<Characteristic> sse_decode_list_characteristic(
@@ -238,9 +294,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<KahaHistory> sse_decode_list_kaha_history(SseDeserializer deserializer);
+
+  @protected
   List<MergedSample> sse_decode_list_merged_sample(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer);
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
@@ -272,7 +334,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MergedSample sse_decode_merged_sample(SseDeserializer deserializer);
 
   @protected
-  MoyoungConfig sse_decode_moyoung_config(SseDeserializer deserializer);
+  NoiseWearTimeZone sse_decode_noise_wear_time_zone(
+    SseDeserializer deserializer,
+  );
 
   @protected
   Protocol? sse_decode_opt_box_autoadd_protocol(SseDeserializer deserializer);
@@ -281,7 +345,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? sse_decode_opt_box_autoadd_u_16(SseDeserializer deserializer);
 
   @protected
-  BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
+  Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
   Progress sse_decode_progress(SseDeserializer deserializer);
@@ -291,6 +355,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Request sse_decode_request(SseDeserializer deserializer);
+
+  @protected
+  RyeexTimeZone sse_decode_ryeex_time_zone(SseDeserializer deserializer);
 
   @protected
   Sample sse_decode_sample(SseDeserializer deserializer);
@@ -308,13 +375,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SourceSamples sse_decode_source_samples(SseDeserializer deserializer);
 
   @protected
+  SyncSettings sse_decode_sync_settings(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_u_16(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
-
-  @protected
-  BigInt sse_decode_u_64(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_8(SseDeserializer deserializer);
@@ -324,6 +391,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt sse_decode_usize(SseDeserializer deserializer);
+
+  @protected
+  WiiteerDeviceType sse_decode_wiiteer_device_type(
+    SseDeserializer deserializer,
+  );
 
   @protected
   void
@@ -362,13 +434,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_event(Event self, SseSerializer serializer);
 
   @protected
-  void sse_encode_box_autoadd_moyoung_config(
-    MoyoungConfig self,
+  void sse_encode_box_autoadd_noise_wear_time_zone(
+    NoiseWearTimeZone self,
     SseSerializer serializer,
   );
 
   @protected
   void sse_encode_box_autoadd_protocol(Protocol self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_ryeex_time_zone(
+    RyeexTimeZone self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_sleep_stage(
@@ -377,10 +455,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_sync_settings(
+    SyncSettings self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_u_16(int self, SseSerializer serializer);
 
   @protected
-  void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
+  void sse_encode_box_autoadd_wiiteer_device_type(
+    WiiteerDeviceType self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_characteristic(Characteristic self, SseSerializer serializer);
@@ -389,10 +476,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_event(Event self, SseSerializer serializer);
 
   @protected
+  void sse_encode_fit_cloud_auth(FitCloudAuth self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_hour_format(HourFormat self, SseSerializer serializer);
+
+  @protected
   void sse_encode_i_16(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_kaha_history(KahaHistory self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_kaha_phone_type_command(
+    KahaPhoneTypeCommand self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_characteristic(
@@ -401,10 +503,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_kaha_history(
+    List<KahaHistory> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_merged_sample(
     List<MergedSample> self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_prim_u_8_loose(List<int> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_8_strict(
@@ -443,7 +554,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_merged_sample(MergedSample self, SseSerializer serializer);
 
   @protected
-  void sse_encode_moyoung_config(MoyoungConfig self, SseSerializer serializer);
+  void sse_encode_noise_wear_time_zone(
+    NoiseWearTimeZone self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_protocol(
@@ -455,7 +569,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_u_16(int? self, SseSerializer serializer);
 
   @protected
-  void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
+  void sse_encode_opt_list_prim_u_8_strict(
+    Uint8List? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_progress(Progress self, SseSerializer serializer);
@@ -465,6 +582,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_request(Request self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ryeex_time_zone(RyeexTimeZone self, SseSerializer serializer);
 
   @protected
   void sse_encode_sample(Sample self, SseSerializer serializer);
@@ -482,13 +602,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_source_samples(SourceSamples self, SseSerializer serializer);
 
   @protected
+  void sse_encode_sync_settings(SyncSettings self, SseSerializer serializer);
+
+  @protected
   void sse_encode_u_16(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_u_64(BigInt self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_8(int self, SseSerializer serializer);
@@ -498,6 +618,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_wiiteer_device_type(
+    WiiteerDeviceType self,
+    SseSerializer serializer,
+  );
 }
 
 // Section: wire_class

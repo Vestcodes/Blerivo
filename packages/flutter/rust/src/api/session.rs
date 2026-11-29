@@ -1,8 +1,12 @@
 use flutter_rust_bridge::frb;
 
 use super::readings::Sample;
+pub use blerivo_ffi::drivers::{
+    FitCloudAuth, HourFormat, KahaHistory, KahaPhoneTypeCommand, NoiseWearTimeZone, RyeexTimeZone,
+    WiiteerDeviceType,
+};
 pub use blerivo_ffi::session::{
-    Characteristic, Event, LocalDateTime, MoyoungConfig, Progress, Request, SessionError,
+    Characteristic, Event, LocalDateTime, Progress, Request, SessionError, SyncSettings,
     WatchSession,
 };
 
@@ -80,15 +84,74 @@ pub struct _LocalDateTime {
     pub second: u8,
 }
 
-#[frb(mirror(MoyoungConfig))]
-pub struct _MoyoungConfig {
+/// What every driver needs before it connects.
+#[frb(mirror(SyncSettings))]
+pub struct _SyncSettings {
     pub now: LocalDateTime,
+    /// The offset in force now, daylight saving included.
     pub utc_offset_minutes: i16,
-    /// When the watch was first bound, in milliseconds since 1970; on a first bind, now, kept once the sync finishes.
-    pub bind_time_milliseconds: Option<u64>,
-    /// The function bits of the watch's FEEA advertisement.
-    pub function_bits: Option<u16>,
+    /// Days before today to read; drivers whose watch decides what it sends ignore it.
     pub history_days: u8,
+}
+
+#[frb(mirror(HourFormat))]
+pub enum _HourFormat {
+    TwelveHour,
+    TwentyFourHour,
+}
+
+/// Whether the KaHa watch type takes the phone-type command after the clock.
+#[frb(mirror(KahaPhoneTypeCommand))]
+pub enum _KahaPhoneTypeCommand {
+    Supported,
+    Unsupported,
+}
+
+/// A history a KaHa watch keeps by day; which ones it keeps follows from its watch type.
+#[frb(mirror(KahaHistory))]
+pub enum _KahaHistory {
+    Steps,
+    Sleep,
+    HeartRate,
+    SkinTemperature,
+    Spo2,
+}
+
+/// NoiseFit binds a FitCloud watch on a new pairing and logs in on every later connect.
+#[frb(mirror(FitCloudAuth))]
+pub enum _FitCloudAuth {
+    Bind,
+    Login,
+}
+
+/// The device type the Wiiteer watch's QR code names.
+#[frb(mirror(WiiteerDeviceType))]
+pub enum _WiiteerDeviceType {
+    C16,
+    N02,
+    /// Keeps local standard time, so it takes the zone's offset without daylight saving.
+    C16T {
+        standard_offset_minutes: i16,
+    },
+}
+
+/// The phone's time zone as a Ryeex clock push names it.
+#[frb(mirror(RyeexTimeZone))]
+pub struct _RyeexTimeZone {
+    /// The IANA id, such as `Asia/Kolkata`.
+    pub id: String,
+    /// Whether daylight saving is in force now.
+    pub daylight_saving: bool,
+}
+
+/// The phone's Java time zone, which a Noise_Wear watch takes with the clock.
+#[frb(mirror(NoiseWearTimeZone))]
+pub struct _NoiseWearTimeZone {
+    pub id: String,
+    /// The standard offset, without daylight saving.
+    pub offset_seconds: i32,
+    /// The zone's daylight-saving shift, whether or not it is in force now.
+    pub dst_savings_seconds: u32,
 }
 
 #[frb(mirror(SessionError))]
@@ -101,15 +164,152 @@ pub enum _SessionError {
     },
     /// An earlier call panicked; start a new session.
     Interrupted,
+    /// The bytes are not a state this driver saved; forget them and connect without.
+    InvalidSavedState,
+    /// The watch needs its 6-byte Bluetooth address, which iOS cannot read.
+    InvalidBluetoothAddress,
+    /// The system could not supply the random bytes a first bind needs.
+    RandomnessUnavailable {
+        message: String,
+    },
 }
 
 /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
 #[frb(external)]
 #[allow(unused_variables)]
 impl WatchSession {
+    /// `function_bits` come from the watch's FEEA advertisement.
     #[frb(sync)]
-    pub fn moyoung(config: MoyoungConfig) -> WatchSession {}
+    pub fn moyoung(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+        function_bits: Option<u16>,
+    ) -> Result<WatchSession, SessionError> {
+    }
+
+    #[frb(sync)]
+    pub fn zh_navplus(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+    ) -> Result<WatchSession, SessionError> {
+    }
+
+    /// `histories` are the ones the watch type keeps.
+    #[frb(sync)]
+    pub fn kaha(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+        phone_type_command: KahaPhoneTypeCommand,
+        histories: Vec<KahaHistory>,
+    ) -> Result<WatchSession, SessionError> {
+    }
+
+    #[frb(sync)]
+    pub fn ido(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+    ) -> Result<WatchSession, SessionError> {
+    }
+
+    #[frb(sync)]
+    pub fn sma(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+    ) -> Result<WatchSession, SessionError> {
+    }
+
+    /// An unbound watch is bound with its `bluetooth_address`.
+    #[frb(sync)]
+    pub fn eastapex(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+        bluetooth_address: Option<Vec<u8>>,
+        hour_format: HourFormat,
+    ) -> Result<WatchSession, SessionError> {
+    }
+
+    /// `user_id` is the app's account id; with `bluetooth_address` it keys the encryption the watch may switch on.
+    #[frb(sync)]
+    pub fn fitcloud(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+        bluetooth_address: Option<Vec<u8>>,
+        user_id: String,
+        auth: FitCloudAuth,
+    ) -> Result<WatchSession, SessionError> {
+    }
+
+    #[frb(sync)]
+    pub fn touchgui(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+    ) -> Result<WatchSession, SessionError> {
+    }
+
+    /// `time_zone_id` is the phone's IANA id, such as `Asia/Kolkata`.
+    #[frb(sync)]
+    pub fn wiiteer(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+        time_zone_id: String,
+        hour_format: HourFormat,
+        device_type: WiiteerDeviceType,
+    ) -> Result<WatchSession, SessionError> {
+    }
+
+    /// A first bind needs the watch's `bluetooth_address`; later logins use the saved state instead.
+    #[frb(sync)]
+    pub fn ryeex(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+        bluetooth_address: Option<Vec<u8>>,
+        time_zone: RyeexTimeZone,
+    ) -> Result<WatchSession, SessionError> {
+    }
+
+    #[frb(sync)]
+    pub fn noise_wear(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+        time_zone: NoiseWearTimeZone,
+        hour_format: HourFormat,
+    ) -> Result<WatchSession, SessionError> {
+    }
+
+    #[frb(sync)]
+    pub fn yc_ute(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+    ) -> Result<WatchSession, SessionError> {
+    }
+
+    #[frb(sync)]
+    pub fn appscomm(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+    ) -> Result<WatchSession, SessionError> {
+    }
+
+    /// `user_id` is the app's user id, which the watch keeps once bound.
+    #[frb(sync)]
+    pub fn creek(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+        user_id: Vec<u8>,
+    ) -> Result<WatchSession, SessionError> {
+    }
+
+    #[frb(sync)]
+    pub fn qc_ring(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+    ) -> Result<WatchSession, SessionError> {
+    }
 
     #[frb(sync)]
     pub fn handle(&self, event: Event) -> Result<Progress, SessionError> {}
+
+    /// Bytes to store for this watch whenever they change, even if the sync later fails; pass them to the next session.
+    #[frb(sync)]
+    pub fn saved_state(&self) -> Option<Vec<u8>> {}
 }
