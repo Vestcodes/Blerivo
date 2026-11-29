@@ -2,6 +2,7 @@
 
 mod heart_rate;
 mod history;
+mod samples;
 mod session;
 mod sleep;
 mod steps;
