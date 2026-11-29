@@ -102,7 +102,7 @@ fn declared_length(bytes: &[u8]) -> Result<usize, Error> {
     Ok(usize::from(u16::from_be_bytes([bytes[2], bytes[3]])) + LENGTH_OVERHEAD)
 }
 
-/// Joins notification chunks: a frame starts on a chunk beginning AB and ends at its declared length.
+/// Joins notification chunks: a frame starts on a chunk beginning AB and takes every chunk until its declared length.
 #[derive(Debug, Default)]
 pub struct FrameAssembler {
     pending: Vec<u8>,
@@ -110,9 +110,7 @@ pub struct FrameAssembler {
 
 impl FrameAssembler {
     pub fn push(&mut self, chunk: &[u8]) -> Result<Option<Frame>, Error> {
-        if chunk.first() == Some(&HEADER) {
-            self.pending.clear();
-        } else if self.pending.is_empty() {
+        if self.pending.is_empty() && chunk.first() != Some(&HEADER) {
             return Err(Error::ContinuationWithoutStart);
         }
         self.pending.extend_from_slice(chunk);
@@ -231,6 +229,20 @@ mod tests {
         assert_eq!(
             (first, second.map(|frame| frame.map(|frame| frame.key))),
             (Ok(None), Ok(Some(0x03)))
+        );
+    }
+
+    #[test]
+    fn keeps_joining_when_a_continuation_starts_with_ab() {
+        let frame = request_frame(0x05, 0x03, KeyFlag::Read, &[0xAB, 0x01]).unwrap();
+        let mut assembler = FrameAssembler::default();
+        let _ = assembler.push(&frame[..HEADER_LENGTH]);
+
+        assert_eq!(
+            assembler
+                .push(&frame[HEADER_LENGTH..])
+                .map(|frame| frame.map(|frame| frame.payload)),
+            Ok(Some(vec![0xAB, 0x01]))
         );
     }
 
