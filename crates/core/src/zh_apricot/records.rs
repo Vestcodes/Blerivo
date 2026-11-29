@@ -94,7 +94,8 @@ const RECORD_DECODERS: [(u32, RecordDecoder); 11] = [
     }),
 ];
 
-/// Per-slot activity for one day. The vendor does not document the slot length, distance or calorie units.
+/// Per-slot activity for the record date: steps per slot of `slot_length` minutes from local midnight;
+/// distance (m) and calorie (kcal) slots have their own lengths, which are not read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DailyActivity {
     pub recorded_at: LocalDateTime,
@@ -105,7 +106,7 @@ pub struct DailyActivity {
     pub total_steps: u32,
 }
 
-/// One heart rate per slot for one day; a zero byte is a slot without a reading.
+/// One heart rate per slot of `slot_length` minutes from local midnight of the record date; 0 and 255 mean no reading.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeartRateDay {
     pub recorded_at: LocalDateTime,
@@ -129,7 +130,7 @@ pub fn decode_fitness_record(sewear: &[u8]) -> Result<FitnessRecord, Error> {
 fn daily_activity(fields: &[Field<'_>]) -> Result<DailyActivity, Error> {
     Ok(DailyActivity {
         recorded_at: record_time(fields)?,
-        slot_length: number(fields, SLOT_LENGTH_FIELD, "steps_frequency")?,
+        slot_length: slot_length(fields, "steps_frequency")?,
         steps: big_endian_series(fields, STEPS_FIELD, "steps_data")?,
         distance: big_endian_series(fields, DISTANCE_FIELD, "distance_data")?,
         calories: big_endian_series(fields, CALORIES_FIELD, "calorie_data")?,
@@ -168,12 +169,23 @@ fn sleep_span(bytes: &[u8]) -> Result<SleepSpan, Error> {
 fn heart_rate_day(fields: &[Field<'_>]) -> Result<HeartRateDay, Error> {
     Ok(HeartRateDay {
         recorded_at: record_time(fields)?,
-        slot_length: number(fields, SLOT_LENGTH_FIELD, "continuous_heart_rate_frequency")?,
+        slot_length: slot_length(fields, "continuous_heart_rate_frequency")?,
         bpm: find_bytes(fields, HEART_RATE_FIELD)
             .unwrap_or_default()
             .to_vec(),
         resting_bpm: number(fields, RESTING_HEART_RATE_FIELD, "resting_heart_rate_value")?,
     })
+}
+
+/// The minutes per slot of an all-day record; a slot of no length would stack every reading at midnight.
+pub(super) fn slot_length(fields: &[Field<'_>], name: &'static str) -> Result<u32, Error> {
+    match number(fields, SLOT_LENGTH_FIELD, name)? {
+        0 => Err(Error::ValueOutOfRange {
+            field: name,
+            value: 0,
+        }),
+        minutes => Ok(minutes),
+    }
 }
 
 pub(super) fn record_time(fields: &[Field<'_>]) -> Result<LocalDateTime, Error> {
@@ -297,8 +309,8 @@ mod tests {
     #[test]
     fn rejects_a_series_that_splits_a_value() {
         let reply = [
-            0x08, 0x71, 0x4A, 0x12, 0x22, 0x10, 0x0A, 0x09, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10,
-            0x0B, 0x18, 0x1D, 0x1A, 0x03, 0x00, 0x64, 0x00,
+            0x08, 0x71, 0x4A, 0x14, 0x22, 0x12, 0x0A, 0x09, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10,
+            0x0B, 0x18, 0x1D, 0x10, 0x0F, 0x1A, 0x03, 0x00, 0x64, 0x00,
         ];
 
         assert_eq!(
@@ -306,6 +318,22 @@ mod tests {
             Err(Error::OddSeriesLength {
                 field: "steps_data",
                 length: 3
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_an_all_day_record_with_slots_of_no_length() {
+        let reply = [
+            0x08, 0x71, 0x4A, 0x11, 0x22, 0x0F, 0x0A, 0x09, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10,
+            0x0B, 0x18, 0x1D, 0x1A, 0x02, 0x00, 0x64,
+        ];
+
+        assert_eq!(
+            decode_fitness_record(&reply),
+            Err(Error::ValueOutOfRange {
+                field: "steps_frequency",
+                value: 0
             })
         );
     }

@@ -6,6 +6,7 @@ mod history;
 mod link;
 mod packet;
 mod records;
+mod samples;
 mod session;
 mod sewear;
 mod sync;
@@ -33,5 +34,5 @@ pub use sewear::{
 };
 pub use vitals::{
     ContinuousSpo2Day, SleepHrv, SpotMeasurement, StressDay, TemperatureDay,
-    heart_rate_spot_samples, spo2_spot_samples,
+    heart_rate_spot_samples, spo2_spot_samples, stress_spot_samples,
 };

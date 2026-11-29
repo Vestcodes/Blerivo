@@ -1,5 +1,5 @@
 use super::Error;
-use super::records::{big_endian_series, record_time};
+use super::records::{big_endian_series, record_time, slot_length};
 use crate::protobuf::{Field, decode_fields, find_all_bytes, find_bytes};
 use crate::readings::{Measurement, Sample};
 use crate::time::{LocalDateTime, UnixSeconds};
@@ -17,6 +17,7 @@ const MINUTES_PER_DAY: u32 = 1_440;
 const SECONDS_PER_DAY: u32 = 86_400;
 const SECONDS_PER_MINUTE: u32 = 60;
 const FREQUENCY_IN_SECONDS: u32 = 1;
+const NO_STRESS: u32 = 0;
 
 /// A single measurement the wearer took, with its own timestamp.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,7 +26,7 @@ pub struct SpotMeasurement {
     pub value: u32,
 }
 
-/// One SpO2 byte per slot; the vendor does not document the slot length unit.
+/// One SpO2 percent per slot of `slot_length` minutes from local midnight of the record date; 0 means no reading.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContinuousSpo2Day {
     pub recorded_at: LocalDateTime,
@@ -33,7 +34,7 @@ pub struct ContinuousSpo2Day {
     pub percent: Vec<u8>,
 }
 
-/// Stress per slot of `slot_seconds`, in the vendor's undocumented stress scale.
+/// Stress per slot of `slot_seconds` from local midnight of the record date, scored 0 to 100; 0 means no reading.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StressDay {
     pub recorded_at: LocalDateTime,
@@ -41,7 +42,8 @@ pub struct StressDay {
     pub values: Vec<u16>,
 }
 
-/// Temperature per slot in hundredths of a degree Celsius; the slot length unit is undocumented.
+/// Temperature in hundredths of a degree Celsius per slot of `slot_length` minutes from local midnight of the
+/// record date; 0 means no reading.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TemperatureDay {
     pub recorded_at: LocalDateTime,
@@ -74,7 +76,7 @@ pub(super) fn spot_measurements(fields: &[Field<'_>]) -> Result<Vec<SpotMeasurem
 pub(super) fn continuous_spo2(fields: &[Field<'_>]) -> Result<ContinuousSpo2Day, Error> {
     Ok(ContinuousSpo2Day {
         recorded_at: record_time(fields)?,
-        slot_length: number(fields, SLOT_LENGTH_FIELD, "blood_oxygen_frequency")?,
+        slot_length: slot_length(fields, "blood_oxygen_frequency")?,
         percent: find_bytes(fields, SERIES_FIELD)
             .unwrap_or_default()
             .to_vec(),
@@ -121,7 +123,7 @@ pub(super) fn stress_day(fields: &[Field<'_>]) -> Result<StressDay, Error> {
 pub(super) fn temperature_day(fields: &[Field<'_>]) -> Result<TemperatureDay, Error> {
     Ok(TemperatureDay {
         recorded_at: record_time(fields)?,
-        slot_length: number(fields, SLOT_LENGTH_FIELD, "temperature_frequency")?,
+        slot_length: slot_length(fields, "temperature_frequency")?,
         hundredths_celsius: big_endian_series(fields, SERIES_FIELD, "temperature_data")?,
     })
 }
@@ -155,6 +157,18 @@ pub fn spo2_spot_samples(spots: &[SpotMeasurement]) -> Result<Vec<Sample>, Error
                 spot.at,
                 Measurement::OxygenSaturation { percent },
             ))
+        })
+        .collect()
+}
+
+/// Spot stress scores as instant samples; the vendor skips a score of 0.
+pub fn stress_spot_samples(spots: &[SpotMeasurement]) -> Result<Vec<Sample>, Error> {
+    spots
+        .iter()
+        .filter(|spot| spot.value > NO_STRESS)
+        .map(|spot| {
+            let score = narrow(spot, "measure_data")?;
+            Ok(instant_sample(spot.at, Measurement::Stress { score }))
         })
         .collect()
 }
@@ -369,6 +383,18 @@ mod tests {
         assert_eq!(
             samples.map(|samples| samples[0].measurement),
             Ok(Measurement::OxygenSaturation { percent: 97 })
+        );
+    }
+
+    #[test]
+    fn turns_spot_stress_into_instant_samples_skipping_a_score_of_0() {
+        assert_eq!(
+            stress_spot_samples(&[spot(1_795_919_400, 0), spot(1_795_923_000, 55)]),
+            Ok(vec![Sample {
+                start: UnixSeconds(1_795_923_000),
+                end: UnixSeconds(1_795_923_000),
+                measurement: Measurement::Stress { score: 55 },
+            }])
         );
     }
 
