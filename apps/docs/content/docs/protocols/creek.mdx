@@ -8,12 +8,13 @@ Found in NoiseFit's “creek” watches. Brand names describe compatibility only
 
 ## What it syncs
 
-- Pairing
-- Clock
+- Heart rate
+- Stress
+- Steps
 
 ## How a sync runs
 
-Bind, read the device info and transfer size, then set the clock.
+Bind, read the device info and transfer size, set the clock, then pull heart rate, stress and activity in turn.
 
 ## Constructor
 
@@ -27,5 +28,6 @@ Besides `settings` and `saved_state`:
 
 ## Limits
 
-- It pulls no history yet: no record has a documented time base.
+- Each sync reads the whole stored history again, so merge the samples to drop repeats.
+- SpO2 is not read yet: the facts leave its item size open.
 - Pairing finishes on SUCCESS or BOUND and fails on FAILED or NEED_CHARGING.
