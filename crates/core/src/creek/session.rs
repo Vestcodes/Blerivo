@@ -12,7 +12,7 @@ use super::{
     set_time_request, sync_end_request, sync_start_request, transfer_size_request,
 };
 use crate::readings::Sample;
-use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError};
+use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError, TimerId};
 use crate::time::{LocalDateTime, UtcOffset};
 
 const SUCCESS: u8 = 0;
@@ -20,6 +20,10 @@ const NOTHING_PENDING: u32 = 0;
 const FIRST_PAGE: u32 = 0;
 /// The facts name the request's page count field but not its meaning, so the session asks for one page at a time.
 const PAGES_PER_REQUEST: u32 = 1;
+/// The facts give no reply time for command 61, so a silent watch gets the stored-ECG wait of the other drivers.
+const BLOOD_PRESSURE_TIMEOUT_MS: u32 = 5_000;
+/// Page n runs timer n + 1, so a timer left from an answered page is told apart.
+const FIRST_BLOOD_PRESSURE_TIMER: u32 = 1;
 
 /// The app's user id; the watch keeps the id it was bound with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,6 +103,7 @@ impl CreekSession {
                 characteristic,
                 value,
             } if link.carries_replies(characteristic) => self.join_packet(link, stage, &value),
+            Event::TimerFired(timer) => Ok(time_out_blood_pressure(link, stage, timer)),
             _ => unchanged(Step::Linked(link, stage)),
         }
     }
@@ -263,8 +268,7 @@ fn take_chunk(mut link: Link, mut history: HealthSync, chunk: &SyncChunk) -> Adv
                     Stage::Syncing(history)
                 }
                 None => {
-                    requests
-                        .extend(link.send(|sequence| blood_pressure_request(sequence, FIRST_PAGE)));
+                    requests.extend(ask_blood_pressure(&mut link, FIRST_PAGE));
                     Stage::ReadingBloodPressure(FIRST_PAGE)
                 }
             };
@@ -273,14 +277,37 @@ fn take_chunk(mut link: Link, mut history: HealthSync, chunk: &SyncChunk) -> Adv
     }
 }
 
-fn read_blood_pressure(link: Link, page_index: u32) -> Advance {
-    sending(link, Stage::ReadingBloodPressure(page_index), |sequence| {
-        blood_pressure_request(sequence, page_index)
-    })
+fn read_blood_pressure(mut link: Link, page_index: u32) -> Advance {
+    let requests = ask_blood_pressure(&mut link, page_index);
+    Ok((
+        Step::Linked(link, Stage::ReadingBloodPressure(page_index)),
+        requesting(requests),
+    ))
 }
 
-fn blood_pressure_request(sequence: Sequence, page_index: u32) -> Vec<u8> {
-    blood_pressure_page_request(sequence, page_index, PAGES_PER_REQUEST)
+/// The page request, then the timer that ends the sync if the watch never answers it.
+fn ask_blood_pressure(link: &mut Link, page_index: u32) -> Vec<Request> {
+    let mut requests =
+        link.send(|sequence| blood_pressure_page_request(sequence, page_index, PAGES_PER_REQUEST));
+    requests.push(Request::StartTimer {
+        id: blood_pressure_timer(page_index),
+        milliseconds: BLOOD_PRESSURE_TIMEOUT_MS,
+    });
+    requests
+}
+
+fn blood_pressure_timer(page_index: u32) -> TimerId {
+    TimerId(FIRST_BLOOD_PRESSURE_TIMER.saturating_add(page_index))
+}
+
+/// Ends the sync when the timer of the page still waited for fires; any other timer is stale.
+fn time_out_blood_pressure(link: Link, stage: Stage, timer: TimerId) -> (Step, Progress) {
+    match stage {
+        Stage::ReadingBloodPressure(page_index) if timer == blood_pressure_timer(page_index) => {
+            (Step::Finished, finished())
+        }
+        stage => (Step::Linked(link, stage), Progress::default()),
+    }
 }
 
 /// The next page while the reply names more pages than the one read and this one held records.
@@ -653,7 +680,10 @@ mod tests {
                 .handle(notified(&hrv_and_noise_only))
                 .map(|progress| progress.requests)
                 .ok(),
-            Some(vec![write(&ASK_BLOOD_PRESSURE_AFTER_UNSUPPORTED)])
+            Some(vec![
+                write(&ASK_BLOOD_PRESSURE_AFTER_UNSUPPORTED),
+                blood_pressure_timer_request(0)
+            ])
         );
     }
 
@@ -671,7 +701,10 @@ mod tests {
                 .handle(notified(&nothing_pending))
                 .map(|progress| progress.requests)
                 .ok(),
-            Some(vec![write(&ASK_BLOOD_PRESSURE_AFTER_NO_HISTORY)])
+            Some(vec![
+                write(&ASK_BLOOD_PRESSURE_AFTER_NO_HISTORY),
+                blood_pressure_timer_request(0)
+            ])
         );
     }
 
@@ -896,7 +929,8 @@ mod tests {
                 Some(vec![write(&END_SLEEP), write(&START_ACTIVITY)]),
                 Some(vec![
                     write(&END_ACTIVITY),
-                    write(&ASK_BLOOD_PRESSURE_PAGE_0)
+                    write(&ASK_BLOOD_PRESSURE_PAGE_0),
+                    blood_pressure_timer_request(0)
                 ]),
             ]
         );
@@ -906,8 +940,61 @@ mod tests {
     fn conversation_asks_the_next_blood_pressure_page_while_the_reply_names_more() {
         assert_eq!(
             progress_after("blood pressure page 0").map(|progress| progress.requests),
-            Some(vec![write(&ASK_BLOOD_PRESSURE_PAGE_1)])
+            Some(vec![
+                write(&ASK_BLOOD_PRESSURE_PAGE_1),
+                blood_pressure_timer_request(1)
+            ])
         );
+    }
+
+    /// Page n runs timer n + 1 for 5 s.
+    fn blood_pressure_timer_request(page_index: u32) -> Request {
+        Request::StartTimer {
+            id: TimerId(page_index + 1),
+            milliseconds: 5_000,
+        }
+    }
+
+    fn converse_until(last: &str) -> CreekSession {
+        let mut session = CreekSession::new(config());
+        for (label, event) in conversation_events() {
+            let _ = session.handle(event);
+            if label == last {
+                break;
+            }
+        }
+        session
+    }
+
+    #[test]
+    fn finishes_with_no_more_samples_when_the_watch_never_answers_a_page() {
+        let progress =
+            converse_until("blood pressure page 0").handle(Event::TimerFired(TimerId(2)));
+
+        assert_eq!(progress.ok(), Some(finished()));
+    }
+
+    #[test]
+    fn finishes_when_the_first_page_is_never_answered() {
+        let progress =
+            converse_until("blood pressure ask written").handle(Event::TimerFired(TimerId(1)));
+
+        assert_eq!(progress.ok(), Some(finished()));
+    }
+
+    #[test]
+    fn ignores_the_timer_of_a_page_already_answered() {
+        let progress =
+            converse_until("blood pressure page 0").handle(Event::TimerFired(TimerId(1)));
+
+        assert_eq!(progress.ok(), Some(Progress::default()));
+    }
+
+    #[test]
+    fn ignores_a_timer_while_no_page_is_waited_for() {
+        let progress = health_session().handle(Event::TimerFired(TimerId(1)));
+
+        assert_eq!(progress.ok(), Some(Progress::default()));
     }
 
     fn page_of(records: Vec<BloodPressureRecord>, page_count: Option<u32>) -> BloodPressurePage {
