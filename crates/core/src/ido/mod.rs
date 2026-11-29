@@ -7,6 +7,7 @@ mod health;
 mod long_frame;
 mod session;
 mod short_frame;
+mod vitals;
 
 pub use day_series::{
     DaySeries, HeartRateDay, HeartRateZone, SeriesItem, decode_heart_rate_day, decode_hrv_day,
@@ -29,4 +30,8 @@ pub use session::{
 };
 pub use short_frame::{
     ShortFrame, WriteCharacteristic, decode_short_frame, encode_short_frame, write_characteristic,
+};
+pub use vitals::{
+    BloodPressureDay, BloodPressureItem, RespirationDay, RespirationReading, TemperatureItem,
+    TemperatureRecord, decode_blood_pressure_day, decode_respiration_day, decode_temperature,
 };
