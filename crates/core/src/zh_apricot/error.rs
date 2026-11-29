@@ -46,6 +46,7 @@ pub enum Error {
         length: usize,
         slots: usize,
     },
+    InvalidSavedState,
 }
 
 impl fmt::Display for Error {
@@ -98,6 +99,7 @@ impl fmt::Display for Error {
             } => {
                 write!(formatter, "{field} has {length} bytes for {slots} slots")
             }
+            Error::InvalidSavedState => write!(formatter, "saved state is not a zh apricot token"),
         }
     }
 }
