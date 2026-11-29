@@ -16,6 +16,7 @@ pub enum Error {
     UnknownSyncType { code: u64 },
     ChunkTooShort { length: usize },
     RecordTooShort { length: usize, minimum: usize },
+    InvalidItemLength { length: usize, item_length: usize },
 }
 
 impl fmt::Display for Error {
@@ -68,6 +69,15 @@ impl fmt::Display for Error {
                 write!(
                     formatter,
                     "record of {length} bytes is shorter than {minimum}"
+                )
+            }
+            Error::InvalidItemLength {
+                length,
+                item_length,
+            } => {
+                write!(
+                    formatter,
+                    "{length} bytes are not whole {item_length}-byte items"
                 )
             }
         }

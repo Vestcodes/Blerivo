@@ -4,6 +4,7 @@ mod error;
 mod fields;
 mod frame;
 mod health;
+mod records;
 mod session;
 
 pub use error::Error;
@@ -15,6 +16,13 @@ pub use health::{
     HEALTH, HEALTH_SYNC, PendingSize, Record, RecordKey, SyncChunk, SyncOffset, SyncType,
     decode_health_support, decode_pending_size, decode_sync_chunk, health_support_request,
     pending_size_request, sync_end_request, sync_start_request,
+};
+pub use records::{
+    ActivityHead, ActivityItem, DayHead, HeartRateHead, HeartRateZone, HrvHead, LowHeartRate,
+    OffsetValue, SeriesHead, SleepHead, SleepItem, Spo2Head, Spo2PulseItem, decode_activity_head,
+    decode_activity_items, decode_heart_rate_head, decode_hrv_head, decode_low_heart_rates,
+    decode_offset_values, decode_series_head, decode_sleep_head, decode_sleep_items,
+    decode_spo2_head, decode_spo2_pulse_items,
 };
 pub use session::{
     BINDING, Battery, BatteryStatus, BindOutcome, BindReply, CONNECT_STATUS, DEVICE, DeviceInfo,
