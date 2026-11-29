@@ -7,7 +7,7 @@
 use std::error::Error;
 use std::fmt;
 
-use crate::readings::Sample;
+use crate::readings::{EcgRecording, Sample};
 
 const SIG_BASE_UUID: u128 = 0x0000_0000_0000_1000_8000_0080_5F9B_34FB;
 const SHORT_UUID_SHIFT: u32 = 96;
@@ -83,6 +83,7 @@ pub enum Event {
 pub struct Progress {
     pub requests: Vec<Request>,
     pub samples: Vec<Sample>,
+    pub ecg_recordings: Vec<EcgRecording>,
     pub finished: bool,
 }
 

@@ -166,7 +166,7 @@ impl EastApexSession {
         let progress = Progress {
             requests: ack,
             samples,
-            finished: false,
+            ..Progress::default()
         };
         Ok((Step::Syncing(sync), progress))
     }

@@ -1108,6 +1108,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MicrovoltsPerUnit dco_decode_box_autoadd_microvolts_per_unit(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_microvolts_per_unit(raw);
+  }
+
+  @protected
   NoiseWearTimeZone dco_decode_box_autoadd_noise_wear_time_zone(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_noise_wear_time_zone(raw);
@@ -1158,6 +1164,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return Characteristic(
       service: dco_decode_String(arr[0]),
       uuid: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
+  EcgRecording dco_decode_ecg_recording(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return EcgRecording(
+      startUnixSeconds: dco_decode_u_32(arr[0]),
+      sampleRateHz: dco_decode_u_16(arr[1]),
+      rawSamples: dco_decode_list_prim_i_32_strict(arr[2]),
+      microvoltsPerUnit: dco_decode_opt_box_autoadd_microvolts_per_unit(arr[3]),
     );
   }
 
@@ -1239,6 +1259,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<EcgRecording> dco_decode_list_ecg_recording(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_ecg_recording).toList();
+  }
+
+  @protected
   List<KahaHistory> dco_decode_list_kaha_history(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_kaha_history).toList();
@@ -1248,6 +1274,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<MergedSample> dco_decode_list_merged_sample(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_merged_sample).toList();
+  }
+
+  @protected
+  Int32List dco_decode_list_prim_i_32_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as Int32List;
   }
 
   @protected
@@ -1374,6 +1406,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MicrovoltsPerUnit dco_decode_microvolts_per_unit(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return MicrovoltsPerUnit(
+      microvolts: dco_decode_u_32(arr[0]),
+      units: dco_decode_u_32(arr[1]),
+    );
+  }
+
+  @protected
   NoiseWearTimeZone dco_decode_noise_wear_time_zone(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -1384,6 +1428,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       offsetSeconds: dco_decode_i_32(arr[1]),
       dstSavingsSeconds: dco_decode_u_32(arr[2]),
     );
+  }
+
+  @protected
+  MicrovoltsPerUnit? dco_decode_opt_box_autoadd_microvolts_per_unit(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_microvolts_per_unit(raw);
   }
 
   @protected
@@ -1408,12 +1460,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Progress dco_decode_progress(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return Progress(
       requests: dco_decode_list_request(arr[0]),
       samples: dco_decode_list_sample(arr[1]),
-      finished: dco_decode_bool(arr[2]),
+      ecgRecordings: dco_decode_list_ecg_recording(arr[2]),
+      finished: dco_decode_bool(arr[3]),
     );
   }
 
@@ -1670,6 +1723,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MicrovoltsPerUnit sse_decode_box_autoadd_microvolts_per_unit(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_microvolts_per_unit(deserializer));
+  }
+
+  @protected
   NoiseWearTimeZone sse_decode_box_autoadd_noise_wear_time_zone(
     SseDeserializer deserializer,
   ) {
@@ -1725,6 +1786,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_service = sse_decode_String(deserializer);
     var var_uuid = sse_decode_String(deserializer);
     return Characteristic(service: var_service, uuid: var_uuid);
+  }
+
+  @protected
+  EcgRecording sse_decode_ecg_recording(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_startUnixSeconds = sse_decode_u_32(deserializer);
+    var var_sampleRateHz = sse_decode_u_16(deserializer);
+    var var_rawSamples = sse_decode_list_prim_i_32_strict(deserializer);
+    var var_microvoltsPerUnit = sse_decode_opt_box_autoadd_microvolts_per_unit(
+      deserializer,
+    );
+    return EcgRecording(
+      startUnixSeconds: var_startUnixSeconds,
+      sampleRateHz: var_sampleRateHz,
+      rawSamples: var_rawSamples,
+      microvoltsPerUnit: var_microvoltsPerUnit,
+    );
   }
 
   @protected
@@ -1829,6 +1907,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<EcgRecording> sse_decode_list_ecg_recording(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <EcgRecording>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_ecg_recording(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<KahaHistory> sse_decode_list_kaha_history(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -1852,6 +1944,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       ans_.add(sse_decode_merged_sample(deserializer));
     }
     return ans_;
+  }
+
+  @protected
+  Int32List sse_decode_list_prim_i_32_strict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getInt32List(len_);
   }
 
   @protected
@@ -2019,6 +2118,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MicrovoltsPerUnit sse_decode_microvolts_per_unit(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_microvolts = sse_decode_u_32(deserializer);
+    var var_units = sse_decode_u_32(deserializer);
+    return MicrovoltsPerUnit(microvolts: var_microvolts, units: var_units);
+  }
+
+  @protected
   NoiseWearTimeZone sse_decode_noise_wear_time_zone(
     SseDeserializer deserializer,
   ) {
@@ -2031,6 +2140,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       offsetSeconds: var_offsetSeconds,
       dstSavingsSeconds: var_dstSavingsSeconds,
     );
+  }
+
+  @protected
+  MicrovoltsPerUnit? sse_decode_opt_box_autoadd_microvolts_per_unit(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_microvolts_per_unit(deserializer));
+    } else {
+      return null;
+    }
   }
 
   @protected
@@ -2071,10 +2193,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_requests = sse_decode_list_request(deserializer);
     var var_samples = sse_decode_list_sample(deserializer);
+    var var_ecgRecordings = sse_decode_list_ecg_recording(deserializer);
     var var_finished = sse_decode_bool(deserializer);
     return Progress(
       requests: var_requests,
       samples: var_samples,
+      ecgRecordings: var_ecgRecordings,
       finished: var_finished,
     );
   }
@@ -2344,6 +2468,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_microvolts_per_unit(
+    MicrovoltsPerUnit self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_microvolts_per_unit(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_noise_wear_time_zone(
     NoiseWearTimeZone self,
     SseSerializer serializer,
@@ -2411,6 +2544,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.service, serializer);
     sse_encode_String(self.uuid, serializer);
+  }
+
+  @protected
+  void sse_encode_ecg_recording(EcgRecording self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.startUnixSeconds, serializer);
+    sse_encode_u_16(self.sampleRateHz, serializer);
+    sse_encode_list_prim_i_32_strict(self.rawSamples, serializer);
+    sse_encode_opt_box_autoadd_microvolts_per_unit(
+      self.microvoltsPerUnit,
+      serializer,
+    );
   }
 
   @protected
@@ -2498,6 +2643,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_ecg_recording(
+    List<EcgRecording> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_ecg_recording(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_kaha_history(
     List<KahaHistory> self,
     SseSerializer serializer,
@@ -2519,6 +2676,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     for (final item in self) {
       sse_encode_merged_sample(item, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_list_prim_i_32_strict(
+    Int32List self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putInt32List(self);
   }
 
   @protected
@@ -2672,6 +2839,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_microvolts_per_unit(
+    MicrovoltsPerUnit self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.microvolts, serializer);
+    sse_encode_u_32(self.units, serializer);
+  }
+
+  @protected
   void sse_encode_noise_wear_time_zone(
     NoiseWearTimeZone self,
     SseSerializer serializer,
@@ -2680,6 +2857,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.id, serializer);
     sse_encode_i_32(self.offsetSeconds, serializer);
     sse_encode_u_32(self.dstSavingsSeconds, serializer);
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_microvolts_per_unit(
+    MicrovoltsPerUnit? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_microvolts_per_unit(self, serializer);
+    }
   }
 
   @protected
@@ -2723,6 +2913,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_request(self.requests, serializer);
     sse_encode_list_sample(self.samples, serializer);
+    sse_encode_list_ecg_recording(self.ecgRecordings, serializer);
     sse_encode_bool(self.finished, serializer);
   }
 

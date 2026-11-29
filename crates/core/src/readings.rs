@@ -1,6 +1,7 @@
 //! Health readings shared by every protocol.
 
 use std::fmt;
+use std::num::NonZeroU32;
 
 use crate::time::{LocalDateTime, LocalDay, MinuteOfDay, UnixSeconds, UtcOffset};
 
@@ -113,6 +114,24 @@ pub struct Sample {
     pub start: UnixSeconds,
     pub end: UnixSeconds,
     pub measurement: Measurement,
+}
+
+/// An ECG scale as an exact ratio: `microvolts` per `units` raw units, so 100 µV per 15 units stays exact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MicrovoltsPerUnit {
+    pub microvolts: u32,
+    pub units: NonZeroU32,
+}
+
+/// One single-channel ECG recording; sample `i` was taken `i / sample_rate_hz` seconds after `start`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EcgRecording {
+    pub start: UnixSeconds,
+    pub sample_rate_hz: u16,
+    /// The watch's own units, kept as they arrived.
+    pub raw_samples: Vec<i32>,
+    /// `None` while the watch's scale is not settled; never a guess.
+    pub microvolts_per_unit: Option<MicrovoltsPerUnit>,
 }
 
 /// A local time that falls outside the instants `UnixSeconds` can hold (1970 to 2106).

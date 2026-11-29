@@ -957,6 +957,13 @@ const _: fn() = || {
         let _: String = Characteristic.service;
         let _: String = Characteristic.uuid;
     }
+    {
+        let EcgRecording = None::<crate::api::readings::EcgRecording>.unwrap();
+        let _: u32 = EcgRecording.start_unix_seconds;
+        let _: u16 = EcgRecording.sample_rate_hz;
+        let _: Vec<i32> = EcgRecording.raw_samples;
+        let _: Option<crate::api::readings::MicrovoltsPerUnit> = EcgRecording.microvolts_per_unit;
+    }
     match None::<crate::api::session::Event>.unwrap() {
         crate::api::session::Event::Connected { characteristics } => {
             let _: Vec<crate::api::session::Characteristic> = characteristics;
@@ -1056,6 +1063,11 @@ const _: fn() = || {
         let _: crate::api::readings::Sample = MergedSample.sample;
     }
     {
+        let MicrovoltsPerUnit = None::<crate::api::readings::MicrovoltsPerUnit>.unwrap();
+        let _: u32 = MicrovoltsPerUnit.microvolts;
+        let _: u32 = MicrovoltsPerUnit.units;
+    }
+    {
         let NoiseWearTimeZone = None::<crate::api::session::NoiseWearTimeZone>.unwrap();
         let _: String = NoiseWearTimeZone.id;
         let _: i32 = NoiseWearTimeZone.offset_seconds;
@@ -1065,6 +1077,7 @@ const _: fn() = || {
         let Progress = None::<crate::api::session::Progress>.unwrap();
         let _: Vec<crate::api::session::Request> = Progress.requests;
         let _: Vec<crate::api::readings::Sample> = Progress.samples;
+        let _: Vec<crate::api::readings::EcgRecording> = Progress.ecg_recordings;
         let _: bool = Progress.finished;
     }
     match None::<crate::api::session::Request>.unwrap() {
@@ -1210,6 +1223,23 @@ impl SseDecode for crate::api::session::Characteristic {
     }
 }
 
+impl SseDecode for crate::api::readings::EcgRecording {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_startUnixSeconds = <u32>::sse_decode(deserializer);
+        let mut var_sampleRateHz = <u16>::sse_decode(deserializer);
+        let mut var_rawSamples = <Vec<i32>>::sse_decode(deserializer);
+        let mut var_microvoltsPerUnit =
+            <Option<crate::api::readings::MicrovoltsPerUnit>>::sse_decode(deserializer);
+        return crate::api::readings::EcgRecording {
+            start_unix_seconds: var_startUnixSeconds,
+            sample_rate_hz: var_sampleRateHz,
+            raw_samples: var_rawSamples,
+            microvolts_per_unit: var_microvoltsPerUnit,
+        };
+    }
+}
+
 impl SseDecode for crate::api::session::Event {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1351,6 +1381,20 @@ impl SseDecode for Vec<crate::api::session::Characteristic> {
     }
 }
 
+impl SseDecode for Vec<crate::api::readings::EcgRecording> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::readings::EcgRecording>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::session::KahaHistory> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1372,6 +1416,18 @@ impl SseDecode for Vec<crate::api::aggregate::MergedSample> {
             ans_.push(<crate::api::aggregate::MergedSample>::sse_decode(
                 deserializer,
             ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<i32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<i32>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -1567,6 +1623,18 @@ impl SseDecode for crate::api::aggregate::MergedSample {
     }
 }
 
+impl SseDecode for crate::api::readings::MicrovoltsPerUnit {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_microvolts = <u32>::sse_decode(deserializer);
+        let mut var_units = <u32>::sse_decode(deserializer);
+        return crate::api::readings::MicrovoltsPerUnit {
+            microvolts: var_microvolts,
+            units: var_units,
+        };
+    }
+}
+
 impl SseDecode for crate::api::session::NoiseWearTimeZone {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1578,6 +1646,19 @@ impl SseDecode for crate::api::session::NoiseWearTimeZone {
             offset_seconds: var_offsetSeconds,
             dst_savings_seconds: var_dstSavingsSeconds,
         };
+    }
+}
+
+impl SseDecode for Option<crate::api::readings::MicrovoltsPerUnit> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::readings::MicrovoltsPerUnit>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
     }
 }
 
@@ -1619,10 +1700,13 @@ impl SseDecode for crate::api::session::Progress {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_requests = <Vec<crate::api::session::Request>>::sse_decode(deserializer);
         let mut var_samples = <Vec<crate::api::readings::Sample>>::sse_decode(deserializer);
+        let mut var_ecgRecordings =
+            <Vec<crate::api::readings::EcgRecording>>::sse_decode(deserializer);
         let mut var_finished = <bool>::sse_decode(deserializer);
         return crate::api::session::Progress {
             requests: var_requests,
             samples: var_samples,
+            ecg_recordings: var_ecgRecordings,
             finished: var_finished,
         };
     }
@@ -1973,6 +2057,29 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::session::Character
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::readings::EcgRecording> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.start_unix_seconds.into_into_dart().into_dart(),
+            self.0.sample_rate_hz.into_into_dart().into_dart(),
+            self.0.raw_samples.into_into_dart().into_dart(),
+            self.0.microvolts_per_unit.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::readings::EcgRecording>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::readings::EcgRecording>>
+    for crate::api::readings::EcgRecording
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::readings::EcgRecording> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::session::Event> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self.0 {
@@ -2260,6 +2367,27 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::aggregate::MergedS
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::readings::MicrovoltsPerUnit> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.microvolts.into_into_dart().into_dart(),
+            self.0.units.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::readings::MicrovoltsPerUnit>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::readings::MicrovoltsPerUnit>>
+    for crate::api::readings::MicrovoltsPerUnit
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::readings::MicrovoltsPerUnit> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::session::NoiseWearTimeZone> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -2287,6 +2415,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::session::Progress>
         [
             self.0.requests.into_into_dart().into_dart(),
             self.0.samples.into_into_dart().into_dart(),
+            self.0.ecg_recordings.into_into_dart().into_dart(),
             self.0.finished.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -2616,6 +2745,19 @@ impl SseEncode for crate::api::session::Characteristic {
     }
 }
 
+impl SseEncode for crate::api::readings::EcgRecording {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.start_unix_seconds, serializer);
+        <u16>::sse_encode(self.sample_rate_hz, serializer);
+        <Vec<i32>>::sse_encode(self.raw_samples, serializer);
+        <Option<crate::api::readings::MicrovoltsPerUnit>>::sse_encode(
+            self.microvolts_per_unit,
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::session::Event {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2757,6 +2899,16 @@ impl SseEncode for Vec<crate::api::session::Characteristic> {
     }
 }
 
+impl SseEncode for Vec<crate::api::readings::EcgRecording> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::readings::EcgRecording>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::session::KahaHistory> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2773,6 +2925,16 @@ impl SseEncode for Vec<crate::api::aggregate::MergedSample> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::aggregate::MergedSample>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<i32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <i32>::sse_encode(item, serializer);
         }
     }
 }
@@ -2931,12 +3093,30 @@ impl SseEncode for crate::api::aggregate::MergedSample {
     }
 }
 
+impl SseEncode for crate::api::readings::MicrovoltsPerUnit {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.microvolts, serializer);
+        <u32>::sse_encode(self.units, serializer);
+    }
+}
+
 impl SseEncode for crate::api::session::NoiseWearTimeZone {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.id, serializer);
         <i32>::sse_encode(self.offset_seconds, serializer);
         <u32>::sse_encode(self.dst_savings_seconds, serializer);
+    }
+}
+
+impl SseEncode for Option<crate::api::readings::MicrovoltsPerUnit> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::readings::MicrovoltsPerUnit>::sse_encode(value, serializer);
+        }
     }
 }
 
@@ -2975,6 +3155,7 @@ impl SseEncode for crate::api::session::Progress {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Vec<crate::api::session::Request>>::sse_encode(self.requests, serializer);
         <Vec<crate::api::readings::Sample>>::sse_encode(self.samples, serializer);
+        <Vec<crate::api::readings::EcgRecording>>::sse_encode(self.ecg_recordings, serializer);
         <bool>::sse_encode(self.finished, serializer);
     }
 }

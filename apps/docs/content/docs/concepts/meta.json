@@ -4,6 +4,7 @@
   "pages": [
     "sessions",
     "readings",
+    "ecg-recordings",
     "saved-state",
     "merge"
   ]

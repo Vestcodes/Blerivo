@@ -15,7 +15,7 @@ tells it what to send and turns what comes back into readings.
 3. Call `handle(Connected { characteristics })` with every characteristic the watch has.
 4. Keep one queue. Run one request at a time, in order. Feed each completion, and every notification, back to
    `handle`, and append the requests that come back.
-5. Keep the `samples` each call returns, and store `saved_state()` whenever it changes.
+5. Keep the `samples` and `ecg_recordings` each call returns, and store `saved_state()` whenever it changes.
 6. Stop when `finished` is set, or when no event arrives within your own timeout.
 
 ## Requests

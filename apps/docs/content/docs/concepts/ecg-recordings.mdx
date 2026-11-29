@@ -1,0 +1,36 @@
+---
+title: ECG recordings
+description: Learn how a session hands back ECG waveforms in the watch's own units, with a scale only when it is known.
+type: concept
+---
+
+An ECG is a waveform, not one value, so it does not fit a `Sample`. A session hands each one back as an
+`EcgRecording` in `ecg_recordings`, beside `samples`.
+
+## EcgRecording
+
+| Field | Value |
+| --- | --- |
+| `start` | When the first sample was taken, as Unix seconds |
+| `sample_rate_hz` | Samples per second; sample `i` was taken `i / sample_rate_hz` seconds after `start` |
+| `raw_samples` | One channel, in the watch's own units, kept as they arrived |
+| `microvolts_per_unit` | The scale, as an exact ratio of microvolts per units, or absent |
+
+## Raw units and the scale
+
+`raw_samples` are never filtered or scaled. A watch may add a baseline offset, and some mark a missing sample with
+a value of their own; each protocol page says what is known.
+
+`microvolts_per_unit` stays absent until the scale is settled for that watch. When it is absent, show the waveform's
+shape, but do not read millivolts from it.
+
+## What is not read
+
+- Live ECG measurements, which the user starts on the watch or in an app, are not supported.
+- ZH Apricot and ZH Berry watches are not read: their sample rate is not settled.
+
+
+## See also
+
+- [Readings and samples](/concepts/readings)
+- [Sessions](/concepts/sessions)

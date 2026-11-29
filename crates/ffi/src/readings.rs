@@ -66,6 +66,24 @@ pub struct Sample {
     pub measurement: Measurement,
 }
 
+/// An ECG scale as an exact ratio: `microvolts` per `units` raw units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct MicrovoltsPerUnit {
+    pub microvolts: u32,
+    pub units: u32,
+}
+
+/// One single-channel ECG recording; sample `i` was taken `i / sample_rate_hz` seconds after the start.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct EcgRecording {
+    pub start_unix_seconds: u32,
+    pub sample_rate_hz: u16,
+    /// The watch's own units, kept as they arrived.
+    pub raw_samples: Vec<i32>,
+    /// Absent while the watch's scale is not settled.
+    pub microvolts_per_unit: Option<MicrovoltsPerUnit>,
+}
+
 impl From<core::SleepStage> for SleepStage {
     fn from(stage: core::SleepStage) -> Self {
         match stage {
@@ -168,6 +186,26 @@ impl From<core::Sample> for Sample {
     }
 }
 
+impl From<core::MicrovoltsPerUnit> for MicrovoltsPerUnit {
+    fn from(scale: core::MicrovoltsPerUnit) -> Self {
+        MicrovoltsPerUnit {
+            microvolts: scale.microvolts,
+            units: scale.units.get(),
+        }
+    }
+}
+
+impl From<core::EcgRecording> for EcgRecording {
+    fn from(recording: core::EcgRecording) -> Self {
+        EcgRecording {
+            start_unix_seconds: recording.start.0,
+            sample_rate_hz: recording.sample_rate_hz,
+            raw_samples: recording.raw_samples,
+            microvolts_per_unit: recording.microvolts_per_unit.map(MicrovoltsPerUnit::from),
+        }
+    }
+}
+
 impl From<Sample> for core::Sample {
     fn from(sample: Sample) -> Self {
         core::Sample {
@@ -228,6 +266,22 @@ mod tests {
         let resting = Measurement::RestingHeartRate { bpm: 58 };
 
         assert_eq!(round_trip(resting), resting);
+    }
+
+    #[test]
+    fn hands_over_an_ecg_scale_as_its_ratio() {
+        let scale = core::MicrovoltsPerUnit {
+            microvolts: 100,
+            units: std::num::NonZeroU32::new(15).expect("15 is not zero"),
+        };
+
+        assert_eq!(
+            MicrovoltsPerUnit::from(scale),
+            MicrovoltsPerUnit {
+                microvolts: 100,
+                units: 15
+            }
+        );
     }
 
     #[test]

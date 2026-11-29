@@ -286,6 +286,11 @@ fn combined(first: Progress, then: Progress) -> Progress {
     Progress {
         requests: first.requests.into_iter().chain(then.requests).collect(),
         samples: first.samples.into_iter().chain(then.samples).collect(),
+        ecg_recordings: first
+            .ecg_recordings
+            .into_iter()
+            .chain(then.ecg_recordings)
+            .collect(),
         finished: then.finished,
     }
 }

@@ -58,6 +58,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Event dco_decode_box_autoadd_event(dynamic raw);
 
   @protected
+  MicrovoltsPerUnit dco_decode_box_autoadd_microvolts_per_unit(dynamic raw);
+
+  @protected
   NoiseWearTimeZone dco_decode_box_autoadd_noise_wear_time_zone(dynamic raw);
 
   @protected
@@ -80,6 +83,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Characteristic dco_decode_characteristic(dynamic raw);
+
+  @protected
+  EcgRecording dco_decode_ecg_recording(dynamic raw);
 
   @protected
   Event dco_decode_event(dynamic raw);
@@ -106,10 +112,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Characteristic> dco_decode_list_characteristic(dynamic raw);
 
   @protected
+  List<EcgRecording> dco_decode_list_ecg_recording(dynamic raw);
+
+  @protected
   List<KahaHistory> dco_decode_list_kaha_history(dynamic raw);
 
   @protected
   List<MergedSample> dco_decode_list_merged_sample(dynamic raw);
+
+  @protected
+  Int32List dco_decode_list_prim_i_32_strict(dynamic raw);
 
   @protected
   List<int> dco_decode_list_prim_u_8_loose(dynamic raw);
@@ -142,7 +154,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MergedSample dco_decode_merged_sample(dynamic raw);
 
   @protected
+  MicrovoltsPerUnit dco_decode_microvolts_per_unit(dynamic raw);
+
+  @protected
   NoiseWearTimeZone dco_decode_noise_wear_time_zone(dynamic raw);
+
+  @protected
+  MicrovoltsPerUnit? dco_decode_opt_box_autoadd_microvolts_per_unit(
+    dynamic raw,
+  );
 
   @protected
   Protocol? dco_decode_opt_box_autoadd_protocol(dynamic raw);
@@ -234,6 +254,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Event sse_decode_box_autoadd_event(SseDeserializer deserializer);
 
   @protected
+  MicrovoltsPerUnit sse_decode_box_autoadd_microvolts_per_unit(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   NoiseWearTimeZone sse_decode_box_autoadd_noise_wear_time_zone(
     SseDeserializer deserializer,
   );
@@ -266,6 +291,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Characteristic sse_decode_characteristic(SseDeserializer deserializer);
 
   @protected
+  EcgRecording sse_decode_ecg_recording(SseDeserializer deserializer);
+
+  @protected
   Event sse_decode_event(SseDeserializer deserializer);
 
   @protected
@@ -294,12 +322,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<EcgRecording> sse_decode_list_ecg_recording(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<KahaHistory> sse_decode_list_kaha_history(SseDeserializer deserializer);
 
   @protected
   List<MergedSample> sse_decode_list_merged_sample(
     SseDeserializer deserializer,
   );
+
+  @protected
+  Int32List sse_decode_list_prim_i_32_strict(SseDeserializer deserializer);
 
   @protected
   List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer);
@@ -334,7 +370,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MergedSample sse_decode_merged_sample(SseDeserializer deserializer);
 
   @protected
+  MicrovoltsPerUnit sse_decode_microvolts_per_unit(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   NoiseWearTimeZone sse_decode_noise_wear_time_zone(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MicrovoltsPerUnit? sse_decode_opt_box_autoadd_microvolts_per_unit(
     SseDeserializer deserializer,
   );
 
@@ -434,6 +480,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_event(Event self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_microvolts_per_unit(
+    MicrovoltsPerUnit self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_noise_wear_time_zone(
     NoiseWearTimeZone self,
     SseSerializer serializer,
@@ -473,6 +525,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_characteristic(Characteristic self, SseSerializer serializer);
 
   @protected
+  void sse_encode_ecg_recording(EcgRecording self, SseSerializer serializer);
+
+  @protected
   void sse_encode_event(Event self, SseSerializer serializer);
 
   @protected
@@ -503,6 +558,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_ecg_recording(
+    List<EcgRecording> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_kaha_history(
     List<KahaHistory> self,
     SseSerializer serializer,
@@ -511,6 +572,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_merged_sample(
     List<MergedSample> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_prim_i_32_strict(
+    Int32List self,
     SseSerializer serializer,
   );
 
@@ -554,8 +621,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_merged_sample(MergedSample self, SseSerializer serializer);
 
   @protected
+  void sse_encode_microvolts_per_unit(
+    MicrovoltsPerUnit self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_noise_wear_time_zone(
     NoiseWearTimeZone self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_microvolts_per_unit(
+    MicrovoltsPerUnit? self,
     SseSerializer serializer,
   );
 
