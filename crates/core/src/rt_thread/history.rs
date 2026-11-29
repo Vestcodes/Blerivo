@@ -1,0 +1,372 @@
+use serde_json::Value;
+
+use super::state::SyncCheckpoint;
+use super::{
+    Error, TimeSeries, TsdbQuery, TsdbRecord, decode_motion, decode_sleep, decode_tsdb_count,
+    decode_tsdb_page, heart_rate_samples, motion_samples, sleep_samples, spo2_samples,
+    tsdb_count_request, tsdb_query_request,
+};
+use crate::readings::{InstantOutOfRange, Sample};
+use crate::time::{LocalDateTime, LocalDay, UnixSeconds, UtcOffset};
+
+const MIDNIGHT: u32 = 0;
+const DAY_BEFORE: u16 = 1;
+const FIRST_INDEX: u32 = 0;
+const SLEEP_PAGE_SIZE: u32 = 5;
+const KEPT_SLEEP_TYPE: i64 = 0;
+const EVENT_ID: &str = "00000000-0000-4000-8000-000000000000";
+
+/// Where the history window opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryStart {
+    /// The vendor's rule: local midnight of the day before the last finished sync.
+    AfterCheckpoint(SyncCheckpoint),
+    /// A first sync, for which the facts give no start: local midnight this many days ago.
+    DaysAgo(u16),
+}
+
+/// Every query covers local midnight of the first day up to now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Window {
+    from: UnixSeconds,
+    to: UnixSeconds,
+}
+
+impl Window {
+    pub(super) fn new(
+        start: HistoryStart,
+        now: LocalDateTime,
+        offset: UtcOffset,
+    ) -> Result<Self, InstantOutOfRange> {
+        let first_day = match start {
+            HistoryStart::AfterCheckpoint(checkpoint) => checkpoint.0.days_before(DAY_BEFORE),
+            HistoryStart::DaysAgo(days) => now.date().days_before(days),
+        };
+        let midnight = LocalDay {
+            date: first_day,
+            offset,
+        };
+        Ok(Window {
+            from: midnight.instant(MIDNIGHT).ok_or(InstantOutOfRange)?,
+            to: now.instant(offset).ok_or(InstantOutOfRange)?,
+        })
+    }
+}
+
+/// The time series the vendor reads after the activity flush, in its order, limited to readings that become samples.
+pub(super) struct HistorySync {
+    window: Window,
+    fetch: Fetch,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fetch {
+    /// Every record from `index`, asked again from the next index while the watch says its buffer was full.
+    AllRecords {
+        series: DaySeries,
+        index: u32,
+    },
+    CountingSleep,
+    /// Pages of five sleep sessions until the counted ones are read.
+    SleepPage {
+        index: u32,
+        count: u64,
+    },
+}
+
+/// The all-day series read whole, in the vendor's order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DaySeries {
+    Motion,
+    HeartRate,
+    Spo2,
+}
+
+impl HistorySync {
+    pub(super) fn new(window: Window) -> Self {
+        HistorySync {
+            window,
+            fetch: DaySeries::Motion.first_fetch(),
+        }
+    }
+
+    pub(super) fn query(&self, packet_id: u8) -> Vec<u8> {
+        match self.fetch {
+            Fetch::AllRecords { series, index } => {
+                self.records_query(packet_id, series.file(), index, None)
+            }
+            Fetch::CountingSleep => tsdb_count_request(
+                packet_id,
+                TimeSeries::Sleep,
+                self.window.from,
+                self.window.to,
+            ),
+            Fetch::SleepPage { index, .. } => {
+                self.records_query(packet_id, TimeSeries::Sleep, index, Some(SLEEP_PAGE_SIZE))
+            }
+        }
+    }
+
+    /// The reply's samples, and the sync that asks the next query while one is left.
+    pub(super) fn take(self, reply: &[u8]) -> Result<(Vec<Sample>, Option<HistorySync>), Error> {
+        let (samples, next) = match self.fetch {
+            Fetch::AllRecords { series, index } => take_records(series, index, reply)?,
+            Fetch::CountingSleep => (Vec::new(), first_sleep_page(reply)?),
+            Fetch::SleepPage { index, count } => take_sleep_page(index, count, reply)?,
+        };
+        Ok((samples, next.map(|fetch| HistorySync { fetch, ..self })))
+    }
+
+    fn records_query(
+        &self,
+        packet_id: u8,
+        series: TimeSeries,
+        index: u32,
+        count: Option<u32>,
+    ) -> Vec<u8> {
+        let query = TsdbQuery {
+            series,
+            from: self.window.from,
+            to: self.window.to,
+            index,
+            count,
+        };
+        tsdb_query_request(packet_id, query, EVENT_ID)
+    }
+}
+
+impl DaySeries {
+    fn first_fetch(self) -> Fetch {
+        Fetch::AllRecords {
+            series: self,
+            index: FIRST_INDEX,
+        }
+    }
+
+    fn file(self) -> TimeSeries {
+        match self {
+            DaySeries::Motion => TimeSeries::Motion,
+            DaySeries::HeartRate => TimeSeries::HeartRate,
+            DaySeries::Spo2 => TimeSeries::Spo2,
+        }
+    }
+
+    fn samples(self, records: &[TsdbRecord]) -> Result<Vec<Sample>, Error> {
+        match self {
+            DaySeries::Motion => step_samples(records),
+            DaySeries::HeartRate => heart_rate_samples(records),
+            DaySeries::Spo2 => spo2_samples(records),
+        }
+    }
+
+    /// Sleep follows the all-day series.
+    fn next_fetch(self) -> Fetch {
+        match self {
+            DaySeries::Motion => DaySeries::HeartRate.first_fetch(),
+            DaySeries::HeartRate => DaySeries::Spo2.first_fetch(),
+            DaySeries::Spo2 => Fetch::CountingSleep,
+        }
+    }
+}
+
+/// A missing file has no data; a full buffer that brought no records would ask the same page forever.
+fn take_records(
+    series: DaySeries,
+    index: u32,
+    reply: &[u8],
+) -> Result<(Vec<Sample>, Option<Fetch>), Error> {
+    let Some(page) = decode_tsdb_page(reply)? else {
+        return Ok((Vec::new(), Some(series.next_fetch())));
+    };
+    let samples = series.samples(&page.records)?;
+    let next_index = u32::try_from(page.records.len())
+        .ok()
+        .and_then(|read| index.checked_add(read))
+        .filter(|next_index| page.has_more && *next_index > index);
+    let next = next_index.map_or(series.next_fetch(), |index| Fetch::AllRecords {
+        series,
+        index,
+    });
+    Ok((samples, Some(next)))
+}
+
+fn step_samples(records: &[TsdbRecord]) -> Result<Vec<Sample>, Error> {
+    let mut samples = Vec::new();
+    for record in records {
+        samples.extend(motion_samples(&decode_motion(record)?));
+    }
+    Ok(samples)
+}
+
+/// No file and no sessions both end the sync.
+fn first_sleep_page(reply: &[u8]) -> Result<Option<Fetch>, Error> {
+    let count = decode_tsdb_count(reply)?.unwrap_or_default();
+    Ok(sleep_page(FIRST_INDEX, count))
+}
+
+fn sleep_page(index: u32, count: u64) -> Option<Fetch> {
+    (u64::from(index) < count).then_some(Fetch::SleepPage { index, count })
+}
+
+fn take_sleep_page(
+    index: u32,
+    count: u64,
+    reply: &[u8],
+) -> Result<(Vec<Sample>, Option<Fetch>), Error> {
+    let records = decode_tsdb_page(reply)?
+        .map(|page| page.records)
+        .unwrap_or_default();
+    let next = index
+        .checked_add(SLEEP_PAGE_SIZE)
+        .and_then(|next_index| sleep_page(next_index, count));
+    Ok((kept_sleep_samples(&records)?, next))
+}
+
+/// The vendor keeps type 0 sessions only and never reads the others.
+fn kept_sleep_samples(records: &[TsdbRecord]) -> Result<Vec<Sample>, Error> {
+    let mut samples = Vec::new();
+    for record in records.iter().filter(|record| is_kept_sleep(record)) {
+        samples.extend(sleep_samples(&decode_sleep(record)?));
+    }
+    Ok(samples)
+}
+
+fn is_kept_sleep(record: &TsdbRecord) -> bool {
+    record.value.get("type").and_then(Value::as_i64) == Some(KEPT_SLEEP_TYPE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rt_thread::{Ubjson, encode_ubjson};
+
+    const INDIA: UtcOffset = UtcOffset { minutes: 330 };
+    const NOVEMBER_29_2026_10_AM: LocalDateTime = LocalDateTime {
+        year: 2026,
+        month: 11,
+        day: 29,
+        hour: 10,
+        minute: 0,
+        second: 0,
+    };
+    const NOVEMBER_27_MIDNIGHT_IN_INDIA: UnixSeconds = UnixSeconds(1_795_717_800);
+    const NOW: UnixSeconds = UnixSeconds(1_795_926_600);
+    const WINDOW: Window = Window {
+        from: NOVEMBER_27_MIDNIGHT_IN_INDIA,
+        to: NOW,
+    };
+
+    fn sync(fetch: Fetch) -> HistorySync {
+        HistorySync {
+            window: WINDOW,
+            fetch,
+        }
+    }
+
+    fn page(records: Vec<Ubjson>, has_more: bool) -> Vec<u8> {
+        encode_ubjson(&Ubjson::object(vec![
+            ("result", Ubjson::Integer(0)),
+            ("buf_is_full", Ubjson::Bool(has_more)),
+            ("count", Ubjson::Integer(records.len() as i64)),
+            ("records", Ubjson::Array(records)),
+        ]))
+    }
+
+    fn record(at: i64, value: &str) -> Ubjson {
+        Ubjson::object(vec![
+            ("ts", Ubjson::Integer(at)),
+            ("d", Ubjson::String(value.to_owned())),
+        ])
+    }
+
+    fn sleep_count(count: i64) -> Vec<u8> {
+        encode_ubjson(&Ubjson::object(vec![
+            ("result", Ubjson::Integer(0)),
+            ("count", Ubjson::Integer(count)),
+        ]))
+    }
+
+    fn missing_file() -> Vec<u8> {
+        encode_ubjson(&Ubjson::object(vec![("result", Ubjson::Integer(-2))]))
+    }
+
+    fn next_fetch(fetch: Fetch, reply: &[u8]) -> Result<Option<Fetch>, Error> {
+        sync(fetch)
+            .take(reply)
+            .map(|(_, next)| next.map(|history| history.fetch))
+    }
+
+    fn heart_rate_records(count: usize) -> Vec<Ubjson> {
+        vec![record(1_795_924_800, "72"); count]
+    }
+
+    #[test]
+    fn opens_a_first_sync_window_at_midnight_some_days_ago() {
+        assert_eq!(
+            Window::new(HistoryStart::DaysAgo(2), NOVEMBER_29_2026_10_AM, INDIA),
+            Ok(WINDOW)
+        );
+    }
+
+    #[test]
+    fn asks_again_from_the_next_index_while_the_buffer_was_full() {
+        let fetch = DaySeries::HeartRate.first_fetch();
+
+        assert_eq!(
+            next_fetch(fetch, &page(heart_rate_records(2), true)),
+            Ok(Some(Fetch::AllRecords {
+                series: DaySeries::HeartRate,
+                index: 2
+            }))
+        );
+    }
+
+    #[test]
+    fn reads_heart_rate_after_the_last_motion_page() {
+        assert_eq!(
+            next_fetch(DaySeries::Motion.first_fetch(), &page(Vec::new(), false)),
+            Ok(Some(DaySeries::HeartRate.first_fetch()))
+        );
+    }
+
+    #[test]
+    fn moves_on_when_a_full_buffer_brings_no_records() {
+        assert_eq!(
+            next_fetch(DaySeries::HeartRate.first_fetch(), &page(Vec::new(), true)),
+            Ok(Some(DaySeries::Spo2.first_fetch()))
+        );
+    }
+
+    #[test]
+    fn ends_when_no_sleep_is_counted() {
+        assert_eq!(next_fetch(Fetch::CountingSleep, &sleep_count(0)), Ok(None));
+    }
+
+    #[test]
+    fn ends_when_the_sleep_file_is_missing() {
+        assert_eq!(next_fetch(Fetch::CountingSleep, &missing_file()), Ok(None));
+    }
+
+    #[test]
+    fn ends_after_the_page_that_reaches_the_count() {
+        let fetch = Fetch::SleepPage {
+            index: 5,
+            count: 10,
+        };
+
+        assert_eq!(next_fetch(fetch, &page(Vec::new(), false)), Ok(None));
+    }
+
+    #[test]
+    fn rejects_a_kept_sleep_session_without_its_start() {
+        let records = vec![record(1_795_897_200, r#"{"type": 0}"#)];
+        let taken = sync(Fetch::SleepPage { index: 0, count: 1 }).take(&page(records, false));
+
+        assert_eq!(
+            taken.err(),
+            Some(Error::MissingMember {
+                name: "enter_sleep_stamp"
+            })
+        );
+    }
+}

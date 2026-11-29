@@ -1,10 +1,14 @@
 use super::channel::{Channel, Inbound};
 use super::delivery::Delivery;
 use super::handshake::{BlockSize, LinkUp, LinkUpReply};
+use super::history::{HistoryStart, HistorySync, Window};
 use super::packet::require_service_output;
+use super::state::SyncCheckpoint;
 use super::{AppMessage, Error, store_clock_request, time_sync_request};
-use crate::readings::InstantOutOfRange;
-use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError, Uuid};
+use crate::readings::{InstantOutOfRange, Sample};
+use crate::session::{
+    Characteristic, Event, Progress, Request, SavedState, Session, SessionError, Uuid,
+};
 use crate::time::{LocalDateTime, UnixSeconds, UtcOffset};
 
 const SERIAL_PORT_SERVICE: Uuid = Uuid::short(0x1101);
@@ -26,6 +30,8 @@ pub struct SessionConfig {
     pub offset: UtcOffset,
     /// The app's user id, which the vendor gives the watch in clear on every connect.
     pub account_id: String,
+    /// Where the time series are read from; after a first sync, the checkpoint it saved.
+    pub history_start: HistoryStart,
 }
 
 impl SessionConfig {
@@ -36,13 +42,18 @@ impl SessionConfig {
     fn instant_ms(&self) -> Result<u64, InstantOutOfRange> {
         Ok(u64::from(self.instant()?.0) * MILLISECONDS_PER_SECOND)
     }
+
+    fn history_window(&self) -> Result<Window, InstantOutOfRange> {
+        Window::new(self.history_start, self.now, self.offset)
+    }
 }
 
-/// One RT-Thread sync over the SDK's BLE mode (NoiseFit itself uses Classic SPP): link up, give the account id,
-/// set the clock, flush the activity app.
+/// One RT-Thread history sync over the SDK's BLE mode (NoiseFit itself uses Classic SPP): link up, give the
+/// account id, set the clock, flush the activity app, then read the time series.
 pub struct RtThreadSession {
     config: SessionConfig,
     step: Step,
+    checkpoint: Option<SyncCheckpoint>,
 }
 
 enum Step {
@@ -59,6 +70,7 @@ enum Stage {
     SettingClock(BlockSize),
     StoringClock(BlockSize),
     FlushingActivity(Delivery),
+    Syncing(HistorySync),
 }
 
 type Advance = Result<(Step, Progress), SessionError>;
@@ -68,6 +80,7 @@ impl RtThreadSession {
         RtThreadSession {
             config,
             step: Step::AwaitingServices,
+            checkpoint: None,
         }
     }
 
@@ -97,7 +110,7 @@ impl RtThreadSession {
     }
 
     /// Answers to the watch's calls go first; the stage then takes what arrived, in order.
-    fn take_chunk(&self, mut channel: Channel, stage: Stage, chunk: &[u8]) -> Advance {
+    fn take_chunk(&mut self, mut channel: Channel, stage: Stage, chunk: &[u8]) -> Advance {
         let (answers, inbound) = channel.receive(chunk)?;
         let mut step = Step::Talking(channel, stage);
         let mut progress = requesting(answers);
@@ -112,7 +125,7 @@ impl RtThreadSession {
         Ok((step, progress))
     }
 
-    fn take(&self, mut channel: Channel, stage: Stage, inbound: Inbound) -> Advance {
+    fn take(&mut self, mut channel: Channel, stage: Stage, inbound: Inbound) -> Advance {
         match (stage, inbound) {
             (Stage::LinkingUp(link_up), Inbound::Reply(reply)) => match link_up.take(&reply)? {
                 LinkUpReply::Next(next) => {
@@ -148,8 +161,13 @@ impl RtThreadSession {
             (Stage::FlushingActivity(flush), Inbound::AppMessage(message))
                 if flush.is_answered_by(&message) =>
             {
-                Ok((Step::Finished, finished()))
+                let history = HistorySync::new(self.config.history_window()?);
+                request_history(channel, history, Vec::new())
             }
+            (Stage::Syncing(history), Inbound::Reply(reply)) => match history.take(&reply)? {
+                (samples, Some(history)) => request_history(channel, history, samples),
+                (samples, None) => Ok((Step::Finished, self.finish(samples))),
+            },
             (stage, _) => talking(channel, stage, Vec::new()),
         }
     }
@@ -182,6 +200,15 @@ impl RtThreadSession {
         self.deliver(channel, &message, block_size, Stage::FlushingActivity)
     }
 
+    /// The vendor saves the time of a finished sync as the next one's checkpoint.
+    fn finish(&mut self, samples: Vec<Sample>) -> Progress {
+        self.checkpoint = Some(SyncCheckpoint(self.config.now.date()));
+        Progress {
+            samples,
+            ..finished()
+        }
+    }
+
     fn deliver(
         &self,
         mut channel: Channel,
@@ -202,6 +229,10 @@ impl Session for RtThreadSession {
         let (step, progress) = self.advance(step, event)?;
         self.step = step;
         Ok(progress)
+    }
+
+    fn saved_state(&self) -> Option<SavedState> {
+        self.checkpoint.map(SyncCheckpoint::to_saved_state)
     }
 }
 
@@ -238,6 +269,15 @@ fn calling(mut channel: Channel, stage: Stage, request: impl FnOnce(u8) -> Vec<u
     talking(channel, stage, requests)
 }
 
+fn request_history(mut channel: Channel, history: HistorySync, samples: Vec<Sample>) -> Advance {
+    let requests = channel.call(|id| history.query(id))?;
+    let progress = Progress {
+        samples,
+        ..requesting(requests)
+    };
+    Ok((Step::Talking(channel, Stage::Syncing(history)), progress))
+}
+
 fn talking(channel: Channel, stage: Stage, requests: Vec<Request>) -> Advance {
     Ok((Step::Talking(channel, stage), requesting(requests)))
 }
@@ -271,6 +311,8 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::readings::{Measurement, SleepStage};
+    use crate::time::LocalDate;
 
     const NOVEMBER_29_2026_10_AM: LocalDateTime = LocalDateTime {
         year: 2026,
@@ -295,6 +337,11 @@ mod tests {
             now: NOVEMBER_29_2026_10_AM,
             offset: UtcOffset { minutes: 330 },
             account_id: "user-7".to_owned(),
+            history_start: HistoryStart::AfterCheckpoint(SyncCheckpoint(LocalDate {
+                year: 2026,
+                month: 11,
+                day: 28,
+            })),
         }
     }
 
@@ -475,21 +522,84 @@ mod tests {
                     "736b4964223a20327d7d7d7daa62cf",
                 )),
             ),
+            (
+                "motion page 1",
+                notified(concat!(
+                    "fc0097500001010009407b5506726573756c745500550b6275665f69735f66756c6c545505636f75",
+                    "6e74550155077265636f7264735b7b550274736c6b0b803655016453554b7b227354223a20313739",
+                    "353931353833302c2022734c223a205b31302c20302c2031325d2c2022634c223a205b3530302c20",
+                    "302c203630305d2c2022644c223a205b382c20302c20395d7d7d5d7d75b5cf",
+                )),
+            ),
+            (
+                "motion page 2",
+                notified(concat!(
+                    "fc008151000101000a407b5506726573756c745500550b6275665f69735f66756c6c465505636f75",
+                    "6e74550155077265636f7264735b7b550274736c6b0b8e465501645355357b227354223a20313739",
+                    "353931393433302c2022734c223a205b355d2c2022634c223a205b3235305d2c2022644c223a205b",
+                    "345d7d7d5d7d0d2fcf",
+                )),
+            ),
+            (
+                "heart rate page",
+                notified(concat!(
+                    "fc005b52000101000b407b5506726573756c745500550b6275665f69735f66756c6c465505636f75",
+                    "6e74550255077265636f7264735b7b550274736c6b0ba34055016455487d7b550274736c6b0ba6c4",
+                    "550164554b7d5d7d1205cf",
+                )),
+            ),
+            (
+                "no spo2 file",
+                notified("fc001953000101000c407b5506726573756c7469fe7d518ecf"),
+            ),
+            (
+                "sleep count",
+                notified("fc002254000101000d407b5506726573756c7455005505636f756e7455077daf42cf"),
+            ),
+            (
+                "sleep page 1",
+                notified(concat!(
+                    "fc015b55000101000e407b5506726573756c745500550b6275665f69735f66756c6c465505636f75",
+                    "6e74550255077265636f7264735b7b550274736c6b0b37705501645355f37b2274797065223a2030",
+                    "2c20226177616b65223a20302c20226579655f6d6f7665223a20302c20226c696768745f736c6565",
+                    "70223a2036302c2022646565705f736c656570223a2036302c202273636f7265223a2038302c2022",
+                    "656e7465725f736c6565705f7374616d70223a20313739353839303030302c2022657869745f736c",
+                    "6565705f7374616d70223a20313739353839373230302c2022737461746573223a205b7b2274696d",
+                    "657374616d70223a20313739353839303030302c202276616c7565223a20327d2c207b2274696d65",
+                    "7374616d70223a20313739353839333630302c202276616c7565223a20337d5d7d7d7b550274736c",
+                    "6b0b377055016453550b7b2274797065223a20317d7d5d7dfa07cf",
+                )),
+            ),
+            (
+                "sleep page 2",
+                notified(concat!(
+                    "fc003b56000101000f407b5506726573756c745500550b6275665f69735f66756c6c465505636f75",
+                    "6e74550055077265636f7264735b5d7def11cf",
+                )),
+            ),
         ]
     }
 
-    /// Plays the whole conversation; an error ends it and names the event that caused it.
-    fn converse() -> Result<Vec<(&'static str, Progress)>, String> {
+    type Transcript = Vec<(&'static str, Progress)>;
+
+    /// Plays the conversation up to and including `last`; an error ends it and names the event that caused it.
+    fn converse_until(last: &str) -> Result<(RtThreadSession, Transcript), String> {
         let mut session = RtThreadSession::new(config());
-        conversation_events()
-            .into_iter()
-            .map(|(label, event)| {
-                session
-                    .handle(event)
-                    .map(|progress| (label, progress))
-                    .map_err(|error| format!("{label}: {error}"))
-            })
-            .collect()
+        let mut transcript = Vec::new();
+        for (label, event) in conversation_events() {
+            let progress = session
+                .handle(event)
+                .map_err(|error| format!("{label}: {error}"))?;
+            transcript.push((label, progress));
+            if label == last {
+                break;
+            }
+        }
+        Ok((session, transcript))
+    }
+
+    fn converse() -> Result<Transcript, String> {
+        converse_until("").map(|(_, transcript)| transcript)
     }
 
     fn progress_after(label: &str) -> Option<Progress> {
@@ -567,14 +677,123 @@ mod tests {
     }
 
     #[test]
-    fn conversation_finishes_once_the_activity_app_answers_the_flush() {
+    fn conversation_reads_every_motion_record_once_the_activity_app_answers_the_flush() {
         assert_eq!(
-            progress_after("flush answer end"),
-            Some(Progress {
-                requests: vec![write("fc000e0d000100013340cd89fdcf")],
-                samples: Vec::new(),
-                finished: true,
-            })
+            progress_after("flush answer end").map(|progress| progress.requests),
+            Some(vec![
+                write("fc000e0d000100013340cd89fdcf"),
+                write(concat!(
+                    "fc00b30e000100010910747364625f717565727900017b5504706174685355222f646174612f7368",
+                    "6172652f73797374656d2f61637469766974795f6d6f74696f6e550466726f6d6c6b087aa8550274",
+                    "6f6c6b0baa485505696e64657855005505636f756e7469ff55085f6576656e744964535524303030",
+                    "30303030302d303030302d343030302d383030302d30303030303030303030303055075f6d6f6475",
+                    "6c6553550a747364625f71756572797ddffacf",
+                )),
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_more_motion_while_the_buffer_was_full() {
+        assert_eq!(
+            progress_after("motion page 1").map(|progress| progress.requests),
+            Some(vec![write(concat!(
+                "fc00b30f000100010a10747364625f717565727900017b5504706174685355222f646174612f7368",
+                "6172652f73797374656d2f61637469766974795f6d6f74696f6e550466726f6d6c6b087aa8550274",
+                "6f6c6b0baa485505696e64657855015505636f756e7469ff55085f6576656e744964535524303030",
+                "30303030302d303030302d343030302d383030302d30303030303030303030303055075f6d6f6475",
+                "6c6553550a747364625f71756572797d7e0ecf",
+            ))])
+        );
+    }
+
+    #[test]
+    fn conversation_reads_sleep_five_sessions_a_page() {
+        assert_eq!(
+            progress_after("sleep page 1").map(|progress| progress.requests),
+            Some(vec![write(concat!(
+                "fc00b214000100010f10747364625f717565727900017b5504706174685355212f646174612f7368",
+                "6172652f73797374656d2f61637469766974795f736c656570550466726f6d6c6b087aa85502746f",
+                "6c6b0baa485505696e64657855055505636f756e74550555085f6576656e74496453552430303030",
+                "303030302d303030302d343030302d383030302d30303030303030303030303055075f6d6f64756c",
+                "6553550a747364625f71756572797dd71acf",
+            ))])
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_after_the_last_sleep_page() {
+        assert_eq!(
+            progress_after("sleep page 2").map(|progress| (progress.requests, progress.finished)),
+            Some((Vec::new(), true))
+        );
+    }
+
+    fn sample(start: u32, end: u32, measurement: Measurement) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement,
+        }
+    }
+
+    #[test]
+    fn conversation_turns_the_history_into_samples() {
+        let samples = converse().map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.samples)
+                .collect::<Vec<_>>()
+        });
+
+        assert_eq!(
+            samples,
+            Ok(vec![
+                sample(1_795_915_740, 1_795_915_800, Measurement::StepCount(10)),
+                sample(1_795_915_800, 1_795_915_860, Measurement::StepCount(0)),
+                sample(1_795_915_860, 1_795_915_920, Measurement::StepCount(12)),
+                sample(1_795_919_340, 1_795_919_400, Measurement::StepCount(5)),
+                sample(
+                    1_795_924_800,
+                    1_795_924_800,
+                    Measurement::HeartRate { bpm: 72 }
+                ),
+                sample(
+                    1_795_925_700,
+                    1_795_925_700,
+                    Measurement::HeartRate { bpm: 75 }
+                ),
+                sample(
+                    1795890000,
+                    1795893600,
+                    Measurement::Sleep(SleepStage::Light)
+                ),
+                sample(
+                    1_795_893_600,
+                    1_795_897_200,
+                    Measurement::Sleep(SleepStage::Deep)
+                ),
+            ])
+        );
+    }
+
+    #[test]
+    fn keeps_no_checkpoint_until_the_history_is_read() {
+        assert_eq!(
+            converse_until("sleep page 1")
+                .ok()
+                .map(|(session, _)| session.saved_state()),
+            Some(None)
+        );
+    }
+
+    #[test]
+    fn saves_the_sync_date_as_the_next_checkpoint() {
+        assert_eq!(
+            converse_until("sleep page 2")
+                .ok()
+                .map(|(session, _)| session.saved_state()),
+            Some(Some(SavedState(vec![0x01, 0xEA, 0x07, 0x0B, 0x1D])))
         );
     }
 }
