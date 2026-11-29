@@ -665,6 +665,13 @@ mod tests {
                 ],
             ),
             reply(
+                "stress records",
+                &[
+                    0xFE, 0xEA, 0x10, 0x12, 0xB9, 0x11, 0x02, 0x07, 0x2D, 0x00, 0x6B, 0x0B, 0x6B,
+                    0x00, 0x00, 0x6B, 0x0B, 0x6B,
+                ],
+            ),
+            reply(
                 "breath rate records",
                 &[
                     0xFE, 0xEA, 0x10, 0x0D, 0xB9, 0x1A, 0x02, 0x07, 0x10, 0x00, 0x6B, 0x0B, 0x6B,
@@ -804,9 +811,20 @@ mod tests {
     }
 
     #[test]
-    fn conversation_asks_for_breath_rates_after_the_spo2_records() {
+    fn conversation_asks_for_stress_records_after_the_spo2_records() {
         assert_eq!(
             progress_after("spo2 records").map(|progress| progress.requests),
+            Some(vec![
+                write(&[0xFE, 0xEA, 0x20, 0x07, 0xB9, 0x11, 0x02]),
+                pause(200),
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_breath_rates_after_the_stress_records() {
+        assert_eq!(
+            progress_after("stress records").map(|progress| progress.requests),
             Some(vec![
                 write(&[0xFE, 0xEA, 0x20, 0x07, 0xB9, 0x1A, 0x02]),
                 pause(200),
@@ -911,6 +929,11 @@ mod tests {
                     RECORD_INSTANT,
                     RECORD_INSTANT,
                     Measurement::OxygenSaturation { percent: 97 }
+                ),
+                sample(
+                    RECORD_INSTANT,
+                    RECORD_INSTANT,
+                    Measurement::Stress { score: 45 }
                 ),
                 sample(
                     RECORD_INSTANT,

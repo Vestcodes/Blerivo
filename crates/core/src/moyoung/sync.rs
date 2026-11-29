@@ -19,7 +19,9 @@ use super::sleep::{
     past_sleep_samples, sleep_samples, sleep_today_request,
 };
 use super::steps::{ActivityTotals, decode_slotted_totals, decode_today_activity};
-use super::vitals::{Vital, VitalRecord, decode_breath_rate_records, vital_records_request};
+use super::vitals::{
+    Vital, VitalRecord, decode_breath_rate_records, decode_stress_records, vital_records_request,
+};
 use crate::readings::{InstantOutOfRange, Sample};
 use crate::session::SessionError;
 use crate::time::{LocalDateTime, LocalDay, MinuteOfDay, UnixSeconds, UtcOffset};
@@ -111,6 +113,7 @@ enum Fetch {
     HeartRateRing(Vec<HeartRatePart>),
     HalfHourSteps(Vec<DayPart<u16>>),
     Records(usize),
+    Stress,
     BreathRate,
     Done,
 }
@@ -217,6 +220,7 @@ impl Fetch {
             Fetch::HeartRateRing(parts) => frames(vec![heart_rate_ring_query(next_index(parts))]),
             Fetch::HalfHourSteps(parts) => frames(vec![half_hour_steps_query(next_index(parts))]),
             Fetch::Records(position) => frames(vec![records_query(*position)]),
+            Fetch::Stress => frames(vec![stress_query()]),
             Fetch::BreathRate => frames(vec![breath_rate_query()]),
             Fetch::Done => Vec::new(),
         }
@@ -233,6 +237,7 @@ impl Fetch {
             Fetch::HeartRateRing(parts) => take_heart_rate_ring(parts, reply, plan),
             Fetch::HalfHourSteps(parts) => take_half_hour_steps(parts, reply, plan),
             Fetch::Records(position) => take_records(position, reply, plan),
+            Fetch::Stress => take_stress(reply, plan),
             Fetch::BreathRate => take_breath_rate(reply, plan),
             Fetch::Done => Ok(Taken::Unanswered(Fetch::Done)),
         }
@@ -357,11 +362,25 @@ fn take_records(position: usize, reply: &Frame, plan: Plan) -> Result<Taken, Ses
     let next = if next_position < RECORD_REQUESTS.len() {
         Fetch::Records(next_position)
     } else {
-        Fetch::BreathRate
+        Fetch::Stress
     };
     Ok(Taken::Answered {
         samples: records.samples(plan.clock.offset)?,
         next,
+    })
+}
+
+fn take_stress(reply: &Frame, plan: Plan) -> Result<Taken, SessionError> {
+    let Some(records) = read_reply(vec![stress_query()], reply)? else {
+        return Ok(Taken::Unanswered(Fetch::Stress));
+    };
+    let samples = records
+        .iter()
+        .map(|record| record.stress_sample(plan.clock.offset))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Taken::Answered {
+        samples: samples.into_iter().flatten().collect(),
+        next: Fetch::BreathRate,
     })
 }
 
@@ -445,6 +464,13 @@ fn legacy_day_totals(payload: &[u8]) -> Result<ActivityTotals, Error> {
 
 fn history_day_totals(payload: &[u8]) -> Result<ActivityTotals, Error> {
     decode_slotted_totals(&payload[HISTORY_HEADER_LENGTH..])
+}
+
+fn stress_query() -> Query<Vec<VitalRecord>> {
+    Query {
+        frame: vital_records_request(Vital::Stress),
+        read: decode_stress_records,
+    }
 }
 
 fn breath_rate_query() -> Query<Vec<VitalRecord>> {
@@ -803,7 +829,7 @@ mod tests {
     }
 
     #[test]
-    fn asks_for_breath_rates_after_the_last_measurement_records() {
+    fn asks_for_breath_rates_after_the_stress_records() {
         assert_eq!(
             sync_at(Fetch::BreathRate, 0).queries(),
             vec![vec![0xFE, 0xEA, 0x10, 0x07, 0xB9, 0x1A, 0x02]]
@@ -811,13 +837,44 @@ mod tests {
     }
 
     #[test]
-    fn moves_to_breath_rates_after_the_last_measurement_records() {
+    fn moves_to_stress_after_the_last_measurement_records() {
         let mut sync = sync_at(Fetch::Records(RECORD_REQUESTS.len() - 1), 0);
         answer(&mut sync, &[reply(0xAB, &[0x02, 0x00])]);
 
         assert_eq!(
             sync.queries(),
-            vec![vec![0xFE, 0xEA, 0x10, 0x07, 0xB9, 0x1A, 0x02]]
+            vec![vec![0xFE, 0xEA, 0x10, 0x07, 0xB9, 0x11, 0x02]]
         );
+    }
+
+    #[test]
+    fn keeps_the_scored_stress_records_and_moves_to_breath_rates() {
+        let mut sync = sync_at(Fetch::Stress, 0);
+        let scores_0_and_45_at_08_00 = reply(
+            0xB9,
+            &[
+                0x11, 0x02, 0x07, 0x00, 0x00, 0x6B, 0x0B, 0x6B, 45, 0x00, 0x6B, 0x0B, 0x6B,
+            ],
+        );
+
+        assert_eq!(
+            (sync.take(&scores_0_and_45_at_08_00).ok(), sync.queries()),
+            (
+                Some(Some(vec![Sample {
+                    start: UnixSeconds(1_795_919_400),
+                    end: UnixSeconds(1_795_919_400),
+                    measurement: Measurement::Stress { score: 45 },
+                }])),
+                vec![vec![0xFE, 0xEA, 0x10, 0x07, 0xB9, 0x1A, 0x02]]
+            )
+        );
+    }
+
+    #[test]
+    fn leaves_the_stress_step_on_a_breath_rate_reply() {
+        let mut sync = sync_at(Fetch::Stress, 0);
+        let breath_rate = reply(0xB9, &[0x1A, 0x02, 0x07, 16, 0x00, 0x6B, 0x0B, 0x6B]);
+
+        assert_eq!(sync.take(&breath_rate).ok(), Some(None));
     }
 }
