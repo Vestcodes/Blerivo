@@ -14,6 +14,7 @@ pub mod moyoung;
 pub mod protobuf;
 pub mod qc_ring;
 pub mod readings;
+pub mod rt_thread;
 pub mod sma;
 pub mod time;
 pub mod touchgui;
