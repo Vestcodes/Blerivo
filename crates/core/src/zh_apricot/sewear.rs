@@ -1,0 +1,204 @@
+use super::Error;
+use crate::protobuf::{Field, decode_fields, encode_varint_field, find_bytes, find_varint};
+
+const COMMAND_ID_FIELD: u32 = 1;
+const BIND_ACCOUNT_FIELD: u32 = 3;
+const DEVICE_FIELD: u32 = 4;
+const ERROR_CODE_FIELD: u32 = 100;
+const REQUEST_BINDING_STATUS_FIELD: u32 = 1;
+const BATTERY_STATUS_FIELD: u32 = 2;
+const CAPACITY_FIELD: u32 = 1;
+const CHARGE_STATUS_FIELD: u32 = 2;
+const NO_ERROR: u64 = 0;
+const INQUIRY_BINDING_STATUS: u64 = 0x10;
+const GET_BATTERY: u64 = 0x21;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChargeState {
+    Unknown,
+    Charging,
+    NotCharging,
+    Full,
+}
+
+impl From<u64> for ChargeState {
+    fn from(code: u64) -> Self {
+        match code {
+            1 => ChargeState::Charging,
+            2 => ChargeState::NotCharging,
+            3 => ChargeState::Full,
+            _ => ChargeState::Unknown,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BatteryStatus {
+    pub percent: u8,
+    pub charge: ChargeState,
+}
+
+/// Asked right after connecting: `true` means the watch already holds a user id.
+pub fn inquiry_binding_status_command() -> Vec<u8> {
+    command(INQUIRY_BINDING_STATUS)
+}
+
+pub fn get_battery_command() -> Vec<u8> {
+    command(GET_BATTERY)
+}
+
+fn command(id: u64) -> Vec<u8> {
+    let mut sewear = Vec::new();
+    encode_varint_field(COMMAND_ID_FIELD, id, &mut sewear);
+    sewear
+}
+
+pub fn decode_binding_status(sewear: &[u8]) -> Result<bool, Error> {
+    let fields = reply_fields(sewear, INQUIRY_BINDING_STATUS)?;
+    let account = nested(&fields, BIND_ACCOUNT_FIELD, "bind_account")?;
+    Ok(find_varint(&account, REQUEST_BINDING_STATUS_FIELD).unwrap_or(0) != 0)
+}
+
+pub fn decode_battery(sewear: &[u8]) -> Result<BatteryStatus, Error> {
+    let fields = reply_fields(sewear, GET_BATTERY)?;
+    let device = nested(&fields, DEVICE_FIELD, "device")?;
+    let battery = nested(&device, BATTERY_STATUS_FIELD, "device_battery_status")?;
+    let capacity = find_varint(&battery, CAPACITY_FIELD).unwrap_or(0);
+    let percent = u8::try_from(capacity).map_err(|_| Error::ValueOutOfRange {
+        field: "capacity",
+        value: capacity,
+    })?;
+    let charge = ChargeState::from(find_varint(&battery, CHARGE_STATUS_FIELD).unwrap_or(0));
+    Ok(BatteryStatus { percent, charge })
+}
+
+/// Checks the reply answers `expected_id` and carries no error code; proto3 omits zero values.
+fn reply_fields(sewear: &[u8], expected_id: u64) -> Result<Vec<Field<'_>>, Error> {
+    let fields = decode_fields(sewear)?;
+    let id = find_varint(&fields, COMMAND_ID_FIELD).unwrap_or(0);
+    if id != expected_id {
+        return Err(Error::UnexpectedCommand {
+            expected: expected_id,
+            actual: id,
+        });
+    }
+    let code = find_varint(&fields, ERROR_CODE_FIELD).unwrap_or(NO_ERROR);
+    if code != NO_ERROR {
+        return Err(Error::DeviceError { code });
+    }
+    Ok(fields)
+}
+
+fn nested<'a>(
+    fields: &[Field<'a>],
+    number: u32,
+    name: &'static str,
+) -> Result<Vec<Field<'a>>, Error> {
+    let bytes = find_bytes(fields, number).ok_or(Error::MissingField { field: name })?;
+    Ok(decode_fields(bytes)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protobuf;
+
+    #[test]
+    fn encodes_requests_as_a_bare_command_id() {
+        assert_eq!(
+            (inquiry_binding_status_command(), get_battery_command()),
+            (vec![0x08, 0x10], vec![0x08, 0x21])
+        );
+    }
+
+    #[test]
+    fn reads_a_bound_watch() {
+        assert_eq!(
+            decode_binding_status(&[0x08, 0x10, 0x1A, 0x02, 0x08, 0x01]),
+            Ok(true)
+        );
+    }
+
+    #[test]
+    fn reads_an_empty_account_as_unbound() {
+        assert_eq!(decode_binding_status(&[0x08, 0x10, 0x1A, 0x00]), Ok(false));
+    }
+
+    #[test]
+    fn rejects_a_binding_reply_without_an_account() {
+        assert_eq!(
+            decode_binding_status(&[0x08, 0x10]),
+            Err(Error::MissingField {
+                field: "bind_account"
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_a_reply_to_another_command() {
+        assert_eq!(
+            decode_binding_status(&[0x08, 0x21]),
+            Err(Error::UnexpectedCommand {
+                expected: 0x10,
+                actual: 0x21
+            })
+        );
+    }
+
+    #[test]
+    fn surfaces_the_watch_error_code() {
+        assert_eq!(
+            decode_binding_status(&[0x08, 0x10, 0xA0, 0x06, 0x03]),
+            Err(Error::DeviceError { code: 3 })
+        );
+    }
+
+    #[test]
+    fn decodes_the_battery_percentage_and_charge_state() {
+        let sewear = [0x08, 0x21, 0x22, 0x06, 0x12, 0x04, 0x08, 0x55, 0x10, 0x01];
+
+        assert_eq!(
+            decode_battery(&sewear),
+            Ok(BatteryStatus {
+                percent: 85,
+                charge: ChargeState::Charging
+            })
+        );
+    }
+
+    #[test]
+    fn maps_the_other_charge_codes() {
+        let states: Vec<ChargeState> = [0, 2, 3, 9].into_iter().map(ChargeState::from).collect();
+
+        assert_eq!(
+            states,
+            vec![
+                ChargeState::Unknown,
+                ChargeState::NotCharging,
+                ChargeState::Full,
+                ChargeState::Unknown
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_a_capacity_above_255() {
+        let sewear = [0x08, 0x21, 0x22, 0x05, 0x12, 0x03, 0x08, 0xAC, 0x02];
+
+        assert_eq!(
+            decode_battery(&sewear),
+            Err(Error::ValueOutOfRange {
+                field: "capacity",
+                value: 300
+            })
+        );
+    }
+
+    #[test]
+    fn reports_a_malformed_protobuf() {
+        assert_eq!(
+            decode_battery(&[0x08]),
+            Err(Error::Protobuf(protobuf::Error::Truncated))
+        );
+    }
+}
