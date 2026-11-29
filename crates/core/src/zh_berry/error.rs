@@ -1,6 +1,6 @@
 use std::fmt;
 
-use super::CommandId;
+use super::{CommandId, Version};
 use crate::protobuf;
 use crate::zh_common;
 
@@ -56,6 +56,18 @@ pub enum Error {
         kind: u8,
         version: u8,
     },
+    MissingCharacteristic {
+        uuid: u16,
+    },
+    UnsupportedProtocol {
+        version: Version,
+    },
+    BoundToAnotherPhone,
+    BindRefused {
+        code: u8,
+    },
+    ClockOutOfRange,
+    InvalidSavedState,
 }
 
 impl fmt::Display for Error {
@@ -104,6 +116,20 @@ impl fmt::Display for Error {
                 formatter,
                 "fitness record kind {kind} version {version} has no known layout"
             ),
+            Error::MissingCharacteristic { uuid } => {
+                write!(formatter, "watch has no {uuid:04X} characteristic")
+            }
+            Error::UnsupportedProtocol { version } => write!(
+                formatter,
+                "watch speaks protocol {}.{}.{}, not 1.0.0",
+                version.major, version.minor, version.patch
+            ),
+            Error::BoundToAnotherPhone => write!(formatter, "watch is bound to another phone"),
+            Error::BindRefused { code } => {
+                write!(formatter, "watch refused the bind with status {code}")
+            }
+            Error::ClockOutOfRange => write!(formatter, "phone time is outside 1970 to 2106"),
+            Error::InvalidSavedState => write!(formatter, "saved state is not a zh berry token"),
         }
     }
 }

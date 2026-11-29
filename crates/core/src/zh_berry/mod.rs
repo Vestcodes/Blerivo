@@ -3,11 +3,14 @@
 mod error;
 mod frame;
 mod history;
+mod link;
 mod private;
 mod records;
 mod samples;
+mod session;
 mod sewear;
 mod sport;
+mod token;
 mod transfer;
 
 pub use crate::zh_common::{BatteryStatus, ChargeState, SleepSession, SleepSpan};
@@ -32,9 +35,11 @@ pub use records::{
     SleepRecord, SleepType, Spo2Day, SpotSpo2, StageTotal, StandingDay, StressDay, WaterIntake,
     decode_fitness_record, find_fitness_record,
 };
+pub use session::{SessionConfig, ZhBerrySession};
 pub use sewear::{
     CommandId, DeviceInfo, decode_battery, decode_device_info, get_battery_command,
     get_device_info_command, set_time_command, unbind_command,
 };
 pub use sport::{SportDataType, SportId, SportRecord, split_sport_file};
+pub use token::WatchToken;
 pub use transfer::{LargeFile, LargeFileReceiver};
