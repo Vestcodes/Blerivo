@@ -6,14 +6,14 @@ const SERVICE_TEXT: &str = "00000ff0";
 const COMMANDS_TEXT: &str = "0001";
 const REPLIES_TEXT: &str = "0002";
 const UUID_HYPHEN_POSITIONS: [usize; 4] = [8, 13, 18, 23];
+const PACKET_SIZE_BEFORE_TRANSFER_SIZE: usize = 180;
 
-/// How messages reach the watch: the message counter, the packet size once the watch states it, and the writes
-/// still running.
+/// How messages reach the watch: the message counter, the packet size, and the writes still running.
 pub(super) struct Link {
     commands: Characteristic,
     replies: Characteristic,
     sequence: Sequence,
-    packet_size: Option<usize>,
+    packet_size: usize,
     unfinished_writes: usize,
 }
 
@@ -24,7 +24,7 @@ impl Link {
             commands: find(characteristics, COMMANDS_TEXT)?,
             replies: find(characteristics, REPLIES_TEXT)?,
             sequence: Sequence::default(),
-            packet_size: None,
+            packet_size: PACKET_SIZE_BEFORE_TRANSFER_SIZE,
             unfinished_writes: 0,
         })
     }
@@ -47,20 +47,16 @@ impl Link {
             return Err(Error::TransferSizeTooSmall { transfer_size });
         }
         Ok(Link {
-            packet_size: Some(size),
+            packet_size: size,
             ..self
         })
     }
 
-    /// The vendor's packet size before the transfer-size reply was not recovered, so until then a message goes out
-    /// whole; writes go without response, as the facts infer.
+    /// Packets are 180 bytes until the transfer-size reply; writes go without response, as the facts infer.
     pub(super) fn send(&mut self, message: impl FnOnce(Sequence) -> Vec<u8>) -> Vec<Request> {
         let frame = message(self.sequence);
         self.sequence = self.sequence.next();
-        let packets = match self.packet_size {
-            Some(size) => split_packets(&frame, size),
-            None => vec![frame],
-        };
+        let packets = split_packets(&frame, self.packet_size);
         self.unfinished_writes += packets.len();
         packets
             .into_iter()
@@ -163,6 +159,23 @@ mod tests {
     fn accepts_a_transfer_size_whose_packets_just_hold_the_header() {
         let link = link().and_then(|link| link.with_transfer_size(13));
 
-        assert_eq!(link.map(|link| link.packet_size), Ok(Some(11)));
+        assert_eq!(link.map(|link| link.packet_size), Ok(11));
+    }
+
+    #[test]
+    fn cuts_a_message_into_180_byte_packets_before_the_transfer_size() {
+        let Ok(mut link) = link() else {
+            panic!("expected a link");
+        };
+        let lengths: Vec<usize> = link
+            .send(|_| vec![0xC1; 200])
+            .iter()
+            .filter_map(|request| match request {
+                Request::Write { value, .. } => Some(value.len()),
+                _ => None,
+            })
+            .collect();
+
+        assert_eq!(lengths, vec![180, 22]);
     }
 }
