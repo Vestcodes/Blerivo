@@ -178,6 +178,7 @@ pub enum SleepMode {
     Nap,
     Rem,
     Start,
+    End,
     Other(u8),
 }
 
@@ -190,16 +191,19 @@ impl From<u8> for SleepMode {
             8 => SleepMode::Nap,
             9 => SleepMode::Rem,
             17 => SleepMode::Start,
+            34 => SleepMode::End,
             other => SleepMode::Other(other),
         }
     }
 }
 
-/// A mode that starts at `at` and lasts until the next point.
+/// A mode that starts at `at` and lasts until the next point, with the light and strong movements counted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SleepPoint {
     pub at: DeviceTime,
     pub mode: SleepMode,
+    pub soft: u8,
+    pub strong: u8,
 }
 
 pub fn decode_heart_rate_records(payload: &[u8]) -> Result<Vec<HeartRateRecord>, Error> {
@@ -242,6 +246,8 @@ pub fn decode_sleep_points(payload: &[u8]) -> Result<Vec<SleepPoint>, Error> {
     fixed_records::<SLEEP_RECORD_LENGTH, _>(payload, |record| SleepPoint {
         at: device_time(record),
         mode: SleepMode::from(record[4]),
+        soft: record[5],
+        strong: record[6],
     })
 }
 
@@ -402,21 +408,23 @@ mod tests {
     }
 
     #[test]
-    fn decodes_sleep_points_with_their_modes() {
-        let payload = [0x32, 0x9E, 0x98, 0x00, 0x11, 0x00, 0x00];
+    fn decodes_sleep_points_with_their_modes_and_movements() {
+        let payload = [0x32, 0x9E, 0x98, 0x00, 0x11, 0x1A, 0x03];
 
         assert_eq!(
             decode_sleep_points(&payload),
             Ok(vec![SleepPoint {
                 at: NOVEMBER_29_2026_08_00_LOCAL,
-                mode: SleepMode::Start
+                mode: SleepMode::Start,
+                soft: 26,
+                strong: 3,
             }])
         );
     }
 
     #[test]
     fn maps_every_documented_sleep_mode() {
-        let modes: Vec<SleepMode> = [1, 2, 3, 8, 9, 17, 4]
+        let modes: Vec<SleepMode> = [1, 2, 3, 8, 9, 17, 34, 4]
             .into_iter()
             .map(SleepMode::from)
             .collect();
@@ -430,6 +438,7 @@ mod tests {
                 SleepMode::Nap,
                 SleepMode::Rem,
                 SleepMode::Start,
+                SleepMode::End,
                 SleepMode::Other(4)
             ]
         );
