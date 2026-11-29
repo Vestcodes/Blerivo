@@ -843,8 +843,8 @@ mod tests {
             progress_after("delete reply"),
             Some(Progress {
                 requests: writes(&["0000010a20000800"]),
-                samples: Vec::new(),
                 finished: true,
+                ..Progress::default()
             })
         );
     }

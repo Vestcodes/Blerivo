@@ -383,16 +383,22 @@ class NoiseWearTimeZone {
 class Progress {
   final List<Request> requests;
   final List<Sample> samples;
+  final List<EcgRecording> ecgRecordings;
   final bool finished;
 
   const Progress({
     required this.requests,
     required this.samples,
+    required this.ecgRecordings,
     required this.finished,
   });
 
   @override
-  int get hashCode => requests.hashCode ^ samples.hashCode ^ finished.hashCode;
+  int get hashCode =>
+      requests.hashCode ^
+      samples.hashCode ^
+      ecgRecordings.hashCode ^
+      finished.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -401,6 +407,7 @@ class Progress {
           runtimeType == other.runtimeType &&
           requests == other.requests &&
           samples == other.samples &&
+          ecgRecordings == other.ecgRecordings &&
           finished == other.finished;
 }
 

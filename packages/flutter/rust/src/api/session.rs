@@ -1,6 +1,6 @@
 use flutter_rust_bridge::frb;
 
-use super::readings::Sample;
+use super::readings::{EcgRecording, Sample};
 pub use blerivo_ffi::drivers::{
     FitCloudAuth, HourFormat, KahaHistory, KahaPhoneTypeCommand, NoiseWearTimeZone, RyeexTimeZone,
     WiiteerDeviceType,
@@ -78,6 +78,7 @@ pub enum _Event {
 pub struct _Progress {
     pub requests: Vec<Request>,
     pub samples: Vec<Sample>,
+    pub ecg_recordings: Vec<EcgRecording>,
     pub finished: bool,
 }
 

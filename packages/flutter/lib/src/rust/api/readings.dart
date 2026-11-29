@@ -8,6 +8,42 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'readings.freezed.dart';
 
+/// One single-channel ECG recording; sample `i` was taken `i / sample_rate_hz` seconds after the start.
+class EcgRecording {
+  final int startUnixSeconds;
+  final int sampleRateHz;
+
+  /// The watch's own units, kept as they arrived.
+  final Int32List rawSamples;
+
+  /// Absent while the watch's scale is not settled.
+  final MicrovoltsPerUnit? microvoltsPerUnit;
+
+  const EcgRecording({
+    required this.startUnixSeconds,
+    required this.sampleRateHz,
+    required this.rawSamples,
+    this.microvoltsPerUnit,
+  });
+
+  @override
+  int get hashCode =>
+      startUnixSeconds.hashCode ^
+      sampleRateHz.hashCode ^
+      rawSamples.hashCode ^
+      microvoltsPerUnit.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EcgRecording &&
+          runtimeType == other.runtimeType &&
+          startUnixSeconds == other.startUnixSeconds &&
+          sampleRateHz == other.sampleRateHz &&
+          rawSamples == other.rawSamples &&
+          microvoltsPerUnit == other.microvoltsPerUnit;
+}
+
 @freezed
 sealed class Measurement with _$Measurement {
   const Measurement._();
@@ -51,6 +87,25 @@ sealed class Measurement with _$Measurement {
   /// Heart rate at rest, as the vendor works it out over the day.
   const factory Measurement.restingHeartRate({required int bpm}) =
       Measurement_RestingHeartRate;
+}
+
+/// An ECG scale as an exact ratio: `microvolts` per `units` raw units.
+class MicrovoltsPerUnit {
+  final int microvolts;
+  final int units;
+
+  const MicrovoltsPerUnit({required this.microvolts, required this.units});
+
+  @override
+  int get hashCode => microvolts.hashCode ^ units.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MicrovoltsPerUnit &&
+          runtimeType == other.runtimeType &&
+          microvolts == other.microvolts &&
+          units == other.units;
 }
 
 /// One reading over `[start, end)` in seconds since 1970; a reading at one instant has `start == end`.

@@ -157,6 +157,112 @@ const FfiConverterTypeCharacteristic = (() => {
 })();
 
 /**
+ * An ECG scale as an exact ratio: `microvolts` per `units` raw units.
+ */
+export type MicrovoltsPerUnit = {
+    microvolts: number,
+    units: number
+}
+
+/**
+ * Generated factory for {@link MicrovoltsPerUnit} record objects.
+ */
+export const MicrovoltsPerUnit = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<MicrovoltsPerUnit, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<MicrovoltsPerUnit>,
+    });
+})();
+
+const FfiConverterTypeMicrovoltsPerUnit = (() => {
+    type TypeName = MicrovoltsPerUnit;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: Cursor): TypeName {
+            return {
+                microvolts: FfiConverterUInt32.readFromCursor(c), 
+                units: FfiConverterUInt32.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: Cursor): void {
+            FfiConverterUInt32.writeIntoCursor(value.microvolts, c);
+            FfiConverterUInt32.writeIntoCursor(value.units, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt32.allocationSize(value.microvolts) +
+             FfiConverterUInt32.allocationSize(value.units);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * One single-channel ECG recording; sample `i` was taken `i / sample_rate_hz` seconds after the start.
+ */
+export type EcgRecording = {
+    startUnixSeconds: number,
+    sampleRateHz: number,
+    /**
+     * The watch's own units, kept as they arrived.
+     */
+    rawSamples: Array<number>,
+    /**
+     * Absent while the watch's scale is not settled.
+     */
+    microvoltsPerUnit?: MicrovoltsPerUnit
+}
+
+/**
+ * Generated factory for {@link EcgRecording} record objects.
+ */
+export const EcgRecording = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<EcgRecording, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<EcgRecording>,
+    });
+})();
+
+const FfiConverterTypeEcgRecording = (() => {
+    type TypeName = EcgRecording;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: Cursor): TypeName {
+            return {
+                startUnixSeconds: FfiConverterUInt32.readFromCursor(c), 
+                sampleRateHz: FfiConverterUInt16.readFromCursor(c), 
+                rawSamples: FfiConverterSequenceInt32.readFromCursor(c), 
+                microvoltsPerUnit: FfiConverterOptionalTypeMicrovoltsPerUnit.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: Cursor): void {
+            FfiConverterUInt32.writeIntoCursor(value.startUnixSeconds, c);
+            FfiConverterUInt16.writeIntoCursor(value.sampleRateHz, c);
+            FfiConverterSequenceInt32.writeIntoCursor(value.rawSamples, c);
+            FfiConverterOptionalTypeMicrovoltsPerUnit.writeIntoCursor(value.microvoltsPerUnit, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt32.allocationSize(value.startUnixSeconds) +
+             FfiConverterUInt16.allocationSize(value.sampleRateHz) +
+             FfiConverterSequenceInt32.allocationSize(value.rawSamples) +
+             FfiConverterOptionalTypeMicrovoltsPerUnit.allocationSize(value.microvoltsPerUnit);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
  * The phone's wall-clock time, without a time zone.
  */
 export type LocalDateTime = {
@@ -1556,6 +1662,7 @@ const FfiConverterTypeRequest = (() => {
 export type Progress = {
     requests: Array<Request>,
     samples: Array<Sample>,
+    ecgRecordings: Array<EcgRecording>,
     finished: boolean
 }
 
@@ -1582,17 +1689,20 @@ const FfiConverterTypeProgress = (() => {
             return {
                 requests: FfiConverterSequenceTypeRequest.readFromCursor(c), 
                 samples: FfiConverterSequenceTypeSample.readFromCursor(c), 
+                ecgRecordings: FfiConverterSequenceTypeEcgRecording.readFromCursor(c), 
                 finished: FfiConverterBool.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: Cursor): void {
             FfiConverterSequenceTypeRequest.writeIntoCursor(value.requests, c);
             FfiConverterSequenceTypeSample.writeIntoCursor(value.samples, c);
+            FfiConverterSequenceTypeEcgRecording.writeIntoCursor(value.ecgRecordings, c);
             FfiConverterBool.writeIntoCursor(value.finished, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterSequenceTypeRequest.allocationSize(value.requests) +
              FfiConverterSequenceTypeSample.allocationSize(value.samples) +
+             FfiConverterSequenceTypeEcgRecording.allocationSize(value.ecgRecordings) +
              FfiConverterBool.allocationSize(value.finished);
             
         }
@@ -3392,11 +3502,20 @@ const uniffiTypeWatchSessionObjectFactory: UniffiObjectFactory<WatchSessionLike>
 }})();
 const FfiConverterTypeWatchSession = new FfiConverterObject(uniffiTypeWatchSessionObjectFactory);
 
+// FfiConverter for Array<number>
+const FfiConverterSequenceInt32 = new FfiConverterArray(FfiConverterInt32);
+
+// FfiConverter for MicrovoltsPerUnit | undefined
+const FfiConverterOptionalTypeMicrovoltsPerUnit = new FfiConverterOptional(FfiConverterTypeMicrovoltsPerUnit);
+
 // FfiConverter for Array<Request>
 const FfiConverterSequenceTypeRequest = new FfiConverterArray(FfiConverterTypeRequest);
 
 // FfiConverter for Array<Sample>
 const FfiConverterSequenceTypeSample = new FfiConverterArray(FfiConverterTypeSample);
+
+// FfiConverter for Array<EcgRecording>
+const FfiConverterSequenceTypeEcgRecording = new FfiConverterArray(FfiConverterTypeEcgRecording);
 
 // FfiConverter for Array<Characteristic>
 const FfiConverterSequenceTypeCharacteristic = new FfiConverterArray(FfiConverterTypeCharacteristic);
@@ -3520,6 +3639,7 @@ export default Object.freeze({
   initialize: uniffiEnsureInitialized,
   converters: {
     FfiConverterTypeCharacteristic,
+    FfiConverterTypeEcgRecording,
     FfiConverterTypeEvent,
     FfiConverterTypeFitCloudAuth,
     FfiConverterTypeHourFormat,
@@ -3529,6 +3649,7 @@ export default Object.freeze({
     FfiConverterTypeMeasurement,
     FfiConverterTypeMergeError,
     FfiConverterTypeMergedSample,
+    FfiConverterTypeMicrovoltsPerUnit,
     FfiConverterTypeNoiseWearTimeZone,
     FfiConverterTypeProgress,
     FfiConverterTypeProtocol,

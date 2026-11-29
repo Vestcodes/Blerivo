@@ -258,6 +258,7 @@ fn continue_workouts(sync: Box<WorkoutSync>, taken: Taken) -> (Step, Progress) {
         requests: taken.requests,
         samples: taken.samples,
         finished: taken.finished,
+        ..Progress::default()
     };
     (step, progress)
 }

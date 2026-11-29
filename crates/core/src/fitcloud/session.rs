@@ -212,7 +212,7 @@ impl FitCloudSession {
         let progress = Progress {
             requests: self.link.send(answered.packets)?,
             samples: answered.samples,
-            finished: false,
+            ..Progress::default()
         };
         if history.is_done() {
             return Ok((Step::Closing, progress));

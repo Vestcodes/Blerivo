@@ -4,7 +4,7 @@ use std::sync::{Mutex, PoisonError};
 use blerivo_core::session as core;
 use blerivo_core::time::{LocalDate, LocalDateTime as CoreLocalDateTime, UtcOffset};
 
-use crate::readings::Sample;
+use crate::readings::{EcgRecording, Sample};
 
 const SIG_BASE_TAIL: &str = "00001000800000805f9b34fb";
 const SHORT_UUID_DIGITS: usize = 4;
@@ -80,6 +80,7 @@ pub enum Event {
 pub struct Progress {
     pub requests: Vec<Request>,
     pub samples: Vec<Sample>,
+    pub ecg_recordings: Vec<EcgRecording>,
     pub finished: bool,
 }
 
@@ -213,6 +214,11 @@ impl From<core::Progress> for Progress {
         Progress {
             requests: progress.requests.into_iter().map(Request::from).collect(),
             samples: progress.samples.into_iter().map(Sample::from).collect(),
+            ecg_recordings: progress
+                .ecg_recordings
+                .into_iter()
+                .map(EcgRecording::from)
+                .collect(),
             finished: progress.finished,
         }
     }
