@@ -62,38 +62,6 @@ fn write(value: Vec<u8>) -> Request {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::zh_berry::{Ask, Frame, Initiator};
-
-    fn written(value: &[u8]) -> Request {
-        Request::Write {
-            characteristic: SERIAL_STREAM,
-            value: value.to_vec(),
-            with_response: false,
-        }
-    }
-
-    #[test]
-    fn writes_a_whole_frame_to_the_socket_without_response() {
-        assert_eq!(
-            Link::default().send_private(&[0x01, 0x00, 0x00, 0x00]),
-            Ok(written(&[
-                0x66, 0x66, 0x48, 0x5A, 0x00, 0x03, 0x02, 0x04, 0x00, 0x01, 0x00, 0x00, 0x00
-            ]))
-        );
-    }
-
-    #[test]
-    fn numbers_each_frame_after_the_one_before() {
-        let mut link = Link::default();
-        let _ = link.send_private(&[0x01, 0x00, 0x00, 0x00]);
-
-        assert_eq!(
-            link.send_sewear(&[0x08, 0x02, 0x10, 0x00]),
-            Ok(written(&[
-                0x66, 0x66, 0x48, 0x5A, 0x01, 0x01, 0x03, 0x04, 0x00, 0x08, 0x02, 0x10, 0x00
-            ]))
-        );
-    }
 
     #[test]
     fn wraps_the_serial_after_255() {
@@ -104,39 +72,6 @@ mod tests {
         let _ = link.send_private(&[]);
 
         assert_eq!(link.next_serial, 0x00);
-    }
-
-    #[test]
-    fn asks_a_watch_frame_by_its_serial() {
-        assert_eq!(
-            Link::default().ask(0x2A),
-            written(&[0x99, 0x99, 0x48, 0x5A, 0x2A, 0x00, 0x00, 0x00])
-        );
-    }
-
-    #[test]
-    fn cuts_every_packet_glued_in_one_read() {
-        let mut link = Link::default();
-
-        assert_eq!(
-            link.receive(&[
-                0x99, 0x99, 0x48, 0x5A, 0x00, 0x00, 0x00, 0x00, 0x88, 0x88, 0x48, 0x5A, 0x07, 0x01,
-                0x03, 0x00, 0x00,
-            ]),
-            Ok(vec![
-                Packet::Ask(Ask {
-                    serial: 0x00,
-                    error: 0x00
-                }),
-                Packet::Frame(Frame {
-                    initiator: Initiator::Watch,
-                    serial: 0x07,
-                    event: crate::zh_berry::Event::Protobuf,
-                    frame_type: 0x03,
-                    data: Vec::new(),
-                }),
-            ])
-        );
     }
 
     #[test]

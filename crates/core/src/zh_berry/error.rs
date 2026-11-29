@@ -1,6 +1,6 @@
 use std::fmt;
 
-use super::{CommandId, Version};
+use super::{CommandId, UploadOutcome, Version};
 use crate::protobuf;
 use crate::zh_common;
 
@@ -68,6 +68,10 @@ pub enum Error {
     },
     ClockOutOfRange,
     InvalidSavedState,
+    UploadFailed {
+        outcome: UploadOutcome,
+    },
+    IncompleteUpload,
 }
 
 impl fmt::Display for Error {
@@ -130,6 +134,15 @@ impl fmt::Display for Error {
             }
             Error::ClockOutOfRange => write!(formatter, "phone time is outside 1970 to 2106"),
             Error::InvalidSavedState => write!(formatter, "saved state is not a zh berry token"),
+            Error::UploadFailed { outcome } => {
+                write!(formatter, "watch did not send the daily file: {outcome:?}")
+            }
+            Error::IncompleteUpload => {
+                write!(
+                    formatter,
+                    "watch reported the daily file sent before all of it arrived"
+                )
+            }
         }
     }
 }

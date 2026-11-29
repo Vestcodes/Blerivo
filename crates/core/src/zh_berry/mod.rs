@@ -10,6 +10,7 @@ mod samples;
 mod session;
 mod sewear;
 mod sport;
+mod sync;
 mod token;
 mod transfer;
 

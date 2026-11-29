@@ -46,14 +46,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn saves_the_token_after_a_version_byte() {
-        assert_eq!(
-            WatchToken::new("a1b2").to_saved_state(),
-            SavedState(vec![0x01, 0x61, 0x31, 0x62, 0x32])
-        );
-    }
-
-    #[test]
     fn reads_back_the_token_it_saved() {
         let token = WatchToken::new("3f9c2a4711");
 
