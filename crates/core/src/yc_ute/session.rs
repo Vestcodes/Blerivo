@@ -518,23 +518,19 @@ mod tests {
                     .map_err(|error| error.to_string())
             })
             .collect();
-        let hour = |start, steps, meters, kilocalories| {
+        let hour = |start, steps, meters, joules| {
             [
                 sample(start, start + 3_600, Measurement::StepCount(steps)),
                 sample(start, start + 3_600, Measurement::Distance { meters }),
-                sample(
-                    start,
-                    start + 3_600,
-                    Measurement::ActiveEnergy { kilocalories },
-                ),
+                sample(start, start + 3_600, Measurement::ActiveEnergy { joules }),
             ]
         };
 
         assert_eq!(
             samples.map(|replies| replies.concat()),
             Ok([
-                hour(1_795_833_000, 1_234, 1_000, 100),
-                hour(1_795_923_000, 100, 80, 2)
+                hour(1_795_833_000, 1_234, 1_000, 418400),
+                hour(1_795_923_000, 100, 80, 6276)
             ]
             .concat())
         );

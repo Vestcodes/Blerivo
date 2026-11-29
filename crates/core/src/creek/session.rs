@@ -783,7 +783,7 @@ mod tests {
             end: UnixSeconds(seconds),
             measurement,
         };
-        let slot = |start: u32, steps, meters, kilocalories| {
+        let slot = |start: u32, steps, meters, joules| {
             let over_15_minutes = |measurement| Sample {
                 start: UnixSeconds(start),
                 end: UnixSeconds(start + 900),
@@ -792,7 +792,7 @@ mod tests {
             [
                 over_15_minutes(Measurement::StepCount(steps)),
                 over_15_minutes(Measurement::Distance { meters }),
-                over_15_minutes(Measurement::ActiveEnergy { kilocalories }),
+                over_15_minutes(Measurement::ActiveEnergy { joules }),
             ]
         };
         let resting_day = Sample {
@@ -812,9 +812,9 @@ mod tests {
                     at(1_795_892_400, Measurement::Stress { score: 40 }),
                     at(1_795_893_300, Measurement::Stress { score: 55 }),
                 ],
-                slot(1_795_890_600, 100, 90, 15).to_vec(),
+                slot(1_795_890_600, 100, 90, 62_760).to_vec(),
                 slot(1_795_891_500, 0, 0, 0).to_vec(),
-                slot(1_795_892_400, 250, 500, 10).to_vec(),
+                slot(1_795_892_400, 250, 500, 41_840).to_vec(),
             ]
             .concat())
         );

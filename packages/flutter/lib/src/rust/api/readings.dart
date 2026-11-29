@@ -40,8 +40,8 @@ sealed class Measurement with _$Measurement {
   const factory Measurement.distance({required int meters}) =
       Measurement_Distance;
 
-  /// Active energy burned over the sample's interval, in kilocalories.
-  const factory Measurement.activeEnergy({required int kilocalories}) =
+  /// Active energy burned over the sample's interval, in joules.
+  const factory Measurement.activeEnergy({required int joules}) =
       Measurement_ActiveEnergy;
 
   /// Breaths per minute.

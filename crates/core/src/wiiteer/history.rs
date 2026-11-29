@@ -2,7 +2,7 @@ use super::fields::{require_length, u16_be, u32_be};
 use super::{Error, encode_frame};
 use crate::readings::{
     HeartRateSample, InstantOutOfRange, Measurement, Sample, SleepStage, SlotReading, Spo2Sample,
-    kilocalories_from_calories, slot_samples,
+    joules_from_calories, slot_samples,
 };
 use crate::time::{LocalDate, LocalDay, MinuteOfDay, UtcOffset};
 
@@ -132,7 +132,7 @@ fn distance(hour: &HourlyActivity) -> Measurement {
 
 fn active_energy(hour: &HourlyActivity) -> Measurement {
     Measurement::ActiveEnergy {
-        kilocalories: kilocalories_from_calories(hour.calories),
+        joules: joules_from_calories(hour.calories),
     }
 }
 
@@ -623,10 +623,10 @@ mod tests {
     }
 
     #[test]
-    fn turns_an_hours_small_calories_into_rounded_kilocalories() {
+    fn turns_an_hours_small_calories_into_joules() {
         assert_eq!(
             hour_of_activity().samples(INDIA).map(|samples| samples[2]),
-            Ok(hour_long(Measurement::ActiveEnergy { kilocalories: 46 }))
+            Ok(hour_long(Measurement::ActiveEnergy { joules: 190372 }))
         );
     }
 

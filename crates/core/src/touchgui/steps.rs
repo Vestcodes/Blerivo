@@ -1,7 +1,9 @@
 use super::Error;
 use super::bytes::{byte_at, date_at, u16_at, u32_at};
 use super::packets::{first_items, packet, packets_from};
-use crate::readings::{InstantOutOfRange, Measurement, Sample, SlotReading, slot_samples};
+use crate::readings::{
+    InstantOutOfRange, Measurement, Sample, SlotReading, joules_from_kilocalories, slot_samples,
+};
 use crate::time::{LocalDate, LocalDay, MinuteOfDay, UtcOffset};
 
 const HEADER_SERIAL: u8 = 1;
@@ -95,7 +97,7 @@ impl StepsDay {
                 meters: u32::from(slot.distance_meters),
             }),
             reading(Measurement::ActiveEnergy {
-                kilocalories: u32::from(slot.calories_kilocalories),
+                joules: joules_from_kilocalories(u32::from(slot.calories_kilocalories)),
             }),
         ])
     }
@@ -288,7 +290,7 @@ mod tests {
             sample(
                 1_795_912_200,
                 1_795_913_100,
-                Measurement::ActiveEnergy { kilocalories: 7 }
+                Measurement::ActiveEnergy { joules: 29_288 }
             )
         );
     }
@@ -299,7 +301,7 @@ mod tests {
             [sample_of(1, 1).measurement, sample_of(1, 2).measurement],
             [
                 Measurement::Distance { meters: 4095 },
-                Measurement::ActiveEnergy { kilocalories: 1023 }
+                Measurement::ActiveEnergy { joules: 4_280_232 }
             ]
         );
     }

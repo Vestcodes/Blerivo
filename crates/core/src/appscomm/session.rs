@@ -849,16 +849,10 @@ mod tests {
             Ok(vec![
                 at(1_795_939_200, Measurement::StepCount(1_234)),
                 at(1_795_939_200, Measurement::Distance { meters: 890 }),
-                at(
-                    1_795_939_200,
-                    Measurement::ActiveEnergy { kilocalories: 56 }
-                ),
+                at(1_795_939_200, Measurement::ActiveEnergy { joules: 234304 }),
                 at(1_795_942_800, Measurement::StepCount(567)),
                 at(1_795_942_800, Measurement::Distance { meters: 400 }),
-                at(
-                    1_795_942_800,
-                    Measurement::ActiveEnergy { kilocalories: 21 }
-                ),
+                at(1_795_942_800, Measurement::ActiveEnergy { joules: 87864 }),
                 at(1_795_939_500, Measurement::HeartRate { bpm: 72 }),
                 at(1_795_939_800, Measurement::HeartRate { bpm: 75 }),
                 at(1_795_940_100, Measurement::Stress { score: 45 }),

@@ -756,10 +756,10 @@ inner: {meters: number }): Distance_ {
     type ActiveEnergy__interface = {
         tag: Measurement_Tags.ActiveEnergy;
         inner: 
-Readonly<{kilocalories: number}>
+Readonly<{joules: number}>
     };
     /**
-     * Active energy burned over the sample's interval, in kilocalories.
+     * Active energy burned over the sample's interval, in joules.
      */
     class ActiveEnergy_ extends UniffiEnum implements ActiveEnergy__interface {
         /**
@@ -769,15 +769,15 @@ Readonly<{kilocalories: number}>
         readonly [uniffiTypeNameSymbol] = "Measurement";
         readonly tag = Measurement_Tags.ActiveEnergy;
         readonly inner: 
-Readonly<{kilocalories: number}>;
+Readonly<{joules: number}>;
         constructor(
-inner: {kilocalories: number }) {
+inner: {joules: number }) {
             super("Measurement", "ActiveEnergy");
 
             this.inner = Object.freeze(inner);
         }
         static new(
-inner: {kilocalories: number }): ActiveEnergy_ {
+inner: {joules: number }): ActiveEnergy_ {
             return new ActiveEnergy_(inner);
         }
 
@@ -895,7 +895,7 @@ const FfiConverterTypeMeasurement = (() => {
                 case 7: return new Measurement.Stress({score: FfiConverterUInt8.readFromCursor(c) });
                 case 8: return new Measurement.HeartRateVariability({milliseconds: FfiConverterUInt16.readFromCursor(c) });
                 case 9: return new Measurement.Distance({meters: FfiConverterUInt32.readFromCursor(c) });
-                case 10: return new Measurement.ActiveEnergy({kilocalories: FfiConverterUInt32.readFromCursor(c) });
+                case 10: return new Measurement.ActiveEnergy({joules: FfiConverterUInt32.readFromCursor(c) });
                 case 11: return new Measurement.RespiratoryRate({breathsPerMinute: FfiConverterUInt8.readFromCursor(c) });
                 case 12: return new Measurement.RestingHeartRate({bpm: FfiConverterUInt8.readFromCursor(c) });
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
@@ -961,7 +961,7 @@ const FfiConverterTypeMeasurement = (() => {
                 case Measurement_Tags.ActiveEnergy: {
                     c.writeI32(10);
                     const inner = value.inner;
-                    FfiConverterUInt32.writeIntoCursor(inner.kilocalories, c);
+                    FfiConverterUInt32.writeIntoCursor(inner.joules, c);
                     return;
                 }
                 case Measurement_Tags.RespiratoryRate: {
@@ -1041,7 +1041,7 @@ const FfiConverterTypeMeasurement = (() => {
                 case Measurement_Tags.ActiveEnergy: {
                     const inner = value.inner;
                     let size = 4;
-                    size += FfiConverterUInt32.allocationSize(inner.kilocalories);
+                    size += FfiConverterUInt32.allocationSize(inner.joules);
                     return size;
                 }
                 case Measurement_Tags.RespiratoryRate: {

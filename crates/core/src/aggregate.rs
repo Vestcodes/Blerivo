@@ -127,8 +127,8 @@ fn portion(sample: Sample, start: u32, end: u32) -> Sample {
         Measurement::Distance { meters } => Measurement::Distance {
             meters: kept_share(meters),
         },
-        Measurement::ActiveEnergy { kilocalories } => Measurement::ActiveEnergy {
-            kilocalories: kept_share(kilocalories),
+        Measurement::ActiveEnergy { joules } => Measurement::ActiveEnergy {
+            joules: kept_share(joules),
         },
         other => other,
     };
@@ -218,8 +218,8 @@ mod tests {
 
     #[test]
     fn keeps_the_energy_of_the_uncovered_share_of_a_lower_priority_bucket() {
-        let watch = sample(0, 300, Measurement::ActiveEnergy { kilocalories: 20 });
-        let hour = sample(0, 3_600, Measurement::ActiveEnergy { kilocalories: 120 });
+        let watch = sample(0, 300, Measurement::ActiveEnergy { joules: 83680 });
+        let hour = sample(0, 3_600, Measurement::ActiveEnergy { joules: 502080 });
 
         assert_eq!(
             merge(&[vec![watch], vec![hour]]),
@@ -227,7 +227,7 @@ mod tests {
                 merged(0, watch),
                 merged(
                     1,
-                    sample(300, 3_600, Measurement::ActiveEnergy { kilocalories: 110 })
+                    sample(300, 3_600, Measurement::ActiveEnergy { joules: 460240 })
                 )
             ])
         );

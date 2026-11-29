@@ -2,12 +2,13 @@ use super::{
     HeartRateRecord, MeasuredValue, RecordTime, RespirationRecord, SleepChange, SleepSlot,
     Spo2Record, StepRecord, StressRecord,
 };
-use crate::readings::{InstantOutOfRange, Measurement, Sample, instant_sample};
+use crate::readings::{
+    InstantOutOfRange, Measurement, Sample, instant_sample, joules_from_calories,
+};
 use crate::time::{UnixSeconds, UtcOffset};
 
 const SLEEP_SLOT_SECONDS: u32 = 5 * 60;
 const CENTIMETRES_PER_METRE: u32 = 100;
-const MILLIKILOCALORIES_PER_KILOCALORIE: u32 = 1_000;
 const HIGHEST_STRESS_SCORE: u8 = 100;
 
 /// Each slot covers the 5 minutes that end at its time.
@@ -88,7 +89,7 @@ pub fn spo2_samples(
 }
 
 /// Step history (type 1) as instant readings at each record time: the count, then the distance in metres and the
-/// active energy in kilocalories (rounded half up) when the layout carries them. The facts do not say whether a
+/// active energy in joules when the layout carries them. The facts do not say whether a
 /// reading covers the interval before or after its record time.
 pub fn step_samples(
     records: &[StepRecord],
@@ -116,10 +117,7 @@ fn distance(centimetres: u16) -> Measurement {
 
 fn active_energy(millikilocalories: u16) -> Measurement {
     Measurement::ActiveEnergy {
-        kilocalories: rounded_quotient(
-            u32::from(millikilocalories),
-            MILLIKILOCALORIES_PER_KILOCALORIE,
-        ),
+        joules: joules_from_calories(u32::from(millikilocalories)),
     }
 }
 
@@ -442,18 +440,18 @@ mod tests {
     }
 
     #[test]
-    fn turns_a_step_records_calories_into_kilocalories_rounded_half_up() {
+    fn turns_a_step_records_calories_into_joules() {
         assert_eq!(
             step_measurements(step_record(None, Some(1_500)))[1],
-            Measurement::ActiveEnergy { kilocalories: 2 }
+            Measurement::ActiveEnergy { joules: 6276 }
         );
     }
 
     #[test]
-    fn rounds_499_millikilocalories_down_to_zero() {
+    fn converts_499_millikilocalories_to_joules() {
         assert_eq!(
             step_measurements(step_record(None, Some(499)))[1],
-            Measurement::ActiveEnergy { kilocalories: 0 }
+            Measurement::ActiveEnergy { joules: 2088 }
         );
     }
 
@@ -463,7 +461,7 @@ mod tests {
             step_measurements(step_record(Some(u16::MAX), Some(u16::MAX)))[1..],
             [
                 Measurement::Distance { meters: 655 },
-                Measurement::ActiveEnergy { kilocalories: 66 }
+                Measurement::ActiveEnergy { joules: 274198 }
             ]
         );
     }

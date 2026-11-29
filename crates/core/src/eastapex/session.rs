@@ -699,15 +699,11 @@ mod tests {
                 sample(
                     at_8_00,
                     at_8_00,
-                    Measurement::ActiveEnergy { kilocalories: 5 }
+                    Measurement::ActiveEnergy { joules: 18828 }
                 ),
                 sample(at_8_01, at_8_01, Measurement::StepCount(80)),
                 sample(at_8_01, at_8_01, Measurement::Distance { meters: 0 }),
-                sample(
-                    at_8_01,
-                    at_8_01,
-                    Measurement::ActiveEnergy { kilocalories: 0 }
-                ),
+                sample(at_8_01, at_8_01, Measurement::ActiveEnergy { joules: 0 }),
                 sample(at_8_00, at_8_00, Measurement::HeartRate { bpm: 72 }),
                 sample(
                     at_8_00,

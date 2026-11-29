@@ -6,6 +6,7 @@ use crate::time::{LocalDateTime, LocalDay, MinuteOfDay, UnixSeconds, UtcOffset};
 
 const SECONDS_PER_MINUTE: u32 = 60;
 const CALORIES_PER_KILOCALORIE: u32 = 1_000;
+const JOULES_PER_KILOCALORIE: u64 = 4_184;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SleepStage {
@@ -83,9 +84,9 @@ pub enum Measurement {
     Distance {
         meters: u32,
     },
-    /// Active energy burned over the sample's interval, in kilocalories.
+    /// Active energy burned over the sample's interval, in joules.
     ActiveEnergy {
-        kilocalories: u32,
+        joules: u32,
     },
     /// Breaths per minute.
     RespiratoryRate {
@@ -167,10 +168,23 @@ impl SlotReading for SkinTemperatureSample {
     }
 }
 
-/// Whole kilocalories in a count of calories (thousandths of a kilocalorie), halves rounded up.
-pub fn kilocalories_from_calories(calories: u32) -> u32 {
-    let round_up = calories % CALORIES_PER_KILOCALORIE >= CALORIES_PER_KILOCALORIE / 2;
-    calories / CALORIES_PER_KILOCALORIE + u32::from(round_up)
+/// Joules in a count of calories (thousandths of a kilocalorie), halves rounded up.
+pub fn joules_from_calories(calories: u32) -> u32 {
+    joules_from_kilocalorie_parts(calories, CALORIES_PER_KILOCALORIE)
+}
+
+/// Joules in a count of kilocalories.
+pub fn joules_from_kilocalories(kilocalories: u32) -> u32 {
+    joules_from_kilocalorie_parts(kilocalories, 1)
+}
+
+/// Joules in `parts` of a kilocalorie divided into `parts_per_kilocalorie`, halves rounded up.
+pub fn joules_from_kilocalorie_parts(parts: u32, parts_per_kilocalorie: u32) -> u32 {
+    let joules = rounded_quotient(
+        u64::from(parts) * JOULES_PER_KILOCALORIE,
+        u64::from(parts_per_kilocalorie),
+    );
+    u32::try_from(joules).unwrap_or(u32::MAX)
 }
 
 /// A reading taken at one wall-clock moment, as a zero-length sample.
@@ -189,8 +203,12 @@ pub fn instant_sample(
 
 /// `value / divisor` rounded to the nearest whole number, halves up.
 pub fn divide_rounding_half_up(value: u32, divisor: u32) -> u32 {
-    let rounded = (u64::from(value) + u64::from(divisor / 2)) / u64::from(divisor);
+    let rounded = rounded_quotient(u64::from(value), u64::from(divisor));
     u32::try_from(rounded).expect("a quotient never exceeds its dividend")
+}
+
+fn rounded_quotient(dividend: u64, divisor: u64) -> u64 {
+    (dividend + divisor / 2) / divisor
 }
 
 /// Anchors slots of `slot_minutes` on a local day.
@@ -327,10 +345,27 @@ mod tests {
     }
 
     #[test]
-    fn rounds_calories_to_the_nearest_kilocalorie_with_halves_up() {
-        let kilocalories = [0, 499, 500, 1_499, 1_500, u32::MAX].map(kilocalories_from_calories);
+    fn converts_calories_to_joules_rounding_halves_up() {
+        let joules = [0, 1, 499, 500, 1_500].map(joules_from_calories);
 
-        assert_eq!(kilocalories, [0, 0, 1, 1, 2, 4_294_967]);
+        assert_eq!(joules, [0, 4, 2_088, 2_092, 6_276]);
+    }
+
+    #[test]
+    fn converts_kilocalories_to_exact_joules() {
+        let joules = [0, 1, 255].map(joules_from_kilocalories);
+
+        assert_eq!(joules, [0, 4_184, 1_066_920]);
+    }
+
+    #[test]
+    fn rounds_a_half_joule_up_in_ten_thousandths_of_a_kilocalorie() {
+        assert_eq!(joules_from_kilocalorie_parts(625, 10_000), 262);
+    }
+
+    #[test]
+    fn saturates_joules_at_the_largest_count() {
+        assert_eq!(joules_from_calories(u32::MAX), u32::MAX);
     }
 
     #[test]

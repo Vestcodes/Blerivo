@@ -516,7 +516,7 @@ mod tests {
                 sample(
                     STEPS_STARTED_AT,
                     STEPS_STARTED_AT + TEN_MINUTES,
-                    Measurement::ActiveEnergy { kilocalories: 12 }
+                    Measurement::ActiveEnergy { joules: 51631 }
                 ),
                 sample(1_795_887_000, 1_795_887_300, sleep(SleepStage::Deep)),
                 sample(1_795_887_300, 1_795_887_600, sleep(SleepStage::Rem)),

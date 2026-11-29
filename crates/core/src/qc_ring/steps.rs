@@ -1,7 +1,7 @@
 use super::bcd::from_bcd;
 use super::{Error, Payload, encode_command_frame};
 use crate::readings::{
-    InstantOutOfRange, Measurement, Sample, SlotReading, kilocalories_from_calories, slot_samples,
+    InstantOutOfRange, Measurement, Sample, SlotReading, joules_from_calories, slot_samples,
 };
 use crate::time::{LocalDate, LocalDay, MinuteOfDay, UtcOffset};
 
@@ -48,7 +48,7 @@ impl SlotReading for QuarterHourEnergy {
 
     fn measurement(&self) -> Measurement {
         Measurement::ActiveEnergy {
-            kilocalories: kilocalories_from_calories(u32::from(self.0.calories)),
+            joules: joules_from_calories(u32::from(self.0.calories)),
         }
     }
 }
@@ -253,7 +253,7 @@ mod tests {
     }
 
     #[test]
-    fn turns_a_quarter_hours_thousandths_of_a_kilocalorie_into_rounded_energy() {
+    fn turns_a_quarter_hours_thousandths_of_a_kilocalorie_into_joules() {
         let record = StepRecord {
             calories: 1_500,
             ..NOVEMBER_29_EIGHT_AM
@@ -264,7 +264,7 @@ mod tests {
             Ok(Sample {
                 start: UnixSeconds(1_795_919_400),
                 end: UnixSeconds(1_795_920_300),
-                measurement: Measurement::ActiveEnergy { kilocalories: 2 },
+                measurement: Measurement::ActiveEnergy { joules: 6276 },
             })
         );
     }

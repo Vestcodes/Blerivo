@@ -4,7 +4,7 @@ use super::message::number;
 use super::workouts::{WorkoutRecord, workout_record};
 use super::{Error, Frame};
 use crate::protobuf::{Field, decode_fields, find_all_bytes, find_varint};
-use crate::readings::{Measurement, Sample};
+use crate::readings::{Measurement, Sample, joules_from_calories};
 use crate::time::{UnixSeconds, UtcOffset};
 
 const ACTIVITY_DATA: u16 = 3001;
@@ -27,7 +27,6 @@ const STRESS_LEVEL_FIELD: u32 = 3;
 /// The time a record carries when the watch marks it bad.
 const BAD_RECORD_TIME: u32 = u32::MAX;
 const CENTIMETRES_PER_METRE: u32 = 100;
-const CALORIES_PER_KILOCALORIE: u32 = 1_000;
 const HIGHEST_STRESS_SCORE: u32 = 100;
 const SECONDS_PER_MINUTE: i64 = 60;
 const SECONDS_PER_DAY: i64 = 86_400;
@@ -63,7 +62,7 @@ pub struct ActivityRecord {
 }
 
 impl ActivityRecord {
-    /// The steps, the distance in metres and the active energy in kilocalories (rounded half up), all filed under
+    /// The steps, the distance in metres and the active energy in joules, all filed under
     /// the record's time; the span a record covers is not documented, so the samples have none.
     pub fn samples(&self) -> [Sample; 3] {
         [
@@ -72,7 +71,7 @@ impl ActivityRecord {
                 meters: rounded_quotient(self.distance_cm, CENTIMETRES_PER_METRE),
             },
             Measurement::ActiveEnergy {
-                kilocalories: rounded_quotient(self.calories_cal, CALORIES_PER_KILOCALORIE),
+                joules: joules_from_calories(self.calories_cal),
             },
         ]
         .map(|measurement| instant_sample(self.at, measurement))
@@ -536,32 +535,30 @@ mod tests {
     }
 
     #[test]
-    fn files_an_activity_records_calories_as_kilocalories_rounded_half_up() {
+    fn files_an_activity_records_calories_as_joules() {
         assert_eq!(
             activity(4_500, 0).samples()[2],
             Sample {
                 start: EIGHT_AM_IN_INDIA,
                 end: EIGHT_AM_IN_INDIA,
-                measurement: Measurement::ActiveEnergy { kilocalories: 5 },
+                measurement: Measurement::ActiveEnergy { joules: 18828 },
             }
         );
     }
 
     #[test]
-    fn rounds_499_calories_down_to_no_kilocalorie() {
+    fn converts_499_calories_to_joules() {
         assert_eq!(
             activity(499, 0).samples()[2].measurement,
-            Measurement::ActiveEnergy { kilocalories: 0 }
+            Measurement::ActiveEnergy { joules: 2088 }
         );
     }
 
     #[test]
-    fn keeps_the_largest_calorie_count_from_overflowing() {
+    fn saturates_the_largest_calorie_count() {
         assert_eq!(
             activity(u32::MAX, 0).samples()[2].measurement,
-            Measurement::ActiveEnergy {
-                kilocalories: 4_294_967
-            }
+            Measurement::ActiveEnergy { joules: u32::MAX }
         );
     }
 

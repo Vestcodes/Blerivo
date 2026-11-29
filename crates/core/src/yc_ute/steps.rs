@@ -5,7 +5,7 @@ use super::frame::{date_at, u16_at, u24_at, unexpected};
 use super::history::{history_request, midnight};
 use super::{Command, Error, FeatureBits};
 use crate::readings::{
-    InstantOutOfRange, Measurement, Sample, SlotReading, kilocalories_from_calories, slot_samples,
+    InstantOutOfRange, Measurement, Sample, SlotReading, joules_from_calories, slot_samples,
 };
 use crate::time::{LocalDate, LocalDay, MinuteOfDay, UtcOffset};
 
@@ -198,7 +198,7 @@ impl HourSteps {
                 meters: u32::from(distance_metres),
             });
             measurements.push(Measurement::ActiveEnergy {
-                kilocalories: kilocalories_from_calories(calories_cal),
+                joules: joules_from_calories(calories_cal),
             });
         }
         measurements
@@ -425,7 +425,7 @@ mod tests {
             Ok(vec![
                 Measurement::StepCount(1_234),
                 Measurement::Distance { meters: 1_000 },
-                Measurement::ActiveEnergy { kilocalories: 101 },
+                Measurement::ActiveEnergy { joules: 420492 },
             ])
         );
     }

@@ -1334,7 +1334,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 8:
         return Measurement_Distance(meters: dco_decode_u_32(raw[1]));
       case 9:
-        return Measurement_ActiveEnergy(kilocalories: dco_decode_u_32(raw[1]));
+        return Measurement_ActiveEnergy(joules: dco_decode_u_32(raw[1]));
       case 10:
         return Measurement_RespiratoryRate(
           breathsPerMinute: dco_decode_u_8(raw[1]),
@@ -1975,8 +1975,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         var var_meters = sse_decode_u_32(deserializer);
         return Measurement_Distance(meters: var_meters);
       case 9:
-        var var_kilocalories = sse_decode_u_32(deserializer);
-        return Measurement_ActiveEnergy(kilocalories: var_kilocalories);
+        var var_joules = sse_decode_u_32(deserializer);
+        return Measurement_ActiveEnergy(joules: var_joules);
       case 10:
         var var_breathsPerMinute = sse_decode_u_8(deserializer);
         return Measurement_RespiratoryRate(
@@ -2634,9 +2634,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case Measurement_Distance(meters: final meters):
         sse_encode_i_32(8, serializer);
         sse_encode_u_32(meters, serializer);
-      case Measurement_ActiveEnergy(kilocalories: final kilocalories):
+      case Measurement_ActiveEnergy(joules: final joules):
         sse_encode_i_32(9, serializer);
-        sse_encode_u_32(kilocalories, serializer);
+        sse_encode_u_32(joules, serializer);
       case Measurement_RespiratoryRate(
         breathsPerMinute: final breathsPerMinute,
       ):

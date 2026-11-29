@@ -1029,8 +1029,8 @@ const _: fn() = || {
         crate::api::readings::Measurement::Distance { meters } => {
             let _: u32 = meters;
         }
-        crate::api::readings::Measurement::ActiveEnergy { kilocalories } => {
-            let _: u32 = kilocalories;
+        crate::api::readings::Measurement::ActiveEnergy { joules } => {
+            let _: u32 = joules;
         }
         crate::api::readings::Measurement::RespiratoryRate { breaths_per_minute } => {
             let _: u8 = breaths_per_minute;
@@ -1510,10 +1510,8 @@ impl SseDecode for crate::api::readings::Measurement {
                 return crate::api::readings::Measurement::Distance { meters: var_meters };
             }
             9 => {
-                let mut var_kilocalories = <u32>::sse_decode(deserializer);
-                return crate::api::readings::Measurement::ActiveEnergy {
-                    kilocalories: var_kilocalories,
-                };
+                let mut var_joules = <u32>::sse_decode(deserializer);
+                return crate::api::readings::Measurement::ActiveEnergy { joules: var_joules };
             }
             10 => {
                 let mut var_breathsPerMinute = <u8>::sse_decode(deserializer);
@@ -2174,8 +2172,8 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::readings::Measurem
             crate::api::readings::Measurement::Distance { meters } => {
                 [8.into_dart(), meters.into_into_dart().into_dart()].into_dart()
             }
-            crate::api::readings::Measurement::ActiveEnergy { kilocalories } => {
-                [9.into_dart(), kilocalories.into_into_dart().into_dart()].into_dart()
+            crate::api::readings::Measurement::ActiveEnergy { joules } => {
+                [9.into_dart(), joules.into_into_dart().into_dart()].into_dart()
             }
             crate::api::readings::Measurement::RespiratoryRate { breaths_per_minute } => [
                 10.into_dart(),
@@ -2876,9 +2874,9 @@ impl SseEncode for crate::api::readings::Measurement {
                 <i32>::sse_encode(8, serializer);
                 <u32>::sse_encode(meters, serializer);
             }
-            crate::api::readings::Measurement::ActiveEnergy { kilocalories } => {
+            crate::api::readings::Measurement::ActiveEnergy { joules } => {
                 <i32>::sse_encode(9, serializer);
-                <u32>::sse_encode(kilocalories, serializer);
+                <u32>::sse_encode(joules, serializer);
             }
             crate::api::readings::Measurement::RespiratoryRate { breaths_per_minute } => {
                 <i32>::sse_encode(10, serializer);

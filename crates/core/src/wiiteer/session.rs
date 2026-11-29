@@ -725,8 +725,8 @@ mod tests {
         let expected = [
             hours_of_november_28([1_200, 300], Measurement::StepCount),
             hours_of_november_28([900, 250], |meters| Measurement::Distance { meters }),
-            hours_of_november_28([45, 9], |kilocalories| Measurement::ActiveEnergy {
-                kilocalories,
+            hours_of_november_28([188280, 37656], |joules| Measurement::ActiveEnergy {
+                joules,
             }),
             vec![
                 sample(1_795_847_400, 1_795_847_700, heart_rate(72)),

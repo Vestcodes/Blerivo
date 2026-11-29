@@ -45,9 +45,9 @@ pub enum _Measurement {
     Distance {
         meters: u32,
     },
-    /// Active energy burned over the sample's interval, in kilocalories.
+    /// Active energy burned over the sample's interval, in joules.
     ActiveEnergy {
-        kilocalories: u32,
+        joules: u32,
     },
     /// Breaths per minute.
     RespiratoryRate {

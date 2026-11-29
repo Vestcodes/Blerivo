@@ -1,6 +1,6 @@
 use super::fields::{has_field, require_exact_length, require_length, u16_le, u32_le};
 use super::{Error, Request, encode_frame};
-use crate::readings::{Measurement, Sample, SleepStage, divide_rounding_half_up};
+use crate::readings::{Measurement, Sample, SleepStage, joules_from_calories};
 use crate::time::UnixSeconds;
 
 const DATA_COUNTS: u8 = 0x52;
@@ -25,7 +25,6 @@ const HEART_RATE_RECORD_LENGTH: usize = 7;
 const STRESS_RECORD_LENGTH: usize = 10;
 const STRESS_SPO2_OFFSET: usize = 10;
 const NO_READING: u16 = 0;
-const CALORIES_PER_KILOCALORIE: u32 = 1_000;
 
 /// Stored record counts; older watches send only the first two.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -238,7 +237,7 @@ impl SportRecord {
                 meters: self.distance_metres,
             },
             Measurement::ActiveEnergy {
-                kilocalories: divide_rounding_half_up(self.calories, CALORIES_PER_KILOCALORIE),
+                joules: joules_from_calories(self.calories),
             },
         ]
         .into_iter()
@@ -604,7 +603,7 @@ mod tests {
             vec![
                 Measurement::StepCount(1_234),
                 Measurement::Distance { meters: 890 },
-                Measurement::ActiveEnergy { kilocalories: 56 },
+                Measurement::ActiveEnergy { joules: 234304 },
             ]
         );
     }
@@ -613,7 +612,7 @@ mod tests {
     fn rounds_small_calories_half_up_to_kilocalories() {
         assert_eq!(
             measurements(&sport_record(56_500))[2],
-            Measurement::ActiveEnergy { kilocalories: 57 }
+            Measurement::ActiveEnergy { joules: 236396 }
         );
     }
 
