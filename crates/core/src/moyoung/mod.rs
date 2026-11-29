@@ -22,6 +22,7 @@ mod settings;
 mod sleep;
 mod spo2;
 mod steps;
+mod sync;
 mod temperature;
 mod vitals;
 mod workouts;
@@ -93,6 +94,7 @@ pub use spo2::{
     timed_spo2_request, timing_spo2_setting_request,
 };
 pub use steps::{ActivityTotals, decode_today_activity};
+pub use sync::HistoryDays;
 pub use temperature::{
     HalfDayTemperatures, TemperatureReply, TimingTemperatureState, decode_temperature_reply,
     decode_temperature_ring, half_day_temperatures, ring_temperatures,
