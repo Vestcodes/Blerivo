@@ -1,7 +1,7 @@
 use super::clock::decode_time_zone;
-use super::message::number;
+use super::message::{number, numbers};
 use super::{Error, TimeZone};
-use crate::protobuf::{Field, decode_fields, find_all_bytes, find_all_varints, find_bytes};
+use crate::protobuf::{Field, decode_fields, find_all_bytes, find_bytes};
 use crate::readings::SleepStage;
 use crate::time::UnixSeconds;
 
@@ -312,15 +312,6 @@ fn decode_temperature(fields: &[Field<'_>]) -> Result<Temperature, Error> {
         summary: decode_summary(fields)?,
         items: numbers(fields, READINGS_FIELD, "items")?,
     })
-}
-
-fn numbers(fields: &[Field<'_>], field_number: u32, name: &'static str) -> Result<Vec<u32>, Error> {
-    find_all_varints(fields, field_number)?
-        .into_iter()
-        .map(|value| {
-            u32::try_from(value).map_err(|_| Error::ValueOutOfRange { field: name, value })
-        })
-        .collect()
 }
 
 #[cfg(test)]

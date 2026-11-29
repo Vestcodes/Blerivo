@@ -1,6 +1,7 @@
 use super::Error;
 use crate::protobuf::{
-    Field, decode_fields, encode_bytes_field, encode_varint_field, find_bytes, find_varint,
+    Field, decode_fields, encode_bytes_field, encode_varint_field, find_all_varints, find_bytes,
+    find_varint,
 };
 
 const REQUEST_FIELD: u32 = 8;
@@ -272,6 +273,18 @@ pub(super) fn number<T: TryFrom<u64>>(
     name: &'static str,
 ) -> Result<T, Error> {
     narrow(find_varint(fields, field_number).unwrap_or(0), name)
+}
+
+/// A repeated unsigned field, packed or not, each value narrowed to `u32`.
+pub(super) fn numbers(
+    fields: &[Field<'_>],
+    field_number: u32,
+    name: &'static str,
+) -> Result<Vec<u32>, Error> {
+    find_all_varints(fields, field_number)?
+        .into_iter()
+        .map(|value| narrow(value, name))
+        .collect()
 }
 
 /// An `int32`, which protobuf sign-extends to ten bytes when negative.
