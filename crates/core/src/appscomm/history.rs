@@ -1,6 +1,7 @@
 use super::fields::{has_field, require_exact_length, require_length, u16_le, u32_le};
 use super::{Error, Request, encode_frame};
 use crate::readings::SleepStage;
+use crate::time::UnixSeconds;
 
 const DATA_COUNTS: u8 = 0x52;
 const SPORT_DATA: u8 = 0x54;
@@ -25,10 +26,6 @@ const STRESS_RECORD_LENGTH: usize = 10;
 const STRESS_SPO2_OFFSET: usize = 10;
 const NO_READING: u16 = 0;
 
-/// Record time in seconds since 1970; whether the watch counts UTC or local wall-clock seconds is not documented.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct WatchSeconds(pub u32);
-
 /// Stored record counts; older watches send only the first two.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DataCounts {
@@ -43,7 +40,7 @@ pub struct DataCounts {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SportRecord {
     pub index: u16,
-    pub at: WatchSeconds,
+    pub at: UnixSeconds,
     pub steps: u32,
     pub calories: u32,
     pub distance_metres: u32,
@@ -63,7 +60,7 @@ pub enum SleepMark {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SleepRecord {
     pub index: u16,
-    pub at: WatchSeconds,
+    pub at: UnixSeconds,
     pub mark: SleepMark,
 }
 
@@ -77,7 +74,7 @@ pub struct HeartRateCounts {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HeartRateRecord {
     pub index: u16,
-    pub at: WatchSeconds,
+    pub at: UnixSeconds,
     pub bpm: u8,
 }
 
@@ -85,7 +82,7 @@ pub struct HeartRateRecord {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StressRecord {
     pub index: u16,
-    pub at: WatchSeconds,
+    pub at: UnixSeconds,
     pub fatigue: u16,
     pub stress: Option<u16>,
     pub spo2_percent: Option<u8>,
@@ -227,15 +224,15 @@ pub fn decode_stress_record(payload: &[u8]) -> Result<StressRecord, Error> {
     })
 }
 
-pub(super) fn record_time(payload: &[u8]) -> WatchSeconds {
-    WatchSeconds(u32_le(payload, 2))
+pub(super) fn record_time(payload: &[u8]) -> UnixSeconds {
+    UnixSeconds(u32_le(payload, 2))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const NOVEMBER_29_2026_08_00: WatchSeconds = WatchSeconds(1_795_939_200);
+    const NOVEMBER_29_2026_08_00: UnixSeconds = UnixSeconds(1_795_939_200);
 
     #[test]
     fn builds_the_documented_history_requests() {

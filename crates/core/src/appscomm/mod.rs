@@ -19,7 +19,7 @@ pub use error::Error;
 pub use frame::{END_OF_COMMAND, Frame, FrameAssembler, Request, decode_frame, encode_frame};
 pub use history::{
     DataCounts, HeartRateCounts, HeartRateRecord, SleepMark, SleepRecord, SportRecord,
-    StressRecord, WatchSeconds, data_counts_request, decode_data_counts, decode_heart_rate_counts,
+    StressRecord, data_counts_request, decode_data_counts, decode_heart_rate_counts,
     decode_heart_rate_record, decode_sleep_record, decode_sport_record, decode_stress_record,
     delete_heart_rate_records_request, delete_stress_records_request, heart_rate_count_request,
     heart_rate_records_request, sleep_records_request, sport_records_request,
