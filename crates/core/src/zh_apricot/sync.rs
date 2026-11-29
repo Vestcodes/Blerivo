@@ -5,14 +5,21 @@ use super::history::{
     FitnessKind, FitnessRecordId, confirm_fitness_record_command, request_fitness_record_command,
 };
 use super::records::{FitnessRecord, decode_fitness_record};
-use super::vitals::{heart_rate_spot_samples, spo2_spot_samples};
+use super::vitals::{heart_rate_spot_samples, spo2_spot_samples, stress_spot_samples};
 use crate::readings::Sample;
+use crate::time::UtcOffset;
 
 /// The record kinds whose readings have documented units; the sync leaves the others on the watch.
-const SYNCED_KINDS: [FitnessKind; 3] = [
+const SYNCED_KINDS: [FitnessKind; 9] = [
+    FitnessKind::Daily,
     FitnessKind::Sleep,
+    FitnessKind::ContinuousHeartRate,
     FitnessKind::OfflineHeartRate,
+    FitnessKind::ContinuousSpo2,
     FitnessKind::OfflineSpo2,
+    FitnessKind::ContinuousStress,
+    FitnessKind::OfflineStress,
+    FitnessKind::ContinuousTemperature,
 ];
 
 /// The listed records the sync fetches one at a time, in list order.
@@ -45,10 +52,10 @@ impl HistorySync {
         request_fitness_record_command(&self.fetching)
     }
 
-    pub(super) fn take(&self, reply: &[u8]) -> Result<Fetched, Error> {
+    pub(super) fn take(&self, reply: &[u8], offset: UtcOffset) -> Result<Fetched, Error> {
         let record = decode_fitness_record(reply)?;
         Ok(Fetched {
-            samples: record_samples(&record)?,
+            samples: record_samples(&record, offset)?,
             confirm: confirm_fitness_record_command(&self.fetching),
         })
     }
@@ -60,20 +67,19 @@ impl HistorySync {
     }
 }
 
-/// Sleep stages and spot readings; the other records have no documented slot length or unit.
-fn record_samples(record: &FitnessRecord) -> Result<Vec<Sample>, Error> {
+/// The vendor only logs spot temperatures, and the spacing of sleep HRV values is only inferred.
+fn record_samples(record: &FitnessRecord, offset: UtcOffset) -> Result<Vec<Sample>, Error> {
     match record {
+        FitnessRecord::Daily(day) => day.step_samples(offset),
         FitnessRecord::Sleep(session) => Ok(session.samples()),
+        FitnessRecord::ContinuousHeartRate(day) => day.samples(offset),
         FitnessRecord::OfflineHeartRate(spots) => heart_rate_spot_samples(spots),
+        FitnessRecord::ContinuousSpo2(day) => day.samples(offset),
         FitnessRecord::OfflineSpo2(spots) => spo2_spot_samples(spots),
-        FitnessRecord::Daily(_)
-        | FitnessRecord::ContinuousHeartRate(_)
-        | FitnessRecord::ContinuousSpo2(_)
-        | FitnessRecord::ContinuousStress(_)
-        | FitnessRecord::OfflineStress(_)
-        | FitnessRecord::ContinuousTemperature(_)
-        | FitnessRecord::OfflineTemperature(_)
-        | FitnessRecord::SleepHrv(_) => Ok(Vec::new()),
+        FitnessRecord::ContinuousStress(day) => day.samples(offset),
+        FitnessRecord::OfflineStress(spots) => stress_spot_samples(spots),
+        FitnessRecord::ContinuousTemperature(day) => day.samples(offset),
+        FitnessRecord::OfflineTemperature(_) | FitnessRecord::SleepHrv(_) => Ok(Vec::new()),
     }
 }
 
@@ -81,6 +87,8 @@ fn record_samples(record: &FitnessRecord) -> Result<Vec<Sample>, Error> {
 mod tests {
     use super::*;
     use crate::zh_apricot::{SleepHrv, decode_fitness_id_list};
+
+    const INDIA: UtcOffset = UtcOffset { minutes: 330 };
 
     const DAILY_SLEEP_CONTINUOUS_AND_SPOT_RECORDS: [u8; 79] = [
         0x08, 0x70, 0x4A, 0x4B, 0x12, 0x49, 0x0A, 0x09, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
@@ -90,9 +98,9 @@ mod tests {
         0x10, 0x0B, 0x18, 0x1D, 0x10, 0x03, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
         0x18, 0x1D, 0x10, 0x05,
     ];
-    const DAILY_ONLY: [u8; 17] = [
-        0x08, 0x70, 0x4A, 0x0D, 0x12, 0x0B, 0x0A, 0x09, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
-        0x18, 0x1D,
+    const SPOT_TEMPERATURE_ONLY: [u8; 19] = [
+        0x08, 0x70, 0x4A, 0x0F, 0x12, 0x0D, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
+        0x18, 0x1D, 0x10, 0x09,
     ];
     const DAILY_AND_SPOT_SPO2: [u8; 30] = [
         0x08, 0x70, 0x4A, 0x1A, 0x12, 0x18, 0x0A, 0x09, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
@@ -109,7 +117,7 @@ mod tests {
     }
 
     #[test]
-    fn fetches_sleep_then_spot_heart_rate_then_spot_spo2_in_list_order() {
+    fn fetches_each_listed_record_of_a_synced_kind_in_list_order() {
         let mut kinds = Vec::new();
         let mut sync = started(&DAILY_SLEEP_CONTINUOUS_AND_SPOT_RECORDS);
         while let Some(current) = sync {
@@ -120,7 +128,9 @@ mod tests {
         assert_eq!(
             kinds,
             vec![
+                FitnessKind::Daily,
                 FitnessKind::Sleep,
+                FitnessKind::ContinuousHeartRate,
                 FitnessKind::OfflineHeartRate,
                 FitnessKind::OfflineSpo2
             ]
@@ -129,13 +139,14 @@ mod tests {
 
     #[test]
     fn has_nothing_to_fetch_when_only_unsynced_records_are_listed() {
-        assert!(started(&DAILY_ONLY).is_none());
+        assert!(started(&SPOT_TEMPERATURE_ONLY).is_none());
     }
 
     #[test]
     fn confirms_the_fetched_record_by_echoing_its_id() {
         let confirm = started(&DAILY_AND_SPOT_SPO2)
-            .and_then(|sync| sync.take(&SPOT_SPO2_RECORD).ok())
+            .and_then(|sync| sync.next())
+            .and_then(|sync| sync.take(&SPOT_SPO2_RECORD, INDIA).ok())
             .map(|fetched| fetched.confirm);
 
         assert_eq!(
@@ -153,6 +164,6 @@ mod tests {
             values: vec![45, 50],
         });
 
-        assert_eq!(record_samples(&record), Ok(Vec::new()));
+        assert_eq!(record_samples(&record, INDIA), Ok(Vec::new()));
     }
 }

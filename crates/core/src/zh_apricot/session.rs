@@ -75,7 +75,7 @@ pub struct SessionConfig {
 }
 
 /// One ZH Apricot history sync: agree the packet size, verify the token or bind, set the clock, then fetch and
-/// confirm each sleep and spot heart rate or SpO2 record.
+/// confirm each record of a kind with documented units: steps, sleep, heart rate, SpO2, stress and temperature.
 pub struct ZhApricotSession {
     config: SessionConfig,
     link: Link,
@@ -265,7 +265,8 @@ impl ZhApricotSession {
 
     /// The vendor confirms each record once parsed, then asks for the next; the last confirm ends the sync.
     fn fetched(&mut self, sync: HistorySync, sewear: &[u8]) -> Advance {
-        let Some(Fetched { samples, confirm }) = answering(sync.take(sewear))? else {
+        let Some(Fetched { samples, confirm }) = answering(sync.take(sewear, self.config.offset))?
+        else {
             return unchanged(Step::Fetching(sync));
         };
         let mut requests = self.link.send(&confirm)?;
@@ -731,11 +732,11 @@ mod tests {
 
     #[test]
     fn finishes_when_the_watch_lists_no_record_the_sync_takes() {
-        let daily_only = [
-            0x08, 0x70, 0x4A, 0x0D, 0x12, 0x0B, 0x0A, 0x09, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10,
-            0x0B, 0x18, 0x1D,
+        let spot_temperature_only = [
+            0x08, 0x70, 0x4A, 0x0F, 0x12, 0x0D, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10,
+            0x0B, 0x18, 0x1D, 0x10, 0x09,
         ];
-        let events = [clock_set(), delivered(), reply(&daily_only)].concat();
+        let events = [clock_set(), delivered(), reply(&spot_temperature_only)].concat();
 
         assert_eq!(
             last_progress(bound(), events).map(|progress| progress.finished),
@@ -774,24 +775,27 @@ mod tests {
             0x02, 0x00, 0x45, 0x45, 0x3A, 0x30, 0x30, 0x3A, 0x30, 0x30, 0x3A, 0x30, 0x31,
         ],
     ];
+    /// A spot temperature, a night of sleep, sleep HRV, spot heart rates and a spot SpO2; the sync takes the odd ones.
     const LIST_PACKETS: [&[u8]; 5] = [
         &[
-            0x01, 0x00, 0x08, 0x70, 0x4A, 0x4B, 0x12, 0x49, 0x0A, 0x09, 0x0A, 0x07, 0x08, 0xEA,
-            0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x0A,
+            0x01, 0x00, 0x08, 0x70, 0x4A, 0x4D, 0x12, 0x4B, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA,
+            0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x10,
         ],
         &[
-            0x02, 0x00, 0x15, 0x0A, 0x0B, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1C, 0x20, 0x17,
-            0x28, 0x1E, 0x10, 0x01, 0x1A, 0x04,
+            0x02, 0x00, 0x09, 0x0A, 0x15, 0x0A, 0x0B, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1C,
+            0x20, 0x17, 0x28, 0x1E, 0x10, 0x01,
         ],
         &[
-            0x03, 0x00, 0x08, 0x01, 0x10, 0x64, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10,
-            0x0B, 0x18, 0x1D, 0x10, 0x02, 0x0A,
+            0x03, 0x00, 0x1A, 0x04, 0x08, 0x01, 0x10, 0x64, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA,
+            0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x10,
         ],
         &[
-            0x04, 0x00, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x10, 0x03,
-            0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA,
+            0x04, 0x00, 0x1B, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D,
+            0x10, 0x03, 0x0A, 0x0B, 0x0A, 0x07,
         ],
-        &[0x05, 0x00, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x10, 0x05],
+        &[
+            0x05, 0x00, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x10, 0x05,
+        ],
     ];
     const SLEEP_RECORD_PACKETS: [&[u8]; 4] = [
         &[
@@ -1108,6 +1112,199 @@ mod tests {
                     RECORD_INSTANT,
                     RECORD_INSTANT,
                     Measurement::OxygenSaturation { percent: 97 }
+                ),
+            ])
+        );
+    }
+
+    /// Steps, heart rate, SpO2, stress, spot stress, temperature and a spot temperature, all on 29 November.
+    const ALL_DAY_LIST: [u8; 95] = [
+        0x08, 0x70, 0x4A, 0x5B, 0x12, 0x59, 0x0A, 0x09, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
+        0x18, 0x1D, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x10, 0x02,
+        0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x10, 0x04, 0x0A, 0x0B,
+        0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x10, 0x06, 0x0A, 0x0B, 0x0A, 0x07,
+        0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x10, 0x07, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA,
+        0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x10, 0x08, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10,
+        0x0B, 0x18, 0x1D, 0x10, 0x09,
+    ];
+    /// Hourly slots: 100 steps from midnight, none, then 250.
+    const STEPS_RECORD: [u8; 27] = [
+        0x08, 0x71, 0x4A, 0x17, 0x22, 0x15, 0x0A, 0x09, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
+        0x18, 0x1D, 0x10, 0x3C, 0x1A, 0x06, 0x00, 0x64, 0x00, 0x00, 0x00, 0xFA,
+    ];
+    /// Five-minute slots: 72, no reading twice, then 75.
+    const HEART_RATE_RECORD: [u8; 29] = [
+        0x08, 0x71, 0x4A, 0x19, 0x32, 0x17, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
+        0x18, 0x1D, 0x10, 0x02, 0x10, 0x05, 0x1A, 0x04, 0x48, 0xFF, 0x00, 0x4B, 0x30, 0x3A,
+    ];
+    /// Ten-minute slots: no reading, then 97 %.
+    const SPO2_RECORD: [u8; 25] = [
+        0x08, 0x71, 0x4A, 0x15, 0x42, 0x13, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
+        0x18, 0x1D, 0x10, 0x04, 0x10, 0x0A, 0x1A, 0x02, 0x00, 0x61,
+    ];
+    /// Frequency version 1, so 43 200 s slots: 40, then no reading.
+    const STRESS_RECORD: [u8; 29] = [
+        0x08, 0x71, 0x4A, 0x19, 0x52, 0x17, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
+        0x18, 0x1D, 0x10, 0x06, 0x10, 0xC0, 0xD1, 0x02, 0x1A, 0x02, 0x28, 0x00, 0x38, 0x01,
+    ];
+    /// A score of 0, which the vendor skips, then 55.
+    const SPOT_STRESS_RECORD: [u8; 39] = [
+        0x08, 0x71, 0x4A, 0x23, 0x5A, 0x21, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
+        0x18, 0x1D, 0x10, 0x07, 0x12, 0x12, 0x0A, 0x06, 0x08, 0xA8, 0x9C, 0xAE, 0xD8, 0x06, 0x0A,
+        0x08, 0x08, 0xB8, 0xB8, 0xAE, 0xD8, 0x06, 0x10, 0x37,
+    ];
+    /// Half-hour slots: 34.24, no reading, then 34.25 degrees.
+    const TEMPERATURE_RECORD: [u8; 29] = [
+        0x08, 0x71, 0x4A, 0x19, 0x62, 0x17, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
+        0x18, 0x1D, 0x10, 0x08, 0x10, 0x1E, 0x1A, 0x06, 0x0D, 0x60, 0x00, 0x00, 0x0D, 0x61,
+    ];
+    const TEMPERATURE_CONFIRM_PACKET: [u8; 19] = [
+        0x01, 0x00, 0x08, 0x73, 0x4A, 0x0D, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
+        0x18, 0x1D, 0x10, 0x08,
+    ];
+
+    const REPLY_PACKET_DATA: usize = 18;
+
+    /// A reply cut into packets of the 23-byte MTU behind its count header.
+    fn replied(sewear: &[u8]) -> Vec<Event> {
+        let packets: Vec<Vec<u8>> = (1u16..)
+            .zip(sewear.chunks(REPLY_PACKET_DATA))
+            .map(|(index, data)| [&index.to_le_bytes()[..], data].concat())
+            .collect();
+        let header = [0x00, 0x00, 0x00, 0x00, packets.len() as u8, 0x00];
+        std::iter::once(notified(REPLIES, &header))
+            .chain(packets.iter().map(|packet| notified(REPLIES, packet)))
+            .collect()
+    }
+
+    /// Each record is requested, sent and confirmed in list order; the spot temperature is never asked for.
+    fn all_day_events() -> Vec<(String, Event)> {
+        let labelled = |label: &str, events: Vec<Event>| -> Vec<(String, Event)> {
+            events
+                .into_iter()
+                .map(|event| (label.to_owned(), event))
+                .collect()
+        };
+        let fetched = |name: &str, record: &[u8]| {
+            [
+                labelled(&format!("{name} request"), delivered()),
+                labelled(&format!("{name} record"), replied(record)),
+                labelled(
+                    &format!("{name} confirm ready"),
+                    vec![notified(COMMANDS, &READY)],
+                ),
+                labelled(
+                    &format!("{name} confirm done"),
+                    vec![notified(COMMANDS, &DONE)],
+                ),
+            ]
+            .concat()
+        };
+        [
+            labelled("clock set", clock_set()),
+            labelled("list delivered", delivered()),
+            labelled("list", replied(&ALL_DAY_LIST)),
+            fetched("steps", &STEPS_RECORD),
+            fetched("heart rate", &HEART_RATE_RECORD),
+            fetched("spo2", &SPO2_RECORD),
+            fetched("stress", &STRESS_RECORD),
+            fetched("spot stress", &SPOT_STRESS_RECORD),
+            fetched("temperature", &TEMPERATURE_RECORD),
+        ]
+        .concat()
+    }
+
+    fn all_day_transcript() -> Result<Vec<(String, Progress)>, String> {
+        let mut session = ZhApricotSession::new(bound());
+        all_day_events()
+            .into_iter()
+            .map(|(label, event)| {
+                session
+                    .handle(event)
+                    .map(|progress| (label.clone(), progress))
+                    .map_err(|error| format!("{label}: {error}"))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn all_day_conversation_confirms_the_last_record_by_echoing_its_id() {
+        let confirm = all_day_transcript().ok().and_then(|transcript| {
+            transcript
+                .into_iter()
+                .find(|(label, _)| label == "temperature confirm ready")
+                .map(|(_, progress)| progress.requests)
+        });
+
+        assert_eq!(confirm, Some(vec![command(&TEMPERATURE_CONFIRM_PACKET)]));
+    }
+
+    #[test]
+    fn all_day_conversation_finishes_once_the_watch_is_done_with_the_last_confirm() {
+        let last = all_day_transcript()
+            .ok()
+            .and_then(|transcript| transcript.last().cloned());
+
+        assert_eq!(
+            last,
+            Some((
+                "temperature confirm done".to_owned(),
+                Progress {
+                    finished: true,
+                    ..Progress::default()
+                }
+            ))
+        );
+    }
+
+    #[test]
+    fn all_day_conversation_turns_steps_vitals_stress_and_temperature_into_samples() {
+        let samples = all_day_transcript().map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.samples)
+                .collect::<Vec<_>>()
+        });
+
+        assert_eq!(
+            samples,
+            Ok(vec![
+                sample(1_795_890_600, 1_795_894_200, Measurement::StepCount(100)),
+                sample(1_795_897_800, 1_795_901_400, Measurement::StepCount(250)),
+                sample(
+                    1_795_890_600,
+                    1_795_890_900,
+                    Measurement::HeartRate { bpm: 72 }
+                ),
+                sample(
+                    1_795_891_500,
+                    1_795_891_800,
+                    Measurement::HeartRate { bpm: 75 }
+                ),
+                sample(
+                    1_795_891_200,
+                    1_795_891_800,
+                    Measurement::OxygenSaturation { percent: 97 }
+                ),
+                sample(
+                    1_795_890_600,
+                    1_795_933_800,
+                    Measurement::Stress { score: 40 }
+                ),
+                sample(
+                    1_795_923_000,
+                    1_795_923_000,
+                    Measurement::Stress { score: 55 }
+                ),
+                sample(
+                    1_795_890_600,
+                    1_795_892_400,
+                    Measurement::SkinTemperature { deci_celsius: 342 }
+                ),
+                sample(
+                    1_795_894_200,
+                    1_795_896_000,
+                    Measurement::SkinTemperature { deci_celsius: 343 }
                 ),
             ])
         );
