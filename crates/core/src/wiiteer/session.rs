@@ -649,8 +649,23 @@ mod tests {
         }
     }
 
-    fn step(start: u32, steps: u32) -> Sample {
-        sample(start, start + 3_600, Measurement::StepCount(steps))
+    /// The twelve morning hours of November 28, the first and last holding `[first, last]`.
+    fn hours_of_november_28(
+        [first, last]: [u32; 2],
+        measurement: fn(u32) -> Measurement,
+    ) -> Vec<Sample> {
+        const MIDNIGHT: u32 = 1_795_804_200;
+        const HOUR: u32 = 3_600;
+        const LAST_HOUR: u32 = 11;
+        (0..=LAST_HOUR)
+            .map(|hour| match hour {
+                0 => first,
+                LAST_HOUR => last,
+                _ => 0,
+            })
+            .zip((MIDNIGHT..).step_by(HOUR as usize))
+            .map(|(value, start)| sample(start, start + HOUR, measurement(value)))
+            .collect()
     }
 
     #[test]
@@ -707,36 +722,31 @@ mod tests {
         let heart_rate = |bpm| Measurement::HeartRate { bpm };
         let oxygen = |percent| Measurement::OxygenSaturation { percent };
 
-        assert_eq!(
-            samples,
-            Ok(vec![
-                step(1_795_804_200, 1_200),
-                step(1_795_807_800, 0),
-                step(1_795_811_400, 0),
-                step(1_795_815_000, 0),
-                step(1_795_818_600, 0),
-                step(1_795_822_200, 0),
-                step(1_795_825_800, 0),
-                step(1_795_829_400, 0),
-                step(1_795_833_000, 0),
-                step(1_795_836_600, 0),
-                step(1_795_840_200, 0),
-                step(1_795_843_800, 300),
+        let expected = [
+            hours_of_november_28([1_200, 300], Measurement::StepCount),
+            hours_of_november_28([900, 250], |meters| Measurement::Distance { meters }),
+            hours_of_november_28([45, 9], |kilocalories| Measurement::ActiveEnergy {
+                kilocalories,
+            }),
+            vec![
                 sample(1_795_847_400, 1_795_847_700, heart_rate(72)),
                 sample(1_795_890_300, 1_795_890_600, heart_rate(80)),
                 sample(
                     1_795_887_600,
                     1_795_896_000,
-                    Measurement::Sleep(SleepStage::Light)
+                    Measurement::Sleep(SleepStage::Light),
                 ),
                 sample(
                     1_795_896_000,
                     1_795_914_900,
-                    Measurement::Sleep(SleepStage::Deep)
+                    Measurement::Sleep(SleepStage::Deep),
                 ),
                 sample(1_795_890_600, 1_795_894_200, oxygen(98)),
                 sample(1_795_926_600, 1_795_930_200, oxygen(96)),
-            ])
-        );
+            ],
+        ]
+        .concat();
+
+        assert_eq!(samples, Ok(expected));
     }
 }

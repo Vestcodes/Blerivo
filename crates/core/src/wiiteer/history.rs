@@ -2,7 +2,7 @@ use super::fields::{require_length, u16_be, u32_be};
 use super::{Error, encode_frame};
 use crate::readings::{
     HeartRateSample, InstantOutOfRange, Measurement, Sample, SleepStage, SlotReading, Spo2Sample,
-    slot_samples,
+    kilocalories_from_calories, slot_samples,
 };
 use crate::time::{LocalDate, LocalDay, MinuteOfDay, UtcOffset};
 
@@ -73,6 +73,22 @@ impl SlotReading for HourlyActivity {
     }
 }
 
+/// One hour's distance or energy, which sits in the same slot as the hour's steps.
+struct HourlyTotal {
+    starts_at: MinuteOfDay,
+    measurement: Measurement,
+}
+
+impl SlotReading for HourlyTotal {
+    fn starts_at(&self) -> MinuteOfDay {
+        self.starts_at
+    }
+
+    fn measurement(&self) -> Measurement {
+        self.measurement
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActivityHalfDay {
     pub date: LocalDate,
@@ -80,8 +96,43 @@ pub struct ActivityHalfDay {
 }
 
 impl ActivityHalfDay {
+    /// Steps, then distance, then active energy, each as one sample per hour.
     pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
-        slot_samples(local_day(self.date, offset), &self.hours, MINUTES_PER_HOUR)
+        let day = local_day(self.date, offset);
+        let mut samples = slot_samples(day, &self.hours, MINUTES_PER_HOUR)?;
+        samples.extend(slot_samples(
+            day,
+            &self.hourly_totals(distance),
+            MINUTES_PER_HOUR,
+        )?);
+        samples.extend(slot_samples(
+            day,
+            &self.hourly_totals(active_energy),
+            MINUTES_PER_HOUR,
+        )?);
+        Ok(samples)
+    }
+
+    fn hourly_totals(&self, measure: fn(&HourlyActivity) -> Measurement) -> Vec<HourlyTotal> {
+        self.hours
+            .iter()
+            .map(|hour| HourlyTotal {
+                starts_at: hour.starts_at,
+                measurement: measure(hour),
+            })
+            .collect()
+    }
+}
+
+fn distance(hour: &HourlyActivity) -> Measurement {
+    Measurement::Distance {
+        meters: hour.distance_metres,
+    }
+}
+
+fn active_energy(hour: &HourlyActivity) -> Measurement {
+    Measurement::ActiveEnergy {
+        kilocalories: kilocalories_from_calories(hour.calories),
     }
 }
 
@@ -535,25 +586,47 @@ mod tests {
         );
     }
 
-    #[test]
-    fn turns_an_hour_of_activity_into_an_hour_long_step_sample() {
-        let half_day = ActivityHalfDay {
+    fn hour_of_activity() -> ActivityHalfDay {
+        ActivityHalfDay {
             date: NOVEMBER_29_2026,
             hours: vec![HourlyActivity {
                 starts_at: MinuteOfDay(0),
                 steps: 1_200,
-                calories: 45_000,
+                calories: 45_500,
                 distance_metres: 900,
             }],
-        };
+        }
+    }
 
+    fn hour_long(measurement: Measurement) -> Sample {
+        Sample {
+            start: UnixSeconds(1_795_890_600),
+            end: UnixSeconds(1_795_894_200),
+            measurement,
+        }
+    }
+
+    #[test]
+    fn turns_an_hour_of_activity_into_an_hour_long_step_sample() {
         assert_eq!(
-            half_day.samples(INDIA),
-            Ok(vec![Sample {
-                start: UnixSeconds(1_795_890_600),
-                end: UnixSeconds(1_795_894_200),
-                measurement: Measurement::StepCount(1_200)
-            }])
+            hour_of_activity().samples(INDIA).map(|samples| samples[0]),
+            Ok(hour_long(Measurement::StepCount(1_200)))
+        );
+    }
+
+    #[test]
+    fn turns_an_hour_of_activity_into_an_hour_long_distance_sample() {
+        assert_eq!(
+            hour_of_activity().samples(INDIA).map(|samples| samples[1]),
+            Ok(hour_long(Measurement::Distance { meters: 900 }))
+        );
+    }
+
+    #[test]
+    fn turns_an_hours_small_calories_into_rounded_kilocalories() {
+        assert_eq!(
+            hour_of_activity().samples(INDIA).map(|samples| samples[2]),
+            Ok(hour_long(Measurement::ActiveEnergy { kilocalories: 46 }))
         );
     }
 
