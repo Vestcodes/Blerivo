@@ -1,6 +1,6 @@
 ---
 title: TouchGui
-description: Syncs steps, sleep and SpO2.
+description: Syncs steps, heart rate, sleep and SpO2.
 type: reference
 ---
 
@@ -9,12 +9,13 @@ Found in Noise Evolve 2, ColorFit Pulse 2 and other NoiseFit “evolve” watche
 ## What it syncs
 
 - Steps
+- Heart rate
 - Sleep
 - SpO2
 
 ## How a sync runs
 
-Exchange the MTU, read the device info and feature table, bind, set the clock, then pull the health history and end the sync.
+Exchange the MTU, read the device info and feature table, bind, set the clock, then pull the health history and end the sync. The watch hands over today's heart rate, steps and sleep, then each stored day of heart rate, steps and sleep, then SpO2.
 
 ## Constructor
 
@@ -25,5 +26,8 @@ WatchSession::touchgui(settings, saved_state)
 It takes only `settings` and `saved_state`.
 
 ## Limits
+
+- Heart rate samples are single readings, not slots: each counts its minutes from the previous sample, and the first counts from the minute the day record starts at. Readings of 0 are dropped but their minutes still count. The vendor leaves that starting minute unconfirmed until a capture shows it.
+- The sync reads at most the stored days the configuration allows for each type.
 
 No platform limits are documented yet.
