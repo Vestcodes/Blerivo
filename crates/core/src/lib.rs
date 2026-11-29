@@ -16,6 +16,7 @@ pub mod qc_ring;
 pub mod readings;
 pub mod sma;
 pub mod time;
+pub mod touchgui;
 pub mod wiiteer;
 pub mod yc_ute;
 pub mod zh_apricot;
