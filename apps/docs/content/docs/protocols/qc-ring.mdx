@@ -1,6 +1,6 @@
 ---
 title: QC ring
-description: Syncs steps, active energy, sleep, heart rate, temperature and SpO2.
+description: Syncs steps, distance, active energy, sleep, heart rate, temperature, SpO2 and stress.
 type: reference
 ---
 
@@ -9,15 +9,17 @@ Found in the boAt Smart Ring Active and other QRing rings. Brand names describe 
 ## What it syncs
 
 - Steps
+- Distance
 - Active energy
 - Sleep
 - Heart rate
 - Temperature
 - SpO2
+- Stress
 
 ## How a sync runs
 
-Subscribe, send the bind-success frame, set the clock, then pull the history.
+Subscribe, send the bind-success frame, set the clock, then pull the history. Stress comes last, for the days the history covers (at most 7), when the ring reports stress support.
 
 ## Constructor
 
@@ -30,7 +32,10 @@ It takes only `settings` and `saved_state`.
 ## Limits
 
 - Active energy comes from the same quarter-hour records as steps, converted from thousandths of a kilocalorie to joules, rounded once to the nearest joule.
-- Distance is not synced: the history does not state its unit.
-- Stress history is not synced: the ring's reply gives its interval as "named range, default 30; minutes inferred from the 48-a-day formatter" and never says where the first sample falls in the day, so the sample times are not settled. Stress is only read live.
+- Distance comes from the same quarter-hour records, in metres as the ring sends it.
+- Stress is read for each day from the ring's 30-minute slots, counted from local midnight of that day. The vendor app
+  lays them out that way although the reply's interval byte is never read. A score of 0 means no reading and is
+  skipped, as is a score above 100.
+- Heart-rate variability is not synced: its unit and method are not stated.
 
 No platform limits are documented yet.
