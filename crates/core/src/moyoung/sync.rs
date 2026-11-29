@@ -19,6 +19,10 @@ use super::sleep::{
     past_sleep_samples, sleep_samples, sleep_today_request,
 };
 use super::steps::{ActivityTotals, decode_slotted_totals, decode_today_activity};
+use super::temperature::{
+    TemperatureReply, TimingTemperatureState, decode_temperature_reply, half_day_temperatures,
+    timed_temperature_request, timing_temperature_state_request, todays_half_days,
+};
 use super::vitals::{
     Vital, VitalRecord, decode_breath_rate_records, decode_stress_records, vital_records_request,
 };
@@ -115,6 +119,8 @@ enum Fetch {
     Records(usize),
     Stress,
     BreathRate,
+    TemperatureState,
+    ScheduledTemperature(Vec<TemperaturePart>),
     Done,
 }
 
@@ -127,6 +133,7 @@ enum HeartRateForm {
 }
 
 type HeartRatePart = DayPart<Option<u8>>;
+type TemperaturePart = DayPart<Option<u16>>;
 
 enum Taken {
     Unanswered(Fetch),
@@ -222,6 +229,10 @@ impl Fetch {
             Fetch::Records(position) => frames(vec![records_query(*position)]),
             Fetch::Stress => frames(vec![stress_query()]),
             Fetch::BreathRate => frames(vec![breath_rate_query()]),
+            Fetch::TemperatureState => frames(vec![temperature_state_query()]),
+            Fetch::ScheduledTemperature(parts) => {
+                frames(vec![scheduled_temperature_query(next_index(parts))])
+            }
             Fetch::Done => Vec::new(),
         }
     }
@@ -239,6 +250,8 @@ impl Fetch {
             Fetch::Records(position) => take_records(position, reply, plan),
             Fetch::Stress => take_stress(reply, plan),
             Fetch::BreathRate => take_breath_rate(reply, plan),
+            Fetch::TemperatureState => take_temperature_state(reply),
+            Fetch::ScheduledTemperature(parts) => take_scheduled_temperature(parts, reply, plan),
             Fetch::Done => Ok(Taken::Unanswered(Fetch::Done)),
         }
     }
@@ -394,6 +407,45 @@ fn take_breath_rate(reply: &Frame, plan: Plan) -> Result<Taken, SessionError> {
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Taken::Answered {
         samples: samples.into_iter().flatten().collect(),
+        next: Fetch::TemperatureState,
+    })
+}
+
+/// The vendor app reads scheduled temperatures only while the watch has them switched on.
+fn take_temperature_state(reply: &Frame) -> Result<Taken, SessionError> {
+    let Some(state) = read_reply(vec![temperature_state_query()], reply)? else {
+        return Ok(Taken::Unanswered(Fetch::TemperatureState));
+    };
+    let next = match state {
+        TimingTemperatureState::Enabled => Fetch::ScheduledTemperature(Vec::new()),
+        TimingTemperatureState::NotAvailable | TimingTemperatureState::Disabled => Fetch::Done,
+    };
+    Ok(answered_without_samples(next))
+}
+
+/// Today's half days come as parts 0 and, after noon, 1; the series is cut at the current time.
+fn take_scheduled_temperature(
+    mut parts: Vec<TemperaturePart>,
+    reply: &Frame,
+    plan: Plan,
+) -> Result<Taken, SessionError> {
+    let query = vec![scheduled_temperature_query(next_index(&parts))];
+    let Some(part) = read_reply(query, reply)? else {
+        return Ok(Taken::Unanswered(Fetch::ScheduledTemperature(parts)));
+    };
+    parts.push(part);
+    if parts.len() < todays_half_days(plan.clock.minute()) {
+        return Ok(answered_without_samples(Fetch::ScheduledTemperature(parts)));
+    }
+    let today = plan.clock.day(TODAY.into());
+    let samples = parts
+        .iter()
+        .map(|part| half_day_temperatures(part, plan.clock.minute()).samples(today))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Taken::Answered {
+        samples: plan
+            .clock
+            .until_now(samples.into_iter().flatten().collect())?,
         next: Fetch::Done,
     })
 }
@@ -477,6 +529,38 @@ fn breath_rate_query() -> Query<Vec<VitalRecord>> {
     Query {
         frame: vital_records_request(Vital::BreathRate),
         read: decode_breath_rate_records,
+    }
+}
+
+fn temperature_state_query() -> Query<TimingTemperatureState> {
+    Query {
+        frame: timing_temperature_state_request(),
+        read: timing_state,
+    }
+}
+
+fn timing_state(payload: &[u8]) -> Result<TimingTemperatureState, Error> {
+    match decode_temperature_reply(payload)? {
+        TemperatureReply::TimingState(state) => Ok(state),
+        _ => Err(Error::UnexpectedSubcommand {
+            subcommand: payload[0],
+        }),
+    }
+}
+
+fn scheduled_temperature_query(index: u8) -> Query<TemperaturePart> {
+    Query {
+        frame: timed_temperature_request(index).expect(PART_IN_RANGE),
+        read: timed_temperature_part,
+    }
+}
+
+fn timed_temperature_part(payload: &[u8]) -> Result<TemperaturePart, Error> {
+    match decode_temperature_reply(payload)? {
+        TemperatureReply::TimedPart(part) => Ok(part),
+        _ => Err(Error::UnexpectedSubcommand {
+            subcommand: payload[0],
+        }),
     }
 }
 
@@ -809,12 +893,12 @@ mod tests {
     }
 
     #[test]
-    fn reads_breath_rates_and_finishes() {
+    fn reads_breath_rates_and_moves_to_the_scheduled_temperature_state() {
         let mut sync = sync_at(Fetch::BreathRate, 0);
         let breath_rate_16_at_08_00 = reply(0xB9, &[0x1A, 0x02, 0x07, 16, 0x00, 0x6B, 0x0B, 0x6B]);
 
         assert_eq!(
-            (sync.take(&breath_rate_16_at_08_00).ok(), sync.is_done()),
+            (sync.take(&breath_rate_16_at_08_00).ok(), sync.queries()),
             (
                 Some(Some(vec![Sample {
                     start: UnixSeconds(1_795_919_400),
@@ -823,7 +907,7 @@ mod tests {
                         breaths_per_minute: 16
                     },
                 }])),
-                true
+                vec![vec![0xFE, 0xEA, 0x10, 0x06, 0x3B, 0x03]]
             )
         );
     }
@@ -876,5 +960,101 @@ mod tests {
         let breath_rate = reply(0xB9, &[0x1A, 0x02, 0x07, 16, 0x00, 0x6B, 0x0B, 0x6B]);
 
         assert_eq!(sync.take(&breath_rate).ok(), Some(None));
+    }
+
+    fn temperature_sample(start: u32, deci_celsius: u16) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(start + 1_800),
+            measurement: Measurement::SkinTemperature { deci_celsius },
+        }
+    }
+
+    #[test]
+    fn asks_for_todays_first_half_day_once_scheduled_temperature_is_on() {
+        let mut sync = sync_at(Fetch::TemperatureState, 0);
+        answer(&mut sync, &[reply(0x3B, &[0x03, 0x01])]);
+
+        assert_eq!(
+            sync.queries(),
+            vec![vec![0xFE, 0xEA, 0x10, 0x07, 0x3B, 0x04, 0x00]]
+        );
+    }
+
+    #[test]
+    fn finishes_when_scheduled_temperature_is_off() {
+        let mut sync = sync_at(Fetch::TemperatureState, 0);
+        answer(&mut sync, &[reply(0x3B, &[0x03, 0x00])]);
+
+        assert!(sync.is_done());
+    }
+
+    #[test]
+    fn finishes_when_scheduled_temperature_is_not_available() {
+        let mut sync = sync_at(Fetch::TemperatureState, 0);
+        answer(&mut sync, &[reply(0x3B, &[0x03, 0xFF])]);
+
+        assert!(sync.is_done());
+    }
+
+    #[test]
+    fn ignores_a_measurement_result_while_waiting_for_the_state() {
+        let mut sync = sync_at(Fetch::TemperatureState, 0);
+
+        assert_eq!(
+            sync.take(&reply(0x3B, &[0x00, 0x6D, 0x01])).ok(),
+            Some(None)
+        );
+    }
+
+    #[test]
+    fn reads_this_mornings_temperatures_before_noon_and_finishes() {
+        let mut sync = sync_at(Fetch::ScheduledTemperature(Vec::new()), 0);
+        let part_0 = reply(0x3B, &[0x04, 0x00, 0x6D, 0x01, 0x6E, 0x01, 0x00, 0x00]);
+
+        assert_eq!(
+            (sync.take(&part_0).ok(), sync.is_done()),
+            (
+                Some(Some(vec![
+                    temperature_sample(1_795_890_600, 365),
+                    temperature_sample(1_795_892_400, 366),
+                ])),
+                true
+            )
+        );
+    }
+
+    #[test]
+    fn asks_for_this_morning_after_noon_and_cuts_the_afternoon_at_now() {
+        let mut sync = HistorySync {
+            plan: Plan {
+                clock: clock_at(14, 0),
+                history_days: HistoryDays::new(0),
+            },
+            fetch: Fetch::ScheduledTemperature(Vec::new()),
+        };
+        let afternoon_6_slots = reply(
+            0x3B,
+            &[
+                0x04, 0x00, 0x6D, 0x01, 0x6D, 0x01, 0x6D, 0x01, 0x6D, 0x01, 0x6D, 0x01, 0x6D, 0x01,
+            ],
+        );
+        let morning_367 = reply(0x3B, &[0x04, 0x01, 0x6F, 0x01]);
+        answer(&mut sync, &[afternoon_6_slots]);
+        let next_query = sync.queries();
+
+        assert_eq!(
+            (next_query, sync.take(&morning_367).ok()),
+            (
+                vec![vec![0xFE, 0xEA, 0x10, 0x07, 0x3B, 0x04, 0x01]],
+                Some(Some(vec![
+                    temperature_sample(1_795_933_800, 365),
+                    temperature_sample(1_795_935_600, 365),
+                    temperature_sample(1_795_937_400, 365),
+                    temperature_sample(1_795_939_200, 365),
+                    temperature_sample(1_795_890_600, 367),
+                ]))
+            )
+        );
     }
 }

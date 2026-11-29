@@ -677,6 +677,16 @@ mod tests {
                     0xFE, 0xEA, 0x10, 0x0D, 0xB9, 0x1A, 0x02, 0x07, 0x10, 0x00, 0x6B, 0x0B, 0x6B,
                 ],
             ),
+            reply(
+                "scheduled temperature state",
+                &[0xFE, 0xEA, 0x10, 0x07, 0x3B, 0x03, 0x01],
+            ),
+            reply(
+                "scheduled temperature 0",
+                &[
+                    0xFE, 0xEA, 0x10, 0x0B, 0x3B, 0x04, 0x00, 0x6D, 0x01, 0x6E, 0x01,
+                ],
+            ),
         ]);
         events
     }
@@ -833,6 +843,28 @@ mod tests {
     }
 
     #[test]
+    fn conversation_asks_for_the_scheduled_temperature_state_after_the_breath_rates() {
+        assert_eq!(
+            progress_after("breath rate records").map(|progress| progress.requests),
+            Some(vec![
+                write(&[0xFE, 0xEA, 0x20, 0x06, 0x3B, 0x03]),
+                pause(500)
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_this_morning_once_scheduled_temperature_is_on() {
+        assert_eq!(
+            progress_after("scheduled temperature state").map(|progress| progress.requests),
+            Some(vec![
+                write(&[0xFE, 0xEA, 0x20, 0x07, 0x3B, 0x04, 0x00]),
+                pause(500)
+            ])
+        );
+    }
+
+    #[test]
     fn conversation_keeps_to_the_0x35_form_once_it_answers() {
         assert_eq!(
             progress_after("scheduled 0").map(|progress| progress.requests),
@@ -860,9 +892,9 @@ mod tests {
     }
 
     #[test]
-    fn conversation_finishes_after_the_breath_rate_records() {
+    fn conversation_finishes_after_the_scheduled_temperatures() {
         assert_eq!(
-            progress_after("breath rate records")
+            progress_after("scheduled temperature 0")
                 .map(|progress| (progress.requests, progress.finished)),
             Some((Vec::new(), true))
         );
@@ -941,6 +973,16 @@ mod tests {
                     Measurement::RespiratoryRate {
                         breaths_per_minute: 16
                     }
+                ),
+                sample(
+                    1_795_890_600,
+                    1_795_892_400,
+                    Measurement::SkinTemperature { deci_celsius: 365 }
+                ),
+                sample(
+                    1_795_892_400,
+                    1_795_894_200,
+                    Measurement::SkinTemperature { deci_celsius: 366 }
                 ),
             ])
         );

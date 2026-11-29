@@ -126,6 +126,11 @@ fn timing_state(state: u8) -> TimingTemperatureState {
     }
 }
 
+/// Today holds the current half day, plus this morning once past noon.
+pub fn todays_half_days(now: MinuteOfDay) -> usize {
+    1 + usize::from(now.0 >= HALF_DAY_MINUTES)
+}
+
 /// Index 0 is the current half day and each index one half day earlier; `now` tells morning from afternoon.
 pub fn half_day_temperatures(part: &DayPart<Option<u16>>, now: MinuteOfDay) -> HalfDayTemperatures {
     let current_half = i16::from(now.0 >= HALF_DAY_MINUTES);
@@ -411,6 +416,14 @@ mod tests {
         assert_eq!(
             (half_day.days_ago, half_day.readings[0].starts_at),
             (1, MinuteOfDay(0))
+        );
+    }
+
+    #[test]
+    fn holds_one_half_day_before_noon_and_two_after() {
+        assert_eq!(
+            (todays_half_days(NINE_AM), todays_half_days(TWO_PM)),
+            (1, 2)
         );
     }
 
