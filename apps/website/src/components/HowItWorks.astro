@@ -4,27 +4,27 @@ import SectionHead from './SectionHead.astro';
 const hops = [
   {
     title: 'The watch',
-    text: 'A Noise, boAt or Fire-Boltt watch built on one of the OEM platforms Blerivo decodes, speaking that platform’s protocol.',
-    caption: 'Advertisement',
-    value: 'service data FEEA',
-  },
-  {
-    title: 'Your phone or gateway',
-    text: 'Your app or a gateway holds the Bluetooth link and passes the raw notification bytes to Blerivo.',
-    caption: 'Notification',
+    text: 'A Noise, boAt or Fire-Boltt watch built on one of the OEM platforms Blerivo speaks.',
+    caption: 'Notified',
     value: 'FE EA 10 0A 35 00 48 4A 00 4C',
   },
   {
-    title: 'Blerivo core',
-    text: 'Identifies the platform, assembles the frame and decodes it into typed readings, with no radio code inside.',
-    caption: 'Decoded',
-    value: 'HeartRate { bpm: 72 }',
+    title: 'Your app',
+    text: 'Holds the Bluetooth link, runs one request at a time and reports every completion and notification.',
+    caption: 'handle(event)',
+    value: 'Event::Notified { … }',
   },
   {
-    title: 'Your app or FHIR',
-    text: 'Samples in absolute time, in one shape for every brand. Export to FHIR R4 Observations is planned.',
+    title: 'Blerivo session',
+    text: 'Says what to send next and turns each reply into typed readings, with no radio code inside.',
+    caption: 'Progress',
+    value: 'requests · samples · finished',
+  },
+  {
+    title: 'Your store',
+    text: 'Keeps the samples and the saved state for the next sync, and merges sources into one timeline.',
     caption: 'Sample · IST',
-    value: '00:00–00:05 · 72 bpm',
+    value: 'HeartRate { bpm: 72 }',
   },
 ];
 ---
@@ -34,7 +34,7 @@ const hops = [
     <SectionHead
       tagline="How it works"
       title="From the wrist to your record in four hops"
-      text="Blerivo sits between the radio and your database and does the part nobody wants to rebuild: knowing what each watch’s bytes mean. The bytes below are illustrative."
+      text="Sessions are sans-IO: Blerivo never touches the radio. Your app moves the bytes, and the session knows what each watch expects and what its replies mean. The bytes below are illustrative."
       layout="split"
     />
   </div>

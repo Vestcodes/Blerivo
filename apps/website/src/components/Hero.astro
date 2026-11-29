@@ -11,12 +11,12 @@ const chips = [
 ];
 
 const steps = [
-  { label: 'Identify', result: 'MoyoungV2' },
-  { label: 'Assemble frame', result: '10 bytes' },
-  { label: 'Heart rate', result: '72 bpm' },
+  { label: 'Connected', result: 'Subscribe' },
+  { label: 'Bind and set the clock', result: 'Write' },
+  { label: 'Pull the history', result: 'Samples' },
 ];
 
-const outputs = ['Your app', 'Your database', 'FHIR R4 · planned'];
+const outputs = ['Readings', 'Saved state', 'merge'];
 
 const traits: { icon: IconName; label: string }[] = [
   { icon: 'code', label: 'Open source' },
@@ -38,8 +38,9 @@ const traits: { icon: IconName; label: string }[] = [
       <div class="copy">
         <h1 class="heading-1">The open connectivity layer for the watches India wears</h1>
         <p class="muted">
-          Blerivo talks over Bluetooth to the handful of OEM platforms inside India’s popular smartwatches, reads vendor
-          APIs and health platforms, and gives your app one vendor-agnostic data model.
+          Blerivo speaks the protocols of {platforms.length} OEM watch platforms behind India’s popular smartwatches.
+          Your app does the Bluetooth; Blerivo says what to send and turns every reply into one vendor-agnostic set of
+          readings.
         </p>
       </div>
       <div class="buttons">
@@ -48,19 +49,19 @@ const traits: { icon: IconName; label: string }[] = [
       </div>
     </div>
 
-    <div class="stage cloud" role="img" aria-label="A Moyoung V2 watch decoded by Blerivo into a 72 bpm heart-rate sample">
+    <div class="stage cloud" role="img" aria-label="A Blerivo session telling the app what to send to a Moyoung V2 watch and turning the replies into readings">
       <ul class="chips">
         {chips.map((chip) => <li class="chip">{chip}</li>)}
       </ul>
-      <p class="glass-pill">Bluetooth LE</p>
+      <p class="glass-pill">Your app runs the Bluetooth</p>
       <div class="ui-card trace">
         <div class="where">
-          <p class="caption">Device</p>
+          <p class="caption">WatchSession</p>
           <p class="place">
-            Moyoung V2 watch<span class="divider"></span>IST
+            moyoung<span class="divider"></span>handle(event)
           </p>
         </div>
-        <p class="caption head"><span>Step</span><span>Result</span></p>
+        <p class="caption head"><span>Event</span><span>Next</span></p>
         <ul class="rows">
           {
             steps.map((step, index) => (
@@ -75,7 +76,7 @@ const traits: { icon: IconName; label: string }[] = [
           }
         </ul>
       </div>
-      <p class="glass-pill">Typed samples</p>
+      <p class="glass-pill">Progress</p>
       <ul class="outputs">
         {outputs.map((output) => <li class="glass-pill">{output}</li>)}
       </ul>

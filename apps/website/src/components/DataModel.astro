@@ -9,6 +9,7 @@ const measurements: { icon: IconName; name: string; unit: string }[] = [
   { icon: 'moon', name: 'Sleep stage', unit: 'awake · light · deep · REM' },
   { icon: 'drop', name: 'Blood oxygen', unit: 'SpO2 %' },
   { icon: 'thermometer', name: 'Skin temperature', unit: '0.1 °C' },
+  { icon: 'gauge', name: 'Blood pressure', unit: 'mmHg' },
 ];
 ---
 
@@ -17,7 +18,7 @@ const measurements: { icon: IconName; name: string; unit: string }[] = [
     <SectionHead
       tagline="One data model"
       title="Every reading leaves Blerivo in the same shape"
-      text="A Sample is a start, an end and one measurement, in absolute time with the watch’s UTC offset applied. Support another platform later and your code stays the same."
+      text="A Sample is a start, an end and one measurement in absolute time, whichever watch sent it. merge then joins one person’s samples from several watches, Health Connect and Apple Health without counting anything twice."
       action={{ href: links.readings, label: 'Read the types' }}
       layout="centered"
     />
@@ -74,7 +75,7 @@ const measurements: { icon: IconName; name: string; unit: string }[] = [
 
   @media (width >= 64rem) {
     .tiles {
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: repeat(6, minmax(0, 1fr));
     }
 
     li {
