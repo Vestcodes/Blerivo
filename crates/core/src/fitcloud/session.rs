@@ -93,6 +93,19 @@ impl FitCloudSession {
                 Ok((Step::Finished, finished()))
             }
             (
+                Step::Syncing(mut history),
+                Event::Notified {
+                    characteristic,
+                    value,
+                },
+            ) if characteristic == REPLIES
+                && history.is_receiving_raw_stream()
+                && self.link.is_raw_data(&value) =>
+            {
+                history.take_raw_stream(&value)?;
+                unchanged(Step::Syncing(history))
+            }
+            (
                 step,
                 Event::Notified {
                     characteristic,
@@ -125,14 +138,12 @@ impl FitCloudSession {
             .chain(progress.requests)
             .collect();
         if self.is_closed(&step, &requests) {
-            let samples = progress.samples;
-            return Ok((
-                Step::Finished,
-                Progress {
-                    samples,
-                    ..finished()
-                },
-            ));
+            let progress = Progress {
+                requests,
+                finished: true,
+                ..progress
+            };
+            return Ok((Step::Finished, progress));
         }
         Ok((
             step,
@@ -152,6 +163,7 @@ impl FitCloudSession {
                 let (next, progress) = self.take_packet(step, packet)?;
                 gathered.requests.extend(progress.requests);
                 gathered.samples.extend(progress.samples);
+                gathered.ecg_recordings.extend(progress.ecg_recordings);
                 Ok((next, gathered))
             })
     }
@@ -212,6 +224,7 @@ impl FitCloudSession {
         let progress = Progress {
             requests: self.link.send(answered.packets)?,
             samples: answered.samples,
+            ecg_recordings: answered.ecg_recordings,
             ..Progress::default()
         };
         if history.is_done() {
@@ -268,7 +281,7 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::readings::{Measurement, Sample, SleepStage};
+    use crate::readings::{EcgRecording, Measurement, Sample, SleepStage};
     use crate::session::Uuid;
     use crate::time::UnixSeconds;
 
@@ -673,8 +686,14 @@ mod tests {
 
     /// Plays the whole conversation; an error ends it and names the event that caused it.
     fn converse() -> Result<Vec<(&'static str, Progress)>, String> {
+        converse_with(conversation_events())
+    }
+
+    fn converse_with(
+        events: Vec<(&'static str, Event)>,
+    ) -> Result<Vec<(&'static str, Progress)>, String> {
         let mut session = FitCloudSession::new(config(AuthMode::Login));
-        conversation_events()
+        events
             .into_iter()
             .map(|(label, event)| {
                 session
@@ -686,7 +705,14 @@ mod tests {
     }
 
     fn progress_after(label: &str) -> Option<Progress> {
-        converse()
+        progress_in(converse(), label)
+    }
+
+    fn progress_in(
+        transcript: Result<Vec<(&'static str, Progress)>, String>,
+        label: &str,
+    ) -> Option<Progress> {
+        transcript
             .ok()?
             .into_iter()
             .find(|(event, _)| *event == label)
@@ -885,6 +911,111 @@ mod tests {
                 at(1_795_922_100, stress(100)),
                 at(1_795_921_500, heart_rate(80)),
             ])
+        );
+    }
+
+    const CONFIG_WITH_ECG: &str = concat!(
+        "ab00002e13fc0002020021002911270000000000000000002000000000000000",
+        "00000000000000000000000000000000000000000000",
+    );
+
+    /// A watch with only the ECG feature: steps and sleep, then the stored ECG streamed raw.
+    fn ecg_conversation_events() -> Vec<(&'static str, Event)> {
+        let watch = |label, frame| (label, notified(frame));
+        let ack = |label, sequence| (label, watch_ack(sequence));
+        vec![
+            (
+                "connected",
+                Event::Connected {
+                    characteristics: vec![COMMANDS, REPLIES],
+                },
+            ),
+            ("mtu", Event::MtuChanged { mtu: 247 }),
+            ("subscribed", Event::Subscribed(REPLIES)),
+            ack("login taken", 1),
+            watch("login result", LOGIN_RESULT),
+            ack("sdk functions taken", 2),
+            ack("config query taken", 3),
+            watch("config", CONFIG_WITH_ECG),
+            ack("extra firmware query taken", 4),
+            ack("clock taken", 5),
+            ack("size query taken", 6),
+            watch("size", "ab00000900a90003050006000400000100"),
+            ack("sync check taken", 7),
+            watch("sync allowed", "ab00000963510004020038000400000000"),
+            ack("steps query taken", 8),
+            watch("steps start", "ab00000950b80005050007000400000000"),
+            watch("steps end", "ab00000950470006050008000400000000"),
+            ack("steps accepted", 9),
+            ack("sleep query taken", 10),
+            watch("sleep start", "ab00000950b80007050007000400000000"),
+            watch("sleep end", "ab00000950470008050008000400000000"),
+            ack("sleep accepted", 11),
+            ack("ecg query taken", 12),
+            watch("ecg start", "ab0000099439000905000700040000000e"),
+            watch("ecg data begins", "0003357d01fe0004"),
+            watch("ecg data ends", "08000000ffff"),
+            watch("ecg end", "ab00000994c6000a05000800040000000e"),
+            ack("ecg accepted", 13),
+        ]
+    }
+
+    fn ecg_progress_after(label: &str) -> Option<Progress> {
+        progress_in(converse_with(ecg_conversation_events()), label)
+    }
+
+    #[test]
+    fn ecg_conversation_asks_for_the_stored_ecg_once_the_sleep_is_accepted() {
+        assert_eq!(
+            ecg_progress_after("sleep accepted").map(|progress| progress.requests),
+            Some(vec![write("ab000006fb41000c050001000107")])
+        );
+    }
+
+    #[test]
+    fn ecg_conversation_takes_unframed_notifications_as_stream_data() {
+        assert_eq!(
+            ["ecg data begins", "ecg data ends"].map(ecg_progress_after),
+            [Some(Progress::default()), Some(Progress::default())]
+        );
+    }
+
+    #[test]
+    fn ecg_conversation_accepts_the_stream_once_its_end_frame_arrives() {
+        assert_eq!(
+            ecg_progress_after("ecg end").map(|progress| progress.requests),
+            Some(vec![
+                write("ab1000000000000a"),
+                write("ab000006050a000d050020000100"),
+            ])
+        );
+    }
+
+    #[test]
+    fn ecg_conversation_hands_over_the_stored_recording() {
+        let recordings = converse_with(ecg_conversation_events()).map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.ecg_recordings)
+                .collect::<Vec<_>>()
+        });
+
+        assert_eq!(
+            recordings,
+            Ok(vec![EcgRecording {
+                start: UnixSeconds(1_795_921_200),
+                sample_rate_hz: 250,
+                raw_samples: vec![2_048, 0, 65_535],
+                microvolts_per_unit: None,
+            }])
+        );
+    }
+
+    #[test]
+    fn ecg_conversation_finishes_once_the_verdict_is_acknowledged() {
+        assert_eq!(
+            ecg_progress_after("ecg accepted").map(|progress| progress.finished),
+            Some(true)
         );
     }
 }

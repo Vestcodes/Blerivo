@@ -204,6 +204,11 @@ pub struct FrameReceiver {
 }
 
 impl FrameReceiver {
+    /// A frame has started and waits for the rest of its bytes.
+    pub fn is_assembling(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     pub fn push(
         &mut self,
         key: &SessionKey,

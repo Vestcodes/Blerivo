@@ -1,11 +1,11 @@
 use super::{
-    BloodPressureRecord, HeartRateRecord, MeasuredBloodPressure, MeasuredTemperature,
+    BloodPressureRecord, EcgRecord, HeartRateRecord, MeasuredBloodPressure, MeasuredTemperature,
     MeasuredValue, RecordTime, RespirationRecord, SleepChange, SleepSlot, Spo2Record, StepRecord,
     StressRecord, TemperatureRecord,
 };
 use crate::readings::{
-    InstantOutOfRange, Measurement, Sample, blood_pressure_reading, divide_rounding_half_up,
-    instant_sample, joules_from_calories,
+    EcgRecording, InstantOutOfRange, Measurement, Sample, blood_pressure_reading,
+    divide_rounding_half_up, instant_sample, joules_from_calories,
 };
 use crate::time::{UnixSeconds, UtcOffset};
 
@@ -262,6 +262,24 @@ fn skin_temperature(centi_celsius: i16) -> Option<Measurement> {
     })
 }
 
+/// Stored ECG (type 7) in the watch's raw units; the facts give no scale.
+pub fn ecg_recordings(
+    records: &[EcgRecord],
+    offset: UtcOffset,
+) -> Result<Vec<EcgRecording>, InstantOutOfRange> {
+    records
+        .iter()
+        .map(|record| {
+            Ok(EcgRecording {
+                start: record.start.instant(offset).ok_or(InstantOutOfRange)?,
+                sample_rate_hz: record.sample_rate_hz(),
+                raw_samples: record.samples.iter().copied().map(i32::from).collect(),
+                microvolts_per_unit: None,
+            })
+        })
+        .collect()
+}
+
 fn record_sample(
     at: RecordTime,
     offset: UtcOffset,
@@ -304,6 +322,25 @@ mod tests {
         minute: 30,
         second: 15,
     };
+
+    #[test]
+    fn dates_a_stored_ecg_by_its_block_start_in_local_time() {
+        let record = EcgRecord {
+            start: at(23 * 60),
+            sample_interval_ms: 4,
+            samples: vec![2_048, 0, 65_535],
+        };
+
+        assert_eq!(
+            ecg_recordings(&[record], INDIA),
+            Ok(vec![EcgRecording {
+                start: NOVEMBER_28_2026_AT_23_00,
+                sample_rate_hz: 250,
+                raw_samples: vec![2_048, 0, 65_535],
+                microvolts_per_unit: None,
+            }])
+        );
+    }
 
     fn instant(at: UnixSeconds, measurement: Measurement) -> Sample {
         Sample {

@@ -17,6 +17,8 @@ pub(super) const REPLIES: Characteristic = Characteristic {
 };
 const FIRST_SEQUENCE: SequenceId = SequenceId(1);
 const MOST_ATTEMPTS: u8 = 3;
+/// The plain header of the 9-byte 05/08 frame that ends a raw stream: magic, no flags, length 9.
+const RAW_STREAM_END_HEADER: [u8; 4] = [0xAB, 0x00, 0x00, 0x09];
 
 /// The FF02/FF03 transport: one phone frame at a time until the watch acknowledges it, and an acknowledgement for
 /// every watch frame.
@@ -77,6 +79,12 @@ impl Link {
 
     pub(super) fn is_idle(&self) -> bool {
         self.in_flight.is_none() && self.waiting.is_empty()
+    }
+
+    /// While the watch streams raw, a notification is stream data unless it continues a frame or opens the
+    /// frame that ends the stream.
+    pub(super) fn is_raw_data(&self, notification: &[u8]) -> bool {
+        !self.receiver.is_assembling() && !notification.starts_with(&RAW_STREAM_END_HEADER)
     }
 
     /// A notification that does not complete a valid frame is dropped.
@@ -198,6 +206,27 @@ mod tests {
     fn link() -> Link {
         let address = MacAddress([0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC]);
         Link::new(SessionKey::new(&UserId::new("noise-user-1234"), address))
+    }
+
+    const RAW_STREAM_END_FRAME: &str = "ab00000994c6000a05000800040000000e";
+
+    #[test]
+    fn takes_a_notification_as_raw_stream_data() {
+        assert!(link().is_raw_data(&hex("0003357d01fe0004")));
+    }
+
+    #[test]
+    fn takes_the_plain_frame_that_ends_a_raw_stream_as_no_raw_data() {
+        assert!(!link().is_raw_data(&hex(RAW_STREAM_END_FRAME)));
+    }
+
+    #[test]
+    fn keeps_the_rest_of_a_split_frame_out_of_the_raw_stream() {
+        let mut link = link();
+        let (header, payload) = RAW_STREAM_END_FRAME.split_at(16);
+        let _ = link.receive(&hex(header));
+
+        assert!(!link.is_raw_data(&hex(payload)));
     }
 
     fn watch_ack(flags: u8, sequence: u8) -> Vec<u8> {

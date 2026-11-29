@@ -4,6 +4,9 @@ use crate::readings::SleepStage;
 use crate::time::LocalDateTime;
 
 const BLOCK_HEADER_LENGTH: usize = 8;
+const ECG_SAMPLE_LENGTH: usize = 2;
+const MILLISECONDS_PER_SECOND: u16 = 1_000;
+const UNSET_INTERVAL_SAMPLE_RATE_HZ: u16 = 100;
 const BYTE_RECORD_LENGTH: usize = 1;
 const TIMED_SLEEP_RECORD_LENGTH: usize = 5;
 pub(super) const MEASURED_RECORD_LENGTH: usize = 5;
@@ -360,11 +363,48 @@ fn i16_at(record: &[u8], offset: usize) -> i16 {
     i16::from_be_bytes([record[offset], record[offset + 1]])
 }
 
+/// One stored ECG: a single channel of u16 samples, the first at `start` and one every `sample_interval_ms`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EcgRecord {
+    pub start: RecordTime,
+    pub sample_interval_ms: u16,
+    /// Raw, with no scale in the facts; the vendor SDK drops zeros, which may mark missing samples.
+    pub samples: Vec<u16>,
+}
+
+impl EcgRecord {
+    /// Whole hertz as the vendor SDK works it out: 1000 / interval, or 100 when the interval is 0.
+    pub fn sample_rate_hz(&self) -> u16 {
+        MILLISECONDS_PER_SECOND
+            .checked_div(self.sample_interval_ms)
+            .unwrap_or(UNSET_INTERVAL_SAMPLE_RATE_HZ)
+    }
+}
+
+/// ECG history (type 7): every block is one recording; an empty block is none.
+pub fn decode_ecg_history(stream: &[u8]) -> Result<Vec<EcgRecord>, Error> {
+    Ok(blocks(stream, ECG_SAMPLE_LENGTH)?
+        .into_iter()
+        .filter(|(_, samples)| !samples.is_empty())
+        .map(|(header, samples)| EcgRecord {
+            start: header.start,
+            sample_interval_ms: header.interval,
+            samples: samples
+                .as_chunks::<ECG_SAMPLE_LENGTH>()
+                .0
+                .iter()
+                .map(|bytes| u16::from_be_bytes(*bytes))
+                .collect(),
+        })
+        .collect())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct BlockHeader {
     count: u16,
     start: RecordTime,
-    interval_minutes: u16,
+    /// Minutes between records; milliseconds per sample in an ECG block.
+    interval: u16,
 }
 
 impl BlockHeader {
@@ -372,7 +412,7 @@ impl BlockHeader {
     fn record_times(self) -> impl Iterator<Item = RecordTime> {
         (0..u32::from(self.count)).map(move |index| RecordTime {
             date: self.start.date,
-            minutes: self.start.minutes + index * u32::from(self.interval_minutes),
+            minutes: self.start.minutes + index * u32::from(self.interval),
         })
     }
 }
@@ -432,7 +472,7 @@ fn block_header(bytes: &[u8]) -> Result<(BlockHeader, &[u8]), Error> {
     let header = BlockHeader {
         count: u16::from_be_bytes([count_high, count_low]),
         start: record_time([date_high, date_low], [minute_high, minute_low]),
-        interval_minutes: u16::from_be_bytes([interval_high, interval_low]),
+        interval: u16::from_be_bytes([interval_high, interval_low]),
     };
     Ok((header, rest))
 }
@@ -560,6 +600,37 @@ mod tests {
                 minimum: 8
             })
         );
+    }
+
+    fn ecg_record(sample_interval_ms: u16) -> EcgRecord {
+        EcgRecord {
+            start: at(NOVEMBER_29_2026, 510),
+            sample_interval_ms,
+            samples: vec![2_048, 0, 65_535],
+        }
+    }
+
+    #[test]
+    fn reads_each_ecg_block_as_one_recording_of_big_endian_samples() {
+        assert_eq!(
+            decode_ecg_history(&hex("0003357d01fe000408000000ffff")),
+            Ok(vec![ecg_record(4)])
+        );
+    }
+
+    #[test]
+    fn skips_an_empty_ecg_block() {
+        assert_eq!(decode_ecg_history(&hex("0000357d01fe0004")), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn rates_an_ecg_by_its_milliseconds_per_sample() {
+        assert_eq!(ecg_record(4).sample_rate_hz(), 250);
+    }
+
+    #[test]
+    fn rates_an_ecg_without_an_interval_at_100_hz() {
+        assert_eq!(ecg_record(0).sample_rate_hz(), 100);
     }
 
     #[test]
