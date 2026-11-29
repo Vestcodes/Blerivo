@@ -5,8 +5,10 @@ mod error;
 mod fields;
 mod frame;
 mod health;
+mod link;
 mod live;
 mod records;
+mod session;
 
 pub use commands::{
     BINDING, Battery, BatteryStatus, BindOutcome, BindReply, CONNECT_STATUS, DEVICE, DeviceInfo,
@@ -36,3 +38,4 @@ pub use records::{
     decode_offset_values, decode_series_head, decode_sleep_head, decode_sleep_items,
     decode_spo2_head, decode_spo2_pulse_items,
 };
+pub use session::{CreekSession, SessionConfig, UserId};

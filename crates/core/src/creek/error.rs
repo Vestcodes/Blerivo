@@ -1,5 +1,6 @@
 use std::fmt;
 
+use super::BindOutcome;
 use crate::protobuf;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,6 +18,9 @@ pub enum Error {
     ChunkTooShort { length: usize },
     RecordTooShort { length: usize, minimum: usize },
     InvalidItemLength { length: usize, item_length: usize },
+    MissingCharacteristic { contains: &'static str },
+    BindRefused { outcome: BindOutcome },
+    TransferSizeTooSmall { transfer_size: u32 },
 }
 
 impl fmt::Display for Error {
@@ -80,6 +84,17 @@ impl fmt::Display for Error {
                     "{length} bytes are not whole {item_length}-byte items"
                 )
             }
+            Error::MissingCharacteristic { contains } => write!(
+                formatter,
+                "no characteristic of service 0x0FF0 has {contains} in its UUID"
+            ),
+            Error::BindRefused { outcome } => {
+                write!(formatter, "the watch refused the bind: {outcome:?}")
+            }
+            Error::TransferSizeTooSmall { transfer_size } => write!(
+                formatter,
+                "transfer size {transfer_size} leaves no room for the packet header"
+            ),
         }
     }
 }
