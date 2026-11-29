@@ -1,12 +1,14 @@
 use super::link::{COMMANDS, Inbound, Link, REPLIES};
 use super::packet::answer;
+use super::sync::HistorySync;
 use super::{
-    Error, Feature, MacAddress, Packet, SessionKey, UserId, bind_request, config_request,
-    decode_bind_result, decode_device_info, decode_login_result, extra_firmware_request,
-    is_extra_firmware_reply, login_request, sdk_functions_request, set_time_request,
+    DeviceInfo, Error, Feature, MacAddress, Packet, SessionKey, UserId, bind_request,
+    config_request, decode_bind_result, decode_device_info, decode_login_result,
+    extra_firmware_request, is_extra_firmware_reply, login_request, sdk_functions_request,
+    set_time_request,
 };
 use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError};
-use crate::time::LocalDateTime;
+use crate::time::{LocalDateTime, UtcOffset};
 
 const SHORT_UUID_SHIFT: u32 = 96;
 const REQUESTED_MTU: u16 = 515;
@@ -39,6 +41,8 @@ impl AuthMode {
 pub struct SessionConfig {
     /// The phone's local wall-clock time; the watch keeps no time zone.
     pub now: LocalDateTime,
+    /// The offset in force now; the watch records local time, so history is read at this offset.
+    pub offset: UtcOffset,
     /// The app's account id, which the watch stores when bound.
     pub user_id: UserId,
     /// The watch's address, which with the user id keys the encryption the watch may switch on.
@@ -46,7 +50,8 @@ pub struct SessionConfig {
     pub auth: AuthMode,
 }
 
-/// One FitCloud connect: bind or log in, announce the SDK functions, read the features, then set the clock.
+/// One FitCloud history sync: bind or log in, announce the SDK functions, read the features, set the clock, then
+/// pull the history.
 pub struct FitCloudSession {
     config: SessionConfig,
     link: Link,
@@ -58,7 +63,8 @@ enum Step {
     ExchangingMtu,
     Authenticating,
     ReadingDeviceInfo,
-    ReadingExtraFirmware,
+    ReadingExtraFirmware(DeviceInfo),
+    Syncing(HistorySync),
     /// Waits until the watch has acknowledged every frame and the last write is done.
     Closing,
     Finished,
@@ -107,22 +113,47 @@ impl FitCloudSession {
         Ok((Step::Authenticating, requesting(requests)))
     }
 
-    /// Every packet of a watch frame goes to the step in turn.
+    /// The link's acknowledgements go out before whatever the frame's packets call for.
     fn receive(&mut self, step: Step, notification: &[u8]) -> Advance {
         let Inbound {
-            mut requests,
+            requests: acknowledgements,
             packets,
         } = self.link.receive(notification)?;
-        let mut step = step;
-        for packet in &packets {
-            let (next, progress) = self.take_packet(step, packet)?;
-            step = next;
-            requests.extend(progress.requests);
-        }
+        let (step, progress) = self.take_packets(step, &packets)?;
+        let requests: Vec<Request> = acknowledgements
+            .into_iter()
+            .chain(progress.requests)
+            .collect();
         if self.is_closed(&step, &requests) {
-            return Ok((Step::Finished, finished()));
+            let samples = progress.samples;
+            return Ok((
+                Step::Finished,
+                Progress {
+                    samples,
+                    ..finished()
+                },
+            ));
         }
-        Ok((step, requesting(requests)))
+        Ok((
+            step,
+            Progress {
+                requests,
+                ..progress
+            },
+        ))
+    }
+
+    /// A watch frame may carry several packets; each goes to the step in turn.
+    fn take_packets(&mut self, step: Step, packets: &[Packet]) -> Advance {
+        let start = (step, Progress::default());
+        packets
+            .iter()
+            .try_fold(start, |(step, mut gathered), packet| {
+                let (next, progress) = self.take_packet(step, packet)?;
+                gathered.requests.extend(progress.requests);
+                gathered.samples.extend(progress.samples);
+                Ok((next, gathered))
+            })
     }
 
     fn is_closed(&self, step: &Step, requests: &[Request]) -> bool {
@@ -133,7 +164,10 @@ impl FitCloudSession {
         match step {
             Step::Authenticating => self.authenticated(packet),
             Step::ReadingDeviceInfo => self.identified(packet),
-            Step::ReadingExtraFirmware if is_extra_firmware_reply(packet) => self.set_clock(),
+            Step::ReadingExtraFirmware(device) if is_extra_firmware_reply(packet) => {
+                self.set_clock_then_sync(device)
+            }
+            Step::Syncing(history) => self.take_history(history, packet),
             step => unchanged(step),
         }
     }
@@ -155,16 +189,35 @@ impl FitCloudSession {
         };
         let mut requests = self.link.send(vec![extra_firmware_request()])?;
         if device.supports(Feature::EXTRA_FIRMWARE) {
-            return Ok((Step::ReadingExtraFirmware, requesting(requests)));
+            return Ok((Step::ReadingExtraFirmware(device), requesting(requests)));
         }
-        let (step, progress) = self.set_clock()?;
+        let (step, progress) = self.set_clock_then_sync(device)?;
         requests.extend(progress.requests);
         Ok((step, requesting(requests)))
     }
 
-    fn set_clock(&mut self) -> Advance {
-        let requests = self.link.send(vec![set_time_request(self.config.now)?])?;
-        Ok((Step::Closing, requesting(requests)))
+    /// The vendor app sets the clock before every sync.
+    fn set_clock_then_sync(&mut self, device: DeviceInfo) -> Advance {
+        let history = HistorySync::new(device, self.config.offset);
+        let mut packets = vec![set_time_request(self.config.now)?];
+        packets.extend(history.queries());
+        let requests = self.link.send(packets)?;
+        Ok((Step::Syncing(history), requesting(requests)))
+    }
+
+    fn take_history(&mut self, mut history: HistorySync, packet: &Packet) -> Advance {
+        let Some(answered) = history.take(packet)? else {
+            return unchanged(Step::Syncing(history));
+        };
+        let progress = Progress {
+            requests: self.link.send(answered.packets)?,
+            samples: answered.samples,
+            finished: false,
+        };
+        if history.is_done() {
+            return Ok((Step::Closing, progress));
+        }
+        Ok((Step::Syncing(history), progress))
     }
 }
 
@@ -215,7 +268,9 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::readings::{Measurement, Sample, SleepStage};
     use crate::session::Uuid;
+    use crate::time::UnixSeconds;
 
     const LOGIN_RESULT: &str = "ab00000653040001030014000100";
     const REFUSED_LOGIN_RESULT: &str = "ab00000693c50001030014000101";
@@ -226,6 +281,10 @@ mod tests {
     const CONFIG_WITH_EXTRA_FIRMWARE: &str = concat!(
         "ab00003415ff0002020021002f112d0000000000000000000000000000000000",
         "00000000000000000000000000000000000000000006000000000001",
+    );
+    const CONFIG_WITH_HISTORY: &str = concat!(
+        "ab000032857c0002020021002d112b0000000000000040000300000000000000",
+        "0000000000000000000000000000000000000000000400000010",
     );
     const EXTRA_FIRMWARE_REPLY: &str = "ab000008e24600030200e8000301010a";
     const SET_TIME: &str = "ab000009dde7000502000100046afa878f";
@@ -247,6 +306,7 @@ mod tests {
                 minute: 30,
                 second: 15,
             },
+            offset: UtcOffset { minutes: 330 },
             user_id: UserId::new("noise-user-1234"),
             address: MacAddress([0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC]),
             auth,
@@ -460,24 +520,6 @@ mod tests {
     }
 
     #[test]
-    fn finishes_once_the_watch_acknowledges_the_clock() {
-        let events = plus(
-            logged_in(),
-            [
-                notified(CONFIG_WITHOUT_FEATURES),
-                watch_ack(4),
-                Event::Written(COMMANDS),
-                watch_ack(5),
-            ],
-        );
-
-        assert_eq!(
-            last_progress(AuthMode::Login, events).map(|progress| progress.finished),
-            Ok(true)
-        );
-    }
-
-    #[test]
     fn ignores_notifications_from_another_characteristic() {
         let elsewhere = Event::Notified {
             characteristic: COMMANDS,
@@ -487,6 +529,222 @@ mod tests {
         assert_eq!(
             requests_after(plus(connecting(), [elsewhere])),
             Ok(Vec::new())
+        );
+    }
+
+    fn conversation_events() -> Vec<(&'static str, Event)> {
+        let watch = |label, frame| (label, notified(frame));
+        let ack = |label, sequence| (label, watch_ack(sequence));
+        vec![
+            (
+                "connected",
+                Event::Connected {
+                    characteristics: vec![COMMANDS, REPLIES],
+                },
+            ),
+            ("mtu", Event::MtuChanged { mtu: 247 }),
+            ("subscribed", Event::Subscribed(REPLIES)),
+            ack("login taken", 1),
+            watch("login result", LOGIN_RESULT),
+            ack("sdk functions taken", 2),
+            ack("config query taken", 3),
+            watch("config", CONFIG_WITH_HISTORY),
+            ack("extra firmware query taken", 4),
+            ack("clock taken", 5),
+            ack("size query taken", 6),
+            watch("size", "ab00000900a90003050006000400000100"),
+            ack("steps query taken", 7),
+            watch("steps start", "ab00000955b8000405000700040000000c"),
+            watch("steps data begins", "ab000011105d0005050030"),
+            watch("steps data ends", "000c0002357d01e0001e006400fa"),
+            watch("steps end", "ab0000095547000605000800040000000c"),
+            ack("steps accepted", 8),
+            ack("sleep query taken", 9),
+            watch("sleep start", "ab00000997f9000705000700040000000b"),
+            watch(
+                "sleep data",
+                "ab000010faae0008050030000b0003357d003c0005020103",
+            ),
+            watch("sleep end", "ab0000099706000905000800040000000b"),
+            ack("sleep accepted", 10),
+            ack("heart rate query taken", 11),
+            watch("heart rate start", "ab0000095738000a05000700040000000a"),
+            watch(
+                "heart rate data",
+                "ab00000f6174000b050030000a0002357d01e000054800",
+            ),
+            watch("heart rate end", "ab00000957c7000c05000800040000000a"),
+            ack("heart rate accepted", 12),
+            ack("measured heart rate query taken", 13),
+            watch(
+                "measured heart rate start",
+                "ab0000099579000d05000700040000000d",
+            ),
+            watch(
+                "measured heart rate data",
+                "ab0000126db7000e050030000d0001357d01fe00006afa878f4b",
+            ),
+            watch(
+                "measured heart rate end",
+                "ab0000099586000f05000800040000000d",
+            ),
+            ack("measured heart rate accepted", 14),
+            ack("spo2 query taken", 15),
+            watch(
+                "spo2 in one frame",
+                concat!(
+                    "ab00001cda1c00100500070004000000093000090001357d01e0003c62",
+                    "08000400000009"
+                ),
+            ),
+            ack("spo2 accepted", 16),
+            ack("measured spo2 query taken", 17),
+            watch("measured spo2 start", "ab00000950b80011050007000400000000"),
+            watch("measured spo2 end", "ab00000950470012050008000400000000"),
+            ack("measured spo2 accepted", 18),
+            ack("heart rate list query taken", 19),
+            watch("heart rate list", "ab00000ac9d600130200e200056afa88c050"),
+            ("last write done", Event::Written(COMMANDS)),
+        ]
+    }
+
+    /// Plays the whole conversation; an error ends it and names the event that caused it.
+    fn converse() -> Result<Vec<(&'static str, Progress)>, String> {
+        let mut session = FitCloudSession::new(config(AuthMode::Login));
+        conversation_events()
+            .into_iter()
+            .map(|(label, event)| {
+                session
+                    .handle(event)
+                    .map(|progress| (label, progress))
+                    .map_err(|error| format!("{label}: {error}"))
+            })
+            .collect()
+    }
+
+    fn progress_after(label: &str) -> Option<Progress> {
+        converse()
+            .ok()?
+            .into_iter()
+            .find(|(event, _)| *event == label)
+            .map(|(_, progress)| progress)
+    }
+
+    fn requests_at(label: &str) -> Option<Vec<Request>> {
+        progress_after(label).map(|progress| progress.requests)
+    }
+
+    fn sample(start: u32, end: u32, measurement: Measurement) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement,
+        }
+    }
+
+    fn at(instant: u32, measurement: Measurement) -> Sample {
+        sample(instant, instant, measurement)
+    }
+
+    #[test]
+    fn conversation_asks_the_pending_size_once_the_clock_is_taken() {
+        assert_eq!(
+            requests_at("clock taken"),
+            Some(vec![write("ab00000501dc00060500050000")])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_steps_first_when_history_is_pending() {
+        assert_eq!(
+            requests_at("size"),
+            Some(vec![
+                write("ab10000000000003"),
+                write("ab000006f9c10007050001000101"),
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_waits_for_the_rest_of_a_split_frame() {
+        assert_eq!(
+            progress_after("steps data begins"),
+            Some(Progress::default())
+        );
+    }
+
+    #[test]
+    fn conversation_accepts_a_transfer_whose_total_matches() {
+        assert_eq!(
+            requests_at("steps end"),
+            Some(vec![
+                write("ab10000000000006"),
+                write("ab000006050a0008050020000100"),
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_sleep_once_the_steps_are_accepted() {
+        assert_eq!(
+            requests_at("steps accepted"),
+            Some(vec![write("ab000006f8810009050001000102")])
+        );
+    }
+
+    #[test]
+    fn conversation_takes_a_whole_transfer_from_one_frame() {
+        assert_eq!(
+            requests_at("spo2 in one frame"),
+            Some(vec![
+                write("ab10000000000010"),
+                write("ab000006050a0010050020000100"),
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_acknowledges_the_heart_rate_list_before_finishing() {
+        assert_eq!(
+            progress_after("heart rate list")
+                .map(|progress| (progress.requests, progress.finished)),
+            Some((vec![write("ab10000000000013")], false))
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_once_the_last_write_is_done() {
+        assert_eq!(
+            progress_after("last write done").map(|progress| progress.finished),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn conversation_turns_every_transfer_into_samples() {
+        let samples = converse().map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.samples)
+                .collect::<Vec<_>>()
+        });
+        let heart_rate = |bpm| Measurement::HeartRate { bpm };
+        let spo2 = |percent| Measurement::OxygenSaturation { percent };
+        let sleep = Measurement::Sleep;
+
+        assert_eq!(
+            samples,
+            Ok(vec![
+                at(1_795_919_400, Measurement::StepCount(100)),
+                at(1_795_921_200, Measurement::StepCount(250)),
+                sample(1_795_893_900, 1_795_894_200, sleep(SleepStage::Light)),
+                sample(1_795_894_200, 1_795_894_500, sleep(SleepStage::Deep)),
+                sample(1_795_894_500, 1_795_894_800, sleep(SleepStage::Awake)),
+                at(1_795_919_400, heart_rate(72)),
+                at(1_795_921_215, heart_rate(75)),
+                at(1_795_919_400, spo2(98)),
+                at(1_795_921_500, heart_rate(80)),
+            ])
         );
     }
 }
