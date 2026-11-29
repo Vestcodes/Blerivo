@@ -277,7 +277,7 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::readings::{Measurement, Sample};
+    use crate::readings::{Measurement, Sample, SleepStage};
     use crate::time::UnixSeconds;
     use crate::wiiteer::encode_frame;
 
@@ -680,7 +680,7 @@ mod tests {
 
     #[test]
     fn conversation_gives_nothing_for_frames_without_samples() {
-        let empty = ["sleep token reply", "sleep", "raw sleep"];
+        let empty = ["sleep token reply", "raw sleep"];
 
         assert_eq!(
             empty.map(progress_after),
@@ -724,6 +724,16 @@ mod tests {
                 step(1_795_843_800, 300),
                 sample(1_795_847_400, 1_795_847_700, heart_rate(72)),
                 sample(1_795_890_300, 1_795_890_600, heart_rate(80)),
+                sample(
+                    1_795_887_600,
+                    1_795_896_000,
+                    Measurement::Sleep(SleepStage::Light)
+                ),
+                sample(
+                    1_795_896_000,
+                    1_795_914_900,
+                    Measurement::Sleep(SleepStage::Deep)
+                ),
                 sample(1_795_890_600, 1_795_894_200, oxygen(98)),
                 sample(1_795_926_600, 1_795_930_200, oxygen(96)),
             ])
