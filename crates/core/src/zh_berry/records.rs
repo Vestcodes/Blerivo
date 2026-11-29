@@ -206,7 +206,7 @@ pub struct SleepRecord {
     pub average_breath_rate: f32,
 }
 
-/// 288 slots; the facts state neither the slot length nor the unit of `frequency`.
+/// 288 slots of `frequency` minutes from local midnight of the record date; 0 and 255 mean no reading.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeartRateDay {
     pub recorded_at: LocalDateTime,
@@ -219,7 +219,7 @@ pub struct HeartRateDay {
     pub hourly_min_bpm: [u8; HOURS_PER_DAY],
 }
 
-/// 144 slots; the facts state neither the slot length nor the unit of `frequency`.
+/// 144 slots of `frequency` minutes from local midnight of the record date; 0 means no reading.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spo2Day {
     pub recorded_at: LocalDateTime,
@@ -238,7 +238,7 @@ pub struct SpotSpo2 {
     pub percent: u16,
 }
 
-/// 144 slots on the vendor's unstated stress scale.
+/// 144 slots of `frequency` minutes from local midnight of the record date, scored 0 to 100; 0 means no reading.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StressDay {
     pub recorded_at: LocalDateTime,
@@ -408,7 +408,10 @@ fn heart_rate_day(record: &[u8]) -> Result<HeartRateDay, Error> {
         bpm: u8_series(record, DATA_OFFSET),
         max_bpm: record[HEART_RATE_MAX_OFFSET],
         min_bpm: record[HEART_RATE_MIN_OFFSET],
-        frequency: u16_at(record, HEART_RATE_FREQUENCY_OFFSET),
+        frequency: slot_minutes(
+            u16_at(record, HEART_RATE_FREQUENCY_OFFSET),
+            "continuous_heart_rate_frequency",
+        )?,
         resting_bpm: record[RESTING_HEART_RATE_OFFSET],
         hourly_max_bpm: u8_series(record, HEART_RATE_HOURLY_MAX_OFFSET),
         hourly_min_bpm: u8_series(record, HEART_RATE_HOURLY_MIN_OFFSET),
@@ -424,7 +427,7 @@ fn spo2_day(record: &[u8]) -> Result<Spo2Day, Error> {
         hourly_min_percent: u8_series(record, SPO2_HOURLY_MIN_OFFSET),
         max_percent: record[SPO2_MAX_OFFSET],
         min_percent: record[SPO2_MIN_OFFSET],
-        frequency: record[SPO2_FREQUENCY_OFFSET],
+        frequency: slot_minutes(record[SPO2_FREQUENCY_OFFSET], "continuous_spo2_frequency")?,
     })
 }
 
@@ -443,8 +446,16 @@ fn stress_day(record: &[u8]) -> Result<StressDay, Error> {
         values: u8_series(record, DATA_OFFSET),
         max: record[STRESS_MAX_OFFSET],
         min: record[STRESS_MIN_OFFSET],
-        frequency: record[STRESS_FREQUENCY_OFFSET],
+        frequency: slot_minutes(record[STRESS_FREQUENCY_OFFSET], "stress_frequency")?,
     })
+}
+
+/// A slot of no length would stack every reading at midnight.
+fn slot_minutes<T: Copy + Into<u64>>(minutes: T, field: &'static str) -> Result<T, Error> {
+    match minutes.into() {
+        0 => Err(Error::ValueOutOfRange { field, value: 0 }),
+        _ => Ok(minutes),
+    }
 }
 
 fn standing_day(record: &[u8]) -> Result<StandingDay, Error> {
@@ -903,6 +914,19 @@ mod tests {
                 min: 10,
                 frequency: 10,
             }))
+        );
+    }
+
+    #[test]
+    fn rejects_an_all_day_record_with_slots_of_no_length() {
+        let stress = record(6, 156, &[(9, &[0x28])]);
+
+        assert_eq!(
+            decode_fitness_record(&stress),
+            Err(Error::ValueOutOfRange {
+                field: "stress_frequency",
+                value: 0
+            })
         );
     }
 

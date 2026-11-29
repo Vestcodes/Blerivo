@@ -70,17 +70,17 @@ impl DailyUpload {
     }
 }
 
-/// Steps, sleep stages and spot SpO2 have documented units; the vendor drops kinds it has no layout for.
+/// Steps, sleep, SpO2, heart rate and stress have documented units; the vendor drops kinds it has no layout for.
 fn record_samples(record: &[u8], offset: UtcOffset) -> Result<Vec<Sample>, SessionError> {
     match decode_fitness_record(record) {
         Ok(FitnessRecord::Daily(day)) => Ok(day.step_samples(offset)?),
         Ok(FitnessRecord::Sleep(sleep)) => Ok(sleep.session.samples()),
         Ok(FitnessRecord::SpotSpo2(spot)) => Ok(vec![spot.sample()?]),
+        Ok(FitnessRecord::ContinuousHeartRate(day)) => Ok(day.samples(offset)?),
+        Ok(FitnessRecord::ContinuousSpo2(day)) => Ok(day.samples(offset)?),
+        Ok(FitnessRecord::ContinuousStress(day)) => Ok(day.samples(offset)?),
         Ok(
-            FitnessRecord::ContinuousHeartRate(_)
-            | FitnessRecord::ContinuousSpo2(_)
-            | FitnessRecord::ContinuousStress(_)
-            | FitnessRecord::EffectiveStanding(_)
+            FitnessRecord::EffectiveStanding(_)
             | FitnessRecord::ActivityDuration(_)
             | FitnessRecord::DrinkWater(_),
         )
