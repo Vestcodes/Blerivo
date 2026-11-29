@@ -29,6 +29,7 @@ pub enum Error {
     InvalidProperty(DeviceProperty),
     FirmwareTooOld { version: String },
     MessageRefused,
+    InvalidSavedState,
 }
 
 impl fmt::Display for Error {
@@ -100,6 +101,9 @@ impl fmt::Display for Error {
                 "firmware {version} takes app messages through ffi msg_recv, which is not laid out"
             ),
             Error::MessageRefused => write!(formatter, "watch app refused a message slice"),
+            Error::InvalidSavedState => {
+                write!(formatter, "saved state is not an rt-thread sync checkpoint")
+            }
         }
     }
 }
