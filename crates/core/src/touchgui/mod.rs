@@ -4,7 +4,12 @@ mod bytes;
 mod device;
 mod error;
 mod frame;
+mod health;
+mod heart_rate;
+mod packets;
 mod session;
+mod sleep;
+mod steps;
 
 pub use device::{
     BatteryInfo, DeviceInfo, FeatureCode, FunctionTable, RealtimeData, VersionInfo,
@@ -17,7 +22,17 @@ pub use frame::{
     LONG_FRAME_WRITE_LENGTH, ShortFrame, WriteChannel, decode_short_frame, encode_short_frame,
     write_channel,
 };
+pub use health::{
+    HealthDay, HealthDayCounts, SyncCounts, decode_health_day_counts, decode_sync_counts,
+    ends_health_day, health_day_acknowledgement, health_day_request, health_sync_end_request,
+    health_sync_start_request, sync_counts_request,
+};
+pub use heart_rate::{
+    HeartRateDay, HeartRatePair, HeartRateZone, HeartRateZones, decode_heart_rate_day,
+};
 pub use session::{
     BindOutcome, BindRandom, BindResult, Gender, UserProfile, bind_request, decode_bind_result,
     set_time_request, set_user_profile_request, set_v3_time_request, unbind_request,
 };
+pub use sleep::{SleepNight, SleepSpan, decode_sleep_night};
+pub use steps::{StepSlot, StepsDay, decode_steps_day};
