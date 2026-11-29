@@ -1,0 +1,29 @@
+---
+title: YC/UTE
+description: Syncs steps, heart rate and SpO2.
+type: reference
+---
+
+Found in boAt GloryFit and Crossbeats SmartFit watches. Brand names describe compatibility only.
+
+## What it syncs
+
+- Steps
+- Heart rate
+- SpO2
+
+## How a sync runs
+
+Read the feature lists, set the clock, then pull steps, heart rate and SpO2.
+
+## Constructor
+
+```rust
+WatchSession::yc_ute(settings, saved_state)
+```
+
+It takes only `settings` and `saved_state`.
+
+## Limits
+
+No platform limits are documented yet.

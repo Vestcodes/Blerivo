@@ -1,0 +1,8 @@
+{
+  "title": "Get started",
+  "root": true,
+  "pages": [
+    "index",
+    "build-from-source"
+  ]
+}

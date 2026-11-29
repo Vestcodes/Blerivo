@@ -1,0 +1,8 @@
+{
+  "title": "Contributing",
+  "root": true,
+  "pages": [
+    "clean-room",
+    "adding-a-driver"
+  ]
+}

@@ -1,0 +1,56 @@
+---
+title: Build Blerivo from source
+description: Clone the repository, build the Rust core and generate the SDK of your choice.
+type: guide
+effort: { complexity: 2, clients: "Kotlin, Swift, Flutter, React Native", time: "About 10 minutes" }
+---
+
+<Callout type="warn">The SDKs are not on any package registry yet, so you build them from the repository.</Callout>
+
+## Set up [Terminal]
+
+You need:
+
+- Node.js 24 and pnpm, through `corepack enable`.
+- Rust through [rustup](https://rustup.rs). The repository pins the version in `rust-toolchain.toml`, and rustup installs it on first use.
+- For the mobile SDKs: Android Studio with the NDK, Xcode, or Flutter, depending on your target.
+
+## Build and test everything [Terminal]
+
+Clone the repository and run the same checks CI runs:
+
+```bash title="Terminal"
+git clone https://github.com/Vestcodes/Blerivo.git
+cd Blerivo
+pnpm install
+pnpm run ci
+```
+
+`pnpm run ci` runs lint, typecheck, tests and builds for every package.
+
+### Verify your build
+
+The run ends with every task successful, for example `Tasks: 16 successful, 16 total`. If a task fails:
+
+1. Check that `node --version` prints 24 or newer.
+2. Run `rustup show` inside the repository to install the pinned Rust version.
+3. Run the failing package on its own, such as `pnpm --filter @blerivo/ffi build`, to see its full output.
+
+## Build one SDK [Terminal]
+
+Build only what your app needs:
+
+| Piece | Command | Output |
+| --- | --- | --- |
+| Rust core | `cargo build -p blerivo-core --release` | `blerivo-core`, the codecs and sessions |
+| Kotlin and Swift | `pnpm --filter @blerivo/ffi build` | Bindings in `crates/ffi/dist` |
+| Flutter | See [Flutter](/sdks/flutter) | The `blerivo` plugin in `packages/flutter` |
+| React Native | See [React Native](/sdks/react-native) | `react-native-blerivo` in `packages/react-native` |
+
+
+## See also
+
+- [Sessions](/concepts/sessions)
+- [Saved state](/concepts/saved-state)
+- [Protocols](/protocols)
+- [Kotlin](/sdks/kotlin)
