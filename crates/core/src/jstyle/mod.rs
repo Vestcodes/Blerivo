@@ -7,5 +7,5 @@ mod history;
 pub mod j1860;
 
 pub use error::Error;
-pub use frame::{encode_command, reply_values};
+pub use frame::{encode_command, is_reply_to, reply_values};
 pub use history::{HistoryBatch, decode_history};

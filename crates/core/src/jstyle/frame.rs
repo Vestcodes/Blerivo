@@ -24,6 +24,11 @@ fn sum8(bytes: &[u8]) -> u8 {
     bytes.iter().fold(0, |sum, &byte| sum.wrapping_add(byte))
 }
 
+/// Replies and history records name their command in byte 0.
+pub fn is_reply_to(notification: &[u8], command: u8) -> bool {
+    notification.first() == Some(&command)
+}
+
 /// The first `N` bytes after the command byte of a reply to `command`; replies carry no checksum to check.
 pub fn reply_values<const N: usize>(notification: &[u8], command: u8) -> Result<[u8; N], Error> {
     let Some((&actual, payload)) = notification.split_first() else {
@@ -87,6 +92,16 @@ mod tests {
             encode_command(0x01, &[0x00; 15]),
             Err(Error::PayloadTooLong { length: 15 })
         );
+    }
+
+    #[test]
+    fn matches_a_reply_by_its_first_byte() {
+        assert!(is_reply_to(&[BATTERY, 0x5A], BATTERY));
+    }
+
+    #[test]
+    fn matches_no_command_to_an_empty_notification() {
+        assert!(!is_reply_to(&[], 0x00));
     }
 
     #[test]
