@@ -16,7 +16,7 @@ export const platforms: Platform[] = [
   {
     name: 'KaHa',
     foundIn: 'many boAt watches',
-    syncs: ['Steps', 'Sleep', 'Heart rate', 'Skin temperature', 'SpO2', 'Stress'],
+    syncs: ['Steps', 'Sleep', 'Heart rate', 'Blood pressure', 'Skin temperature', 'SpO2', 'Stress'],
   },
   {
     name: 'SMA',
@@ -57,7 +57,7 @@ export const platforms: Platform[] = [
   {
     name: 'FitCloud',
     foundIn: 'some Noise, boAt and Boult watches',
-    syncs: ['Heart rate', 'SpO2', 'Steps', 'Distance', 'Active energy', 'Respiratory rate', 'Stress'],
+    syncs: ['Heart rate', 'SpO2', 'Blood pressure', 'Skin temperature', 'Steps', 'Distance', 'Active energy', 'Respiratory rate', 'Stress'],
     note: `The session ${iosCannotReadAddress}.`,
   },
   {
@@ -73,7 +73,7 @@ export const platforms: Platform[] = [
   {
     name: 'J-Style 1860',
     foundIn: 'the boAt Wanderer',
-    syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Spot heart rate', 'SpO2', 'Stress', 'Heart-rate variability'],
+    syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Spot heart rate', 'SpO2', 'Stress', 'Heart-rate variability', 'Blood pressure'],
   },
   {
     name: 'ZH Berry',
