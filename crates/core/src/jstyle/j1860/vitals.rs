@@ -4,7 +4,11 @@ use crate::readings::instant_sample;
 use crate::readings::{InstantOutOfRange, Measurement, Sample};
 use crate::time::{LocalDateTime, UtcOffset};
 
-/// The vendor states no unit or scale for HRV, vascular aging or stress; its app keeps blood pressure switched off.
+const NO_VALUE: u8 = 0;
+const HIGHEST_STRESS: u8 = 100;
+
+/// HRV is milliseconds of an unstated method and stress a 1-100 score; vascular aging has no stated unit and
+/// the vendor app keeps blood pressure switched off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VitalsRecord {
     pub at: LocalDateTime,
@@ -14,6 +18,28 @@ pub struct VitalsRecord {
     pub stress: u8,
     pub systolic_mmhg: u8,
     pub diastolic_mmhg: u8,
+}
+
+impl VitalsRecord {
+    /// The HRV and the stress the record holds; 0 means no value, and a stress above 100 is outside the scale.
+    pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+        [self.hrv_measurement(), self.stress_measurement()]
+            .into_iter()
+            .flatten()
+            .map(|measurement| instant_sample(self.at, offset, measurement))
+            .collect()
+    }
+
+    fn hrv_measurement(&self) -> Option<Measurement> {
+        (self.hrv != NO_VALUE).then_some(Measurement::HeartRateVariability {
+            milliseconds: u16::from(self.hrv),
+        })
+    }
+
+    fn stress_measurement(&self) -> Option<Measurement> {
+        (self.stress != NO_VALUE && self.stress <= HIGHEST_STRESS)
+            .then_some(Measurement::Stress { score: self.stress })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,5 +157,74 @@ mod tests {
                 measurement: Measurement::OxygenSaturation { percent: 97 },
             })
         );
+    }
+
+    fn vitals(hrv: u8, stress: u8) -> VitalsRecord {
+        VitalsRecord {
+            at: at(9, 0, 10),
+            hrv,
+            vascular_aging: 30,
+            bpm: 70,
+            stress,
+            systolic_mmhg: 120,
+            diastolic_mmhg: 80,
+        }
+    }
+
+    fn measurements(record: &VitalsRecord) -> Vec<Measurement> {
+        record
+            .samples(UtcOffset { minutes: 330 })
+            .unwrap()
+            .into_iter()
+            .map(|sample| sample.measurement)
+            .collect()
+    }
+
+    #[test]
+    fn turns_a_vitals_record_into_hrv_and_stress_instants() {
+        assert_eq!(
+            vitals(45, 25).samples(UtcOffset { minutes: 330 }),
+            Ok(vec![
+                Sample {
+                    start: UnixSeconds(1_795_923_010),
+                    end: UnixSeconds(1_795_923_010),
+                    measurement: Measurement::HeartRateVariability { milliseconds: 45 },
+                },
+                Sample {
+                    start: UnixSeconds(1_795_923_010),
+                    end: UnixSeconds(1_795_923_010),
+                    measurement: Measurement::Stress { score: 25 },
+                },
+            ])
+        );
+    }
+
+    #[test]
+    fn skips_an_hrv_of_zero() {
+        assert_eq!(
+            measurements(&vitals(0, 25)),
+            vec![Measurement::Stress { score: 25 }]
+        );
+    }
+
+    #[test]
+    fn skips_a_stress_of_zero() {
+        assert_eq!(
+            measurements(&vitals(45, 0)),
+            vec![Measurement::HeartRateVariability { milliseconds: 45 }]
+        );
+    }
+
+    #[test]
+    fn keeps_a_stress_of_exactly_100() {
+        assert_eq!(
+            measurements(&vitals(0, 100)),
+            vec![Measurement::Stress { score: 100 }]
+        );
+    }
+
+    #[test]
+    fn skips_a_stress_above_100() {
+        assert_eq!(measurements(&vitals(0, 101)), Vec::<Measurement>::new());
     }
 }
