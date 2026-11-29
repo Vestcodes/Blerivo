@@ -5,7 +5,7 @@ use blerivo_core::session::SavedState;
 use blerivo_core::time::UtcOffset;
 use blerivo_core::{
     appscomm, creek, eastapex, fitcloud, ido, kaha, moyoung, noise_wear, qc_ring, rt_thread, ryeex,
-    sma, touchgui, wiiteer, yc_ute, zh_berry, zh_navplus,
+    sma, touchgui, wiiteer, yc_ute, zh_apricot, zh_berry, zh_navplus,
 };
 
 use crate::randomness;
@@ -509,6 +509,26 @@ impl WatchSession {
         };
         Ok(Self::driving(zh_berry::ZhBerrySession::new(config)))
     }
+
+    #[uniffi::constructor]
+    pub fn zh_apricot(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+    ) -> Result<Self, SessionError> {
+        let pairing = match read_saved_state(saved_state, zh_apricot::WatchToken::from_saved_state)?
+        {
+            Some(token) => zh_apricot::Pairing::Bound(token),
+            None => {
+                zh_apricot::Pairing::Unbound(zh_apricot::WatchToken::new(randomness::token_text()?))
+            }
+        };
+        let config = zh_apricot::SessionConfig {
+            now: settings.local_now(),
+            offset: settings.offset(),
+            pairing,
+        };
+        Ok(Self::driving(zh_apricot::ZhApricotSession::new(config)))
+    }
 }
 
 /// No saved state means a first bind or login.
@@ -894,6 +914,25 @@ mod tests {
                 value: get_protocol,
                 with_response: false,
             }))
+        );
+    }
+
+    #[test]
+    fn starts_a_zh_apricot_bind_by_subscribing_to_its_replies() {
+        let characteristics = on(
+            "16186f00-0000-1000-8000-00807f9b34fb",
+            &[
+                "16186f01-0000-1000-8000-00807f9b34fb",
+                "16186f02-0000-1000-8000-00807f9b34fb",
+            ],
+        );
+
+        assert_eq!(
+            first_request(WatchSession::zh_apricot(SETTINGS, None), characteristics),
+            Ok(Some(subscribe(
+                "16186f00-0000-1000-8000-00807f9b34fb",
+                "16186f01-0000-1000-8000-00807f9b34fb"
+            )))
         );
     }
 
