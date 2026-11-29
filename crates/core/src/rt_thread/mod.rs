@@ -5,6 +5,7 @@ mod delivery;
 mod error;
 mod ffi;
 mod handshake;
+mod history;
 mod intents;
 mod json;
 mod link;
@@ -20,6 +21,7 @@ pub use ffi::{
     DeviceProperty, FfiArgument, FfiResult, decode_device_property, decode_ffi_result,
     device_property_request, ffi_request, legacy_time_sync_request, link_up_request, ping_request,
 };
+pub use history::HistoryStart;
 pub use intents::{
     AppMessage, ChargeState, WatchApp, WatchEvent, WatchMessage, WatchMessageAssembler,
     app_message_request, app_message_slices, decode_slice_delivery, message_received_response,
