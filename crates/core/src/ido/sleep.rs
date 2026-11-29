@@ -1,7 +1,7 @@
 use super::Error;
 use super::bytes::{byte_at, date_at, items_at, u16_at};
-use crate::readings::SleepStage;
-use crate::time::LocalDateTime;
+use crate::readings::{InstantOutOfRange, Measurement, Sample, SleepStage};
+use crate::time::{LocalDate, LocalDateTime, LocalDay, MinuteOfDay, UtcOffset};
 
 const FELL_ASLEEP_OFFSET: usize = 2;
 const GOT_UP_OFFSET: usize = 8;
@@ -44,6 +44,37 @@ pub struct SleepNight {
     pub average_spo2_percent: u8,
     pub average_breaths_per_minute: u8,
     pub spans: Vec<SleepSpan>,
+}
+
+impl SleepNight {
+    /// Lays the spans end to end from falling asleep, as the vendor app does.
+    pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let start = self.fell_asleep_at;
+        let night = LocalDay {
+            date: LocalDate {
+                year: start.year,
+                month: start.month,
+                day: start.day,
+            },
+            offset,
+        };
+        let mut minute =
+            u32::from(MinuteOfDay::at(u16::from(start.hour), u16::from(start.minute)).0);
+        let mut samples = Vec::with_capacity(self.spans.len());
+        for span in &self.spans {
+            let span_start = night.instant(minute).ok_or(InstantOutOfRange)?;
+            minute += u32::from(span.minutes);
+            let span_end = night.instant(minute).ok_or(InstantOutOfRange)?;
+            if span_end > span_start {
+                samples.push(Sample {
+                    start: span_start,
+                    end: span_end,
+                    measurement: Measurement::Sleep(span.stage),
+                });
+            }
+        }
+        Ok(samples)
+    }
 }
 
 /// Data type 7.
@@ -97,12 +128,14 @@ fn minute_time_at(record: &[u8], offset: usize) -> Result<LocalDateTime, Error> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::UnixSeconds;
 
     const HEAD: [u8; 40] = [
         0x01, 0x01, 0xEA, 0x07, 0x0B, 0x1C, 0x17, 0x1E, 0xEA, 0x07, 0x0B, 0x1D, 0x07, 0x05, 0xC7,
         0x01, 0x14, 0x00, 0xFA, 0x00, 0x55, 0x00, 0x64, 0x00, 0x03, 0x0A, 0x02, 0x04, 0x00, 0x52,
         0x03, 0x00, 0x00, 0x38, 0x60, 0x0E, 0x00, 0x00, 0x00, 0x00,
     ];
+    const INDIA: UtcOffset = UtcOffset { minutes: 330 };
 
     fn night() -> SleepNight {
         let record = [&HEAD[..], &[0x02, 30, 0x03, 45, 0x01, 5]].concat();
@@ -170,5 +203,39 @@ mod tests {
                 needed: 46
             })
         );
+    }
+
+    #[test]
+    fn lays_the_spans_end_to_end_from_falling_asleep() {
+        let sleep = |start, end, stage| Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement: Measurement::Sleep(stage),
+        };
+
+        assert_eq!(
+            night().samples(INDIA),
+            Ok(vec![
+                sleep(1_795_888_800, 1_795_890_600, SleepStage::Light),
+                sleep(1_795_890_600, 1_795_893_300, SleepStage::Deep),
+                sleep(1_795_893_300, 1_795_893_600, SleepStage::Awake),
+            ])
+        );
+    }
+
+    #[test]
+    fn skips_a_span_of_zero_minutes() {
+        let mut night = night();
+        night.spans[1].minutes = 0;
+
+        assert_eq!(night.samples(INDIA).map(|samples| samples.len()), Ok(2));
+    }
+
+    #[test]
+    fn rejects_a_night_before_1970() {
+        let mut night = night();
+        night.fell_asleep_at.year = 1969;
+
+        assert_eq!(night.samples(INDIA), Err(InstantOutOfRange));
     }
 }
