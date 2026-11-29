@@ -18,6 +18,7 @@ pub enum Error {
     MissingCharacteristic { uuid: u16 },
     BindRefused,
     NotBound,
+    InvalidSavedState,
 }
 
 impl fmt::Display for Error {
@@ -81,6 +82,7 @@ impl fmt::Display for Error {
             }
             Error::BindRefused => write!(formatter, "wearer refused the bind on the watch"),
             Error::NotBound => write!(formatter, "watch is no longer bound to this phone"),
+            Error::InvalidSavedState => write!(formatter, "saved state is not a zh navplus bind"),
         }
     }
 }

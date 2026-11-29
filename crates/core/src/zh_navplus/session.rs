@@ -6,7 +6,9 @@ use super::frame::{ChecksumMode, FrameAssembler, decode_frame};
 use super::link::{Link, Pacing};
 use super::report::{Report, decode_report};
 use super::sync::report_samples;
-use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError, Uuid};
+use crate::session::{
+    Characteristic, Event, Progress, Request, SavedState, Session, SessionError, Uuid,
+};
 use crate::time::{LocalDateTime, UtcOffset};
 
 const BIG_DATA_SERVICE: Uuid = Uuid::short(0x2001);
@@ -36,6 +38,7 @@ const BIG_DATA_CHANNEL: Channel = Channel {
 };
 /// The vendor asks for the checksum mode only after the upload, so it checks the reports with CRC-8.
 const UPLOAD_CHECKSUM: ChecksumMode = ChecksumMode::Crc8;
+const SAVED_STATE_VERSION: u8 = 1;
 
 /// Whether this phone has bound the watch before.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +50,14 @@ pub enum Pairing {
 }
 
 impl Pairing {
+    /// A saved state means this phone bound the watch before.
+    pub fn from_saved_state(state: &SavedState) -> Result<Self, Error> {
+        match state.0.as_slice() {
+            [SAVED_STATE_VERSION] => Ok(Pairing::Reconnect),
+            _ => Err(Error::InvalidSavedState),
+        }
+    }
+
     fn bind_command(self) -> Vec<u8> {
         match self {
             Pairing::First => bind_request_command(),
@@ -70,6 +81,7 @@ pub struct ZhNavPlusSession {
     config: SessionConfig,
     replies: FrameAssembler,
     step: Step,
+    bound: bool,
 }
 
 enum Step {
@@ -103,6 +115,7 @@ impl ZhNavPlusSession {
             config,
             replies: FrameAssembler::default(),
             step: Step::AwaitingServices,
+            bound: false,
         }
     }
 
@@ -144,7 +157,7 @@ impl ZhNavPlusSession {
     }
 
     /// Reports the codec does not know, and those the vendor discards for their invalid date, are skipped.
-    fn take_frame(&self, step: Step, bytes: &[u8]) -> Advance {
+    fn take_frame(&mut self, step: Step, bytes: &[u8]) -> Advance {
         let frame = decode_frame(bytes, UPLOAD_CHECKSUM)?;
         match decode_report(&frame) {
             Ok(report) => self.take_report(step, report),
@@ -153,7 +166,7 @@ impl ZhNavPlusSession {
         }
     }
 
-    fn take_report(&self, step: Step, report: Report) -> Advance {
+    fn take_report(&mut self, step: Step, report: Report) -> Advance {
         match (step, report) {
             (Step::Binding(link), Report::Bind(answer)) => self.bound(link, answer),
             (Step::Syncing(link), report) => take_upload(link, report, self.config.offset),
@@ -161,9 +174,12 @@ impl ZhNavPlusSession {
         }
     }
 
-    fn bound(&self, link: Link, answer: BindAnswer) -> Advance {
+    fn bound(&mut self, link: Link, answer: BindAnswer) -> Advance {
         match answer {
-            BindAnswer::Accepted | BindAnswer::Bound => self.set_clock(link),
+            BindAnswer::Accepted | BindAnswer::Bound => {
+                self.bound = true;
+                self.set_clock(link)
+            }
             BindAnswer::Refused => Err(Error::BindRefused.into()),
             BindAnswer::NotBound => Err(Error::NotBound.into()),
         }
@@ -186,6 +202,10 @@ impl Session for ZhNavPlusSession {
         let (step, progress) = self.advance(step, event)?;
         self.step = step;
         Ok(progress)
+    }
+
+    fn saved_state(&self) -> Option<SavedState> {
+        self.bound.then(|| SavedState(vec![SAVED_STATE_VERSION]))
     }
 }
 
@@ -431,6 +451,38 @@ mod tests {
         assert_eq!(
             requests(progress).and_then(|requests| requests.first().cloned()),
             Some(write(C0002, &SET_TIME))
+        );
+    }
+
+    #[test]
+    fn saves_the_bind_once_the_watch_confirms_it() {
+        let mut session = legacy_watch(FIRST_PAIRING);
+        let still_bound = with_value(&BIND_ACCEPTED, &[0x01, 0x01]);
+        let _ = session.handle(notified(C0003, &still_bound));
+
+        assert_eq!(session.saved_state(), Some(SavedState(vec![0x01])));
+    }
+
+    #[test]
+    fn keeps_no_state_before_the_watch_answers_the_bind() {
+        let session = legacy_watch(FIRST_PAIRING);
+
+        assert_eq!(session.saved_state(), None);
+    }
+
+    #[test]
+    fn reconnects_when_a_bind_was_saved() {
+        assert_eq!(
+            Pairing::from_saved_state(&SavedState(vec![0x01])),
+            Ok(Pairing::Reconnect)
+        );
+    }
+
+    #[test]
+    fn rejects_a_saved_bind_of_another_version() {
+        assert_eq!(
+            Pairing::from_saved_state(&SavedState(vec![0x02])),
+            Err(Error::InvalidSavedState)
         );
     }
 
