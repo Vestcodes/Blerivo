@@ -1,10 +1,15 @@
 use super::{Error, KeyFlag, request_frame};
+use crate::readings::{InstantOutOfRange, Measurement, Sample};
 use crate::time::{UnixSeconds, UtcOffset};
 
 const DATA_COMMAND: u8 = 0x05;
 const SECONDS_FROM_1970_TO_2000: i64 = 946_684_800;
 const SECONDS_PER_MINUTE: i64 = 60;
+const SECONDS_PER_DAY: u32 = 86_400;
 const HEART_RATE_RECORD_LENGTH: usize = 6;
+const BLOOD_PRESSURE_RECORD_LENGTH: usize = 6;
+const TEMPERATURE_RECORD_LENGTH: usize = 6;
+const BLOOD_OXYGEN_RECORD_LENGTH: usize = 6;
 const ACTIVITY_RECORD_LENGTH: usize = 16;
 const SLEEP_RECORD_LENGTH: usize = 7;
 
@@ -13,7 +18,17 @@ const SLEEP_RECORD_LENGTH: usize = 7;
 pub enum History {
     Activity = 0x02,
     HeartRate = 0x03,
+    BloodPressure = 0x04,
     Sleep = 0x05,
+    Temperature = 0x08,
+    BloodOxygen = 0x09,
+}
+
+impl History {
+    /// The 05xx key the watch lists in its device info when it keeps this history.
+    pub fn data_key(self) -> u16 {
+        u16::from_be_bytes([DATA_COMMAND, self as u8])
+    }
 }
 
 pub fn history_read_request(history: History) -> Vec<u8> {
@@ -37,6 +52,15 @@ impl DeviceTime {
         let utc = local - i64::from(offset.minutes) * SECONDS_PER_MINUTE;
         u32::try_from(utc).ok().map(UnixSeconds)
     }
+
+    /// The local midnight that starts this time's day.
+    pub fn midnight(&self) -> DeviceTime {
+        DeviceTime(self.0 - self.0 % SECONDS_PER_DAY)
+    }
+
+    fn checked_instant(&self, offset: UtcOffset) -> Result<UnixSeconds, InstantOutOfRange> {
+        self.instant(offset).ok_or(InstantOutOfRange)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,11 +69,105 @@ pub struct HeartRateRecord {
     pub bpm: u8,
 }
 
+impl HeartRateRecord {
+    pub fn sample(&self, offset: UtcOffset) -> Result<Sample, InstantOutOfRange> {
+        reading_at(self.at, offset, Measurement::HeartRate { bpm: self.bpm })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BloodPressureRecord {
+    pub at: DeviceTime,
+    pub systolic_mmhg: u8,
+    pub diastolic_mmhg: u8,
+}
+
+impl BloodPressureRecord {
+    pub fn sample(&self, offset: UtcOffset) -> Result<Sample, InstantOutOfRange> {
+        let measurement = Measurement::BloodPressure {
+            systolic_mmhg: u16::from(self.systolic_mmhg),
+            diastolic_mmhg: u16::from(self.diastolic_mmhg),
+        };
+        reading_at(self.at, offset, measurement)
+    }
+}
+
+/// The watch's wrist-measured body temperature in tenths of a degree Celsius.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TemperatureRecord {
+    pub at: DeviceTime,
+    pub deci_celsius: i16,
+}
+
+impl TemperatureRecord {
+    /// A temperature below zero is no reading a wrist gives, so it has no sample.
+    pub fn sample(&self, offset: UtcOffset) -> Result<Option<Sample>, InstantOutOfRange> {
+        u16::try_from(self.deci_celsius)
+            .ok()
+            .map(|deci_celsius| {
+                reading_at(
+                    self.at,
+                    offset,
+                    Measurement::SkinTemperature { deci_celsius },
+                )
+            })
+            .transpose()
+    }
+}
+
+/// The vendor reads the saturation as a signed byte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BloodOxygenRecord {
+    pub at: DeviceTime,
+    pub percent: i8,
+}
+
+impl BloodOxygenRecord {
+    /// A negative saturation is no reading, so it has no sample.
+    pub fn sample(&self, offset: UtcOffset) -> Result<Option<Sample>, InstantOutOfRange> {
+        u8::try_from(self.percent)
+            .ok()
+            .map(|percent| reading_at(self.at, offset, Measurement::OxygenSaturation { percent }))
+            .transpose()
+    }
+}
+
 /// Steps are the running total for the day at `at`; consecutive records give the steps in between.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActivityRecord {
     pub at: DeviceTime,
     pub daily_steps: u32,
+}
+
+impl ActivityRecord {
+    /// Steps since the previous record of the same day, or since midnight when there is none.
+    ///
+    /// A record earlier than that one, or with a smaller total, gives no sample.
+    pub fn steps_since(
+        &self,
+        previous: Option<ActivityRecord>,
+        offset: UtcOffset,
+    ) -> Result<Option<Sample>, InstantOutOfRange> {
+        let baseline = previous
+            .filter(|previous| previous.at.midnight() == self.at.midnight())
+            .unwrap_or(self.day_start());
+        let steps = self.daily_steps.checked_sub(baseline.daily_steps);
+        match steps {
+            Some(steps) if baseline.at <= self.at => Ok(Some(Sample {
+                start: baseline.at.checked_instant(offset)?,
+                end: self.at.checked_instant(offset)?,
+                measurement: Measurement::StepCount(steps),
+            })),
+            _ => Ok(None),
+        }
+    }
+
+    fn day_start(&self) -> ActivityRecord {
+        ActivityRecord {
+            at: self.at.midnight(),
+            daily_steps: 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +209,28 @@ pub fn decode_heart_rate_records(payload: &[u8]) -> Result<Vec<HeartRateRecord>,
     })
 }
 
+pub fn decode_blood_pressure_records(payload: &[u8]) -> Result<Vec<BloodPressureRecord>, Error> {
+    fixed_records::<BLOOD_PRESSURE_RECORD_LENGTH, _>(payload, |record| BloodPressureRecord {
+        at: device_time(record),
+        systolic_mmhg: record[4],
+        diastolic_mmhg: record[5],
+    })
+}
+
+pub fn decode_temperature_records(payload: &[u8]) -> Result<Vec<TemperatureRecord>, Error> {
+    fixed_records::<TEMPERATURE_RECORD_LENGTH, _>(payload, |record| TemperatureRecord {
+        at: device_time(record),
+        deci_celsius: i16::from_be_bytes([record[4], record[5]]),
+    })
+}
+
+pub fn decode_blood_oxygen_records(payload: &[u8]) -> Result<Vec<BloodOxygenRecord>, Error> {
+    fixed_records::<BLOOD_OXYGEN_RECORD_LENGTH, _>(payload, |record| BloodOxygenRecord {
+        at: device_time(record),
+        percent: i8::from_be_bytes([record[4]]),
+    })
+}
+
 pub fn decode_activity_records(payload: &[u8]) -> Result<Vec<ActivityRecord>, Error> {
     fixed_records::<ACTIVITY_RECORD_LENGTH, _>(payload, |record| ActivityRecord {
         at: device_time(record),
@@ -119,6 +259,19 @@ fn fixed_records<const LENGTH: usize, T>(
     Ok(records.iter().map(decode).collect())
 }
 
+fn reading_at(
+    at: DeviceTime,
+    offset: UtcOffset,
+    measurement: Measurement,
+) -> Result<Sample, InstantOutOfRange> {
+    let instant = at.checked_instant(offset)?;
+    Ok(Sample {
+        start: instant,
+        end: instant,
+        measurement,
+    })
+}
+
 fn device_time(record: &[u8]) -> DeviceTime {
     DeviceTime(u32::from_be_bytes([
         record[0], record[1], record[2], record[3],
@@ -130,30 +283,78 @@ mod tests {
     use super::*;
 
     const NOVEMBER_29_2026_08_00_LOCAL: DeviceTime = DeviceTime(849_254_400);
+    const NOVEMBER_29_2026_07_00_LOCAL: DeviceTime = DeviceTime(849_250_800);
+    const NOVEMBER_28_2026_23_00_LOCAL: DeviceTime = DeviceTime(849_222_000);
+    const INDIA: UtcOffset = UtcOffset { minutes: 330 };
+    const MIDNIGHT_INSTANT: UnixSeconds = UnixSeconds(1_795_890_600);
+    const SEVEN_AM_INSTANT: UnixSeconds = UnixSeconds(1_795_915_800);
+    const EIGHT_AM_INSTANT: UnixSeconds = UnixSeconds(1_795_919_400);
+    const EVERY_HISTORY: [History; 6] = [
+        History::Activity,
+        History::HeartRate,
+        History::BloodPressure,
+        History::Sleep,
+        History::Temperature,
+        History::BloodOxygen,
+    ];
+
+    fn steps(at: DeviceTime, daily_steps: u32) -> ActivityRecord {
+        ActivityRecord { at, daily_steps }
+    }
+
+    fn step_sample(start: UnixSeconds, steps: u32) -> Option<Sample> {
+        Some(Sample {
+            start,
+            end: EIGHT_AM_INSTANT,
+            measurement: Measurement::StepCount(steps),
+        })
+    }
+
+    fn reading(measurement: Measurement) -> Sample {
+        Sample {
+            start: EIGHT_AM_INSTANT,
+            end: EIGHT_AM_INSTANT,
+            measurement,
+        }
+    }
 
     #[test]
     fn builds_the_documented_history_reads() {
-        let reads: Vec<_> = [History::Activity, History::HeartRate, History::Sleep]
-            .into_iter()
-            .map(history_read_request)
-            .collect();
+        let reads: Vec<_> = EVERY_HISTORY.map(history_read_request).into();
 
         assert_eq!(
             reads,
             vec![
                 vec![0xAB, 0x01, 0x00, 0x03, 0xAD, 0x10, 0x05, 0x02, 0x10],
                 vec![0xAB, 0x01, 0x00, 0x03, 0x3D, 0x11, 0x05, 0x03, 0x10],
+                vec![0xAB, 0x01, 0x00, 0x03, 0x0D, 0x13, 0x05, 0x04, 0x10],
                 vec![0xAB, 0x01, 0x00, 0x03, 0x9D, 0x12, 0x05, 0x05, 0x10],
+                vec![0xAB, 0x01, 0x00, 0x03, 0x0D, 0x16, 0x05, 0x08, 0x10],
+                vec![0xAB, 0x01, 0x00, 0x03, 0x9D, 0x17, 0x05, 0x09, 0x10],
             ]
         );
     }
 
     #[test]
-    fn builds_the_documented_heart_rate_delete() {
+    fn builds_the_documented_history_deletes() {
+        let deletes: Vec<_> = EVERY_HISTORY.map(history_delete_request).into();
+
         assert_eq!(
-            history_delete_request(History::HeartRate),
-            vec![0xAB, 0x01, 0x00, 0x03, 0xE5, 0x10, 0x05, 0x03, 0x30]
+            deletes,
+            vec![
+                vec![0xAB, 0x01, 0x00, 0x03, 0x75, 0x11, 0x05, 0x02, 0x30],
+                vec![0xAB, 0x01, 0x00, 0x03, 0xE5, 0x10, 0x05, 0x03, 0x30],
+                vec![0xAB, 0x01, 0x00, 0x03, 0xD5, 0x12, 0x05, 0x04, 0x30],
+                vec![0xAB, 0x01, 0x00, 0x03, 0x45, 0x13, 0x05, 0x05, 0x30],
+                vec![0xAB, 0x01, 0x00, 0x03, 0xD5, 0x17, 0x05, 0x08, 0x30],
+                vec![0xAB, 0x01, 0x00, 0x03, 0x45, 0x16, 0x05, 0x09, 0x30],
+            ]
         );
+    }
+
+    #[test]
+    fn names_the_data_key_a_watch_lists_for_a_history() {
+        assert_eq!(History::BloodOxygen.data_key(), 0x0509);
     }
 
     #[test]
@@ -243,5 +444,181 @@ mod tests {
                 record_length: 6
             })
         );
+    }
+
+    #[test]
+    fn decodes_blood_pressure_records() {
+        let payload = [0x32, 0x9E, 0x98, 0x00, 120, 80];
+
+        assert_eq!(
+            decode_blood_pressure_records(&payload),
+            Ok(vec![BloodPressureRecord {
+                at: NOVEMBER_29_2026_08_00_LOCAL,
+                systolic_mmhg: 120,
+                diastolic_mmhg: 80
+            }])
+        );
+    }
+
+    #[test]
+    fn decodes_the_temperature_as_signed_big_endian_tenths() {
+        let payload = [0x32, 0x9E, 0x98, 0x00, 0xFF, 0xFB];
+
+        assert_eq!(
+            decode_temperature_records(&payload),
+            Ok(vec![TemperatureRecord {
+                at: NOVEMBER_29_2026_08_00_LOCAL,
+                deci_celsius: -5
+            }])
+        );
+    }
+
+    #[test]
+    fn decodes_blood_oxygen_records() {
+        let payload = [0x32, 0x9E, 0x98, 0x00, 97, 0x00];
+
+        assert_eq!(
+            decode_blood_oxygen_records(&payload),
+            Ok(vec![BloodOxygenRecord {
+                at: NOVEMBER_29_2026_08_00_LOCAL,
+                percent: 97
+            }])
+        );
+    }
+
+    #[test]
+    fn places_a_heart_rate_record_at_its_instant() {
+        let record = HeartRateRecord {
+            at: NOVEMBER_29_2026_08_00_LOCAL,
+            bpm: 72,
+        };
+
+        assert_eq!(
+            record.sample(INDIA),
+            Ok(reading(Measurement::HeartRate { bpm: 72 }))
+        );
+    }
+
+    #[test]
+    fn reports_a_record_time_past_2106() {
+        let record = HeartRateRecord {
+            at: DeviceTime(u32::MAX),
+            bpm: 72,
+        };
+
+        assert_eq!(record.sample(INDIA), Err(InstantOutOfRange));
+    }
+
+    #[test]
+    fn gives_blood_pressure_in_millimetres_of_mercury() {
+        let record = BloodPressureRecord {
+            at: NOVEMBER_29_2026_08_00_LOCAL,
+            systolic_mmhg: 120,
+            diastolic_mmhg: 80,
+        };
+
+        assert_eq!(
+            record.sample(INDIA),
+            Ok(reading(Measurement::BloodPressure {
+                systolic_mmhg: 120,
+                diastolic_mmhg: 80
+            }))
+        );
+    }
+
+    #[test]
+    fn gives_the_temperature_in_tenths_of_a_degree() {
+        let record = TemperatureRecord {
+            at: NOVEMBER_29_2026_08_00_LOCAL,
+            deci_celsius: 365,
+        };
+
+        assert_eq!(
+            record.sample(INDIA),
+            Ok(Some(reading(Measurement::SkinTemperature {
+                deci_celsius: 365
+            })))
+        );
+    }
+
+    #[test]
+    fn drops_a_temperature_below_zero() {
+        let record = TemperatureRecord {
+            at: NOVEMBER_29_2026_08_00_LOCAL,
+            deci_celsius: -5,
+        };
+
+        assert_eq!(record.sample(INDIA), Ok(None));
+    }
+
+    #[test]
+    fn gives_the_oxygen_saturation_in_percent() {
+        let record = BloodOxygenRecord {
+            at: NOVEMBER_29_2026_08_00_LOCAL,
+            percent: 97,
+        };
+
+        assert_eq!(
+            record.sample(INDIA),
+            Ok(Some(reading(Measurement::OxygenSaturation { percent: 97 })))
+        );
+    }
+
+    #[test]
+    fn drops_a_negative_oxygen_saturation() {
+        let record = BloodOxygenRecord {
+            at: NOVEMBER_29_2026_08_00_LOCAL,
+            percent: -1,
+        };
+
+        assert_eq!(record.sample(INDIA), Ok(None));
+    }
+
+    #[test]
+    fn counts_the_first_steps_of_a_day_from_midnight() {
+        let record = steps(NOVEMBER_29_2026_08_00_LOCAL, 1_200);
+
+        assert_eq!(
+            record.steps_since(None, INDIA),
+            Ok(step_sample(MIDNIGHT_INSTANT, 1_200))
+        );
+    }
+
+    #[test]
+    fn counts_steps_since_the_previous_record_of_the_day() {
+        let previous = steps(NOVEMBER_29_2026_07_00_LOCAL, 1_000);
+        let record = steps(NOVEMBER_29_2026_08_00_LOCAL, 1_200);
+
+        assert_eq!(
+            record.steps_since(Some(previous), INDIA),
+            Ok(step_sample(SEVEN_AM_INSTANT, 200))
+        );
+    }
+
+    #[test]
+    fn counts_from_midnight_after_a_record_of_the_day_before() {
+        let previous = steps(NOVEMBER_28_2026_23_00_LOCAL, 9_000);
+        let record = steps(NOVEMBER_29_2026_08_00_LOCAL, 1_200);
+
+        assert_eq!(
+            record.steps_since(Some(previous), INDIA),
+            Ok(step_sample(MIDNIGHT_INSTANT, 1_200))
+        );
+    }
+
+    #[test]
+    fn drops_steps_when_the_daily_total_falls() {
+        let previous = steps(NOVEMBER_29_2026_07_00_LOCAL, 1_500);
+        let record = steps(NOVEMBER_29_2026_08_00_LOCAL, 1_200);
+
+        assert_eq!(record.steps_since(Some(previous), INDIA), Ok(None));
+    }
+
+    #[test]
+    fn drops_steps_of_a_record_older_than_the_previous_one() {
+        let previous = steps(NOVEMBER_29_2026_08_00_LOCAL, 1_000);
+        let record = steps(NOVEMBER_29_2026_07_00_LOCAL, 1_200);
+
+        assert_eq!(record.steps_since(Some(previous), INDIA), Ok(None));
     }
 }
