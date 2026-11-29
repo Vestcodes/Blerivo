@@ -72,14 +72,14 @@ impl HistorySync {
         Some(HistorySync { listening, ..self })
     }
 
-    /// A night's segments keep clock times without saying which day they fall on, so sleep gives no samples.
     fn samples(&self, payload: &[u8]) -> Result<Vec<Sample>, SessionError> {
         let offset = self.clock.offset;
         match decode_history(payload) {
             Ok(History::Activity(half_day)) => Ok(half_day.samples(offset)?),
             Ok(History::HeartRate(half_day)) => Ok(half_day.samples(offset)?),
             Ok(History::Spo2(day)) => Ok(self.clock.spo2_until_this_hour(day).samples(offset)?),
-            Ok(History::Sleep(_)) | Err(Error::UnsupportedHistory { .. }) => Ok(Vec::new()),
+            Ok(History::Sleep(night)) => Ok(night.samples(offset)?),
+            Err(Error::UnsupportedHistory { .. }) => Ok(Vec::new()),
             Err(error) => Err(error.into()),
         }
     }

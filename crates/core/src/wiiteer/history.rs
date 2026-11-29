@@ -126,7 +126,7 @@ pub struct SleepSegment {
     pub stage: SleepStage,
 }
 
-/// One night; the facts don't say whether `date` is the evening or the morning, so segments keep clock times.
+/// One night under the morning it ends; segments keep clock times, which `samples` places on the days.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SleepNight {
     pub date: LocalDate,
