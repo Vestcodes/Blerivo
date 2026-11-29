@@ -3,4 +3,5 @@
 uniffi::setup_scaffolding!();
 
 mod aggregate;
+mod identify;
 mod readings;
