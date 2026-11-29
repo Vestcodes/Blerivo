@@ -3,7 +3,7 @@ use super::fields::{
 };
 use super::{CommandId, Error, Sequence, encode_bodiless_request, encode_request};
 use crate::protobuf::{decode_fields, encode_bytes_field, encode_varint_field, find_bytes};
-use crate::time::{LocalDateTime, UnixSeconds};
+use crate::time::{LocalDateTime, UnixSeconds, UtcOffset};
 
 pub const DEVICE: CommandId = CommandId { cmd: 1, key: 0 };
 pub const TIME: CommandId = CommandId { cmd: 2, key: 0 };
@@ -26,7 +26,10 @@ const DAY_FIELD: u32 = 3;
 const HOUR_FIELD: u32 = 4;
 const MINUTE_FIELD: u32 = 5;
 const SECOND_FIELD: u32 = 6;
+const WEEKDAY_FIELD: u32 = 7;
 const UTC_TIME_FIELD: u32 = 8;
+const TIME_ZONE_FIELD: u32 = 9;
+const WEST_OF_UTC_BASE_MINUTES: u64 = 720;
 const BIND_METHOD_FIELD: u32 = 1;
 const BIND_FLAG_FIELD: u32 = 2;
 const BIND_PHONE_FIELD: u32 = 3;
@@ -145,8 +148,9 @@ pub fn device_info_request(sequence: Sequence) -> Vec<u8> {
     encode_bodiless_request(sequence, DEVICE)
 }
 
-/// The facts leave the weekday and time-zone encodings open, so those fields are not sent.
-pub fn set_time_request(sequence: Sequence, time: WatchTime) -> Vec<u8> {
+/// The local clock, its weekday from 0 for Monday, the epoch seconds and the offset in force.
+pub fn set_time_request(sequence: Sequence, time: WatchTime, offset: UtcOffset) -> Vec<u8> {
+    let weekday = time.local.date().weekday().days_from_monday();
     let mut clock = Vec::new();
     encode_varint_field(YEAR_FIELD, u64::from(time.local.year), &mut clock);
     encode_varint_field(MONTH_FIELD, u64::from(time.local.month), &mut clock);
@@ -154,13 +158,25 @@ pub fn set_time_request(sequence: Sequence, time: WatchTime) -> Vec<u8> {
     encode_varint_field(HOUR_FIELD, u64::from(time.local.hour), &mut clock);
     encode_varint_field(MINUTE_FIELD, u64::from(time.local.minute), &mut clock);
     encode_varint_field(SECOND_FIELD, u64::from(time.local.second), &mut clock);
+    encode_varint_field(WEEKDAY_FIELD, u64::from(weekday), &mut clock);
     if let Some(utc) = time.utc {
         encode_varint_field(UTC_TIME_FIELD, u64::from(utc.0), &mut clock);
     }
+    encode_varint_field(TIME_ZONE_FIELD, time_zone_minutes(offset), &mut clock);
     let mut body = Vec::new();
     encode_varint_field(OPERATE_FIELD, SET, &mut body);
     encode_bytes_field(TIME_FIELD, &clock, &mut body);
     request(sequence, TIME, &body)
+}
+
+/// Minutes east of UTC as they are; minutes west as 720 plus their size.
+fn time_zone_minutes(offset: UtcOffset) -> u64 {
+    let minutes = u64::from(offset.minutes.unsigned_abs());
+    if offset.is_negative() {
+        WEST_OF_UTC_BASE_MINUTES + minutes
+    } else {
+        minutes
+    }
 }
 
 pub fn time_request(sequence: Sequence) -> Vec<u8> {
@@ -256,9 +272,10 @@ mod tests {
     use super::*;
 
     const BODY_START: usize = 11;
-    const SET_TIME_BODY: [u8; 23] = [
-        0x08, 0x02, 0x12, 0x13, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x20, 0x0E, 0x28, 0x05,
-        0x30, 0x1E, 0x40, 0x80, 0xB7, 0xAF, 0xD8, 0x06,
+    const INDIA: UtcOffset = UtcOffset { minutes: 330 };
+    const SET_TIME_BODY: [u8; 28] = [
+        0x08, 0x02, 0x12, 0x18, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x20, 0x0E, 0x28, 0x05,
+        0x30, 0x1E, 0x38, 0x06, 0x40, 0x80, 0xB7, 0xAF, 0xD8, 0x06, 0x48, 0xCA, 0x02,
     ];
     const NOVEMBER_29_2026: WatchTime = WatchTime {
         local: LocalDateTime {
@@ -273,19 +290,27 @@ mod tests {
     };
 
     #[test]
-    fn sets_the_time_with_operate_set_and_the_epoch_seconds() {
+    fn sets_the_time_with_its_weekday_epoch_seconds_and_east_offset() {
         assert_eq!(
-            set_time_request(Sequence::default(), NOVEMBER_29_2026)[BODY_START..],
+            set_time_request(Sequence::default(), NOVEMBER_29_2026, INDIA)[BODY_START..],
             SET_TIME_BODY
         );
     }
 
     #[test]
+    fn sends_an_offset_west_of_utc_as_720_plus_its_minutes() {
+        let eastern_us = UtcOffset { minutes: -300 };
+        let frame = set_time_request(Sequence::default(), NOVEMBER_29_2026, eastern_us);
+
+        assert_eq!(frame[frame.len() - 3..], [0x48, 0xFC, 0x07]);
+    }
+
+    #[test]
     fn heads_the_set_time_request_with_the_time_command() {
         assert_eq!(
-            set_time_request(Sequence::default(), NOVEMBER_29_2026)[..BODY_START],
+            set_time_request(Sequence::default(), NOVEMBER_29_2026, INDIA)[..BODY_START],
             [
-                0xC1, 0x00, 0x01, 0x01, 0x00, 0x02, 0x22, 0x00, 0x00, 0x00, 0x00
+                0xC1, 0x00, 0x01, 0x01, 0x00, 0x02, 0x27, 0x00, 0x00, 0x00, 0x00
             ]
         );
     }
