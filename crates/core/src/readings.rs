@@ -187,6 +187,12 @@ pub fn instant_sample(
     })
 }
 
+/// `value / divisor` rounded to the nearest whole number, halves up.
+pub fn divide_rounding_half_up(value: u32, divisor: u32) -> u32 {
+    let rounded = (u64::from(value) + u64::from(divisor / 2)) / u64::from(divisor);
+    u32::try_from(rounded).expect("a quotient never exceeds its dividend")
+}
+
 /// Anchors slots of `slot_minutes` on a local day.
 pub fn slot_samples<R: SlotReading>(
     day: LocalDay,
@@ -230,6 +236,21 @@ fn slot_sample(
 mod tests {
     use super::*;
     use crate::time::{LocalDate, UtcOffset};
+
+    #[test]
+    fn rounds_a_half_up() {
+        assert_eq!(divide_rounding_half_up(1_500, 1_000), 2);
+    }
+
+    #[test]
+    fn rounds_below_a_half_down() {
+        assert_eq!(divide_rounding_half_up(1_499, 1_000), 1);
+    }
+
+    #[test]
+    fn divides_the_largest_value_without_overflow() {
+        assert_eq!(divide_rounding_half_up(u32::MAX, 1), u32::MAX);
+    }
 
     const NOVEMBER_29_2026_IN_INDIA: LocalDay = LocalDay {
         date: LocalDate {
