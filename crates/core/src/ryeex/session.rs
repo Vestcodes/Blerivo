@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 
 use super::calls::{MessageSessions, PendingReply, answer_to};
 use super::link::{Link, OPEN_CHANNEL, RC4_CHANNEL, Received, VOICE_STREAM};
+use super::sync::HealthSync;
 use super::{
     BindAck, Channel, Cmd, DeviceStatus, Error, LoginKey, MacAddress, Message, MessageKind,
     Request as Command, TimeParam, Token, bind_ack_start, bind_succeeded, check_register_answer,
@@ -9,6 +10,7 @@ use super::{
     get_device_run_state, get_device_status, login_session_start, register_session_end,
     register_session_start, register_token, set_phone_app_info, set_time_param,
 };
+use crate::readings::Sample;
 use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError, Uuid};
 use crate::time::{LocalDateTime, UtcOffset};
 
@@ -93,7 +95,7 @@ impl SessionConfig {
     }
 }
 
-/// One Ryeex Wear sync: read the status, log in with the stored token or bind, then set the clock.
+/// One Ryeex Wear sync: read the status, log in with the stored token or bind, set the clock, then pull health.
 pub struct RyeexSession {
     config: SessionConfig,
     link: Link,
@@ -111,6 +113,7 @@ enum Step {
     LoggingIn,
     ProvingLogin(LoginKey),
     Calling(VecDeque<Call>),
+    Syncing(HealthSync),
     Finished,
 }
 
@@ -258,6 +261,7 @@ impl RyeexSession {
         match step {
             Step::ReadingStatus => self.read_status(&decode_device_status(value)?),
             Step::Calling(calls) => self.call_next(calls),
+            Step::Syncing(sync) => self.take_history(sync, value),
             step => unchanged(step),
         }
     }
@@ -339,7 +343,38 @@ impl RyeexSession {
                 let (step, progress) = self.call_next(calls)?;
                 Ok((step, preceded_by(sent, progress)))
             }
-            None => Ok((Step::Finished, finished())),
+            None => self.sync_next(HealthSync::new(self.config.offset), Vec::new()),
+        }
+    }
+
+    fn take_history(&mut self, mut sync: HealthSync, value: &[u8]) -> Advance {
+        let samples = sync.take(value)?;
+        self.sync_next(sync, samples)
+    }
+
+    fn sync_next(&mut self, sync: HealthSync, samples: Vec<Sample>) -> Advance {
+        let progress = Progress {
+            samples,
+            ..Progress::default()
+        };
+        match sync.query() {
+            Some(query) => {
+                let requests = self.call(&query)?;
+                Ok((
+                    Step::Syncing(sync),
+                    Progress {
+                        requests,
+                        ..progress
+                    },
+                ))
+            }
+            None => Ok((
+                Step::Finished,
+                Progress {
+                    finished: true,
+                    ..progress
+                },
+            )),
         }
     }
 
@@ -419,6 +454,8 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::readings::Measurement;
+    use crate::time::UnixSeconds;
 
     const ADDRESS: MacAddress = MacAddress([0xC8, 0x0F, 0x10, 0x12, 0x34, 0x56]);
     const WATCH_CHUNK_LENGTH: usize = 18;
@@ -520,24 +557,35 @@ mod tests {
     }
 
     /// The watch's side of one transfer: its cmd packet, then 18-byte data packets numbered from 1.
+    fn sent_by_watch(label: &str, characteristic: Characteristic, payload: &str) -> Script {
+        let payload = hex(payload);
+        let chunks: Vec<&[u8]> = payload.chunks(WATCH_CHUNK_LENGTH).collect();
+        let total = u16::try_from(chunks.len()).unwrap_or_default();
+        let part = format!("{label} part");
+        let command_packet = Event::Notified {
+            characteristic,
+            value: [&[0, 0, 0, 0][..], &total.to_le_bytes()].concat(),
+        };
+        let mut script = vec![line(&part, command_packet)];
+        script.extend((1..=total).zip(chunks).map(|(number, chunk)| {
+            let data_packet = Event::Notified {
+                characteristic,
+                value: [&number.to_le_bytes()[..], chunk].concat(),
+            };
+            let is_last = number == total;
+            line(if is_last { label } else { &part }, data_packet)
+        }));
+        script
+    }
+
     fn watch_sends(
         session: &mut RyeexSession,
         characteristic: Characteristic,
         payload: &str,
     ) -> Result<Progress, SessionError> {
-        let payload = hex(payload);
-        let chunks: Vec<&[u8]> = payload.chunks(WATCH_CHUNK_LENGTH).collect();
-        let total = u16::try_from(chunks.len()).unwrap_or_default();
-        let command_packet = [&[0, 0, 0, 0][..], &total.to_le_bytes()].concat();
-        let mut progress = session.handle(Event::Notified {
-            characteristic,
-            value: command_packet,
-        })?;
-        for (number, chunk) in (1u16..).zip(chunks) {
-            progress = session.handle(Event::Notified {
-                characteristic,
-                value: [&number.to_le_bytes()[..], chunk].concat(),
-            })?;
+        let mut progress = Progress::default();
+        for (_, event) in sent_by_watch("", characteristic, payload) {
+            progress = session.handle(event)?;
         }
         Ok(progress)
     }
@@ -684,46 +732,17 @@ mod tests {
     }
 
     #[test]
-    fn pushes_the_phone_clock_after_the_device_info() {
+    fn asks_for_the_brief_once_the_watch_takes_the_clock() {
         let mut session = logged_in(bound()).0;
-        let _ = answer_call(&mut session, "6bfc9784089c8baa5feb2ed3f8196232");
-        let _ = answer_call(&mut session, "6bfc97051786a28651e23fc3e00186f352");
-        let _ = answer_call(&mut session, "6bfc978b089a8baa5feb2ed3f819d9e3");
+        let _ = answer_call(&mut session, RUN_STATE_REPLY);
+        let _ = answer_call(&mut session, PHONE_APP_INFO_REPLY);
+        let _ = answer_call(&mut session, DEVICE_INFO_REPLY);
 
         assert_eq!(
-            requests(session.handle(notified(RC4_CHANNEL, READY))),
-            Some(vec![
-                lane_write(RC4_CHANNEL, "01006bfc97011786a48e77e23fc3e0039ca1d646"),
-                lane_write(RC4_CHANNEL, "02005b254dd164beee6a7b684a513e0410248832"),
-                lane_write(RC4_CHANNEL, "03000bb6369363aff8"),
-            ])
-        );
-    }
-
-    #[test]
-    fn finishes_once_the_watch_takes_the_clock() {
-        let mut session = logged_in(bound()).0;
-        let _ = answer_call(&mut session, "6bfc9784089c8baa5feb2ed3f8196232");
-        let _ = answer_call(&mut session, "6bfc97051786a28651e23fc3e00186f352");
-        let _ = answer_call(&mut session, "6bfc978b089a8baa5feb2ed3f819d9e3");
-
-        assert_eq!(
-            answer_call(&mut session, "6bfc97011786a48651e23fc3e00186af05")
-                .ok()
-                .map(|progress| progress.finished),
-            Some(true)
-        );
-    }
-
-    #[test]
-    fn answers_a_heartbeat_on_the_channel_it_came_on() {
-        let mut session = logging_in();
-
-        assert_eq!(
-            requests(watch_sends(&mut session, RC4_CHANNEL, HEARTBEAT)),
+            requests(answer_call(&mut session, CLOCK_REPLY)),
             Some(vec![
                 lane_write(RC4_CHANNEL, SUCCESS),
-                lane_write(RC4_CHANNEL, "0000000001006500"),
+                lane_write(RC4_CHANNEL, "0000000001006900"),
             ])
         );
     }
@@ -831,13 +850,222 @@ mod tests {
         );
     }
 
+    const RUN_STATE_REPLY: &str = "6bfc9784089c8baa5feb2ed3f8196232";
+    const PHONE_APP_INFO_REPLY: &str = "6bfc97051786a28651e23fc3e00186f352";
+    const DEVICE_INFO_REPLY: &str = "6bfc978b089a8baa5feb2ed3f819d9e3";
+    const CLOCK_QUERY: &str = concat!(
+        "6bfc97011786a48e77e23fc3e0039ca1d6465b254dd164beee6a7b684a513e04102488320bb636",
+        "9363aff8"
+    );
+    const CLOCK_REPLY: &str = "6bfc97011786a48651e23fc3e00186af05";
+    const BRIEF_REPLY: &str = "6bfc975c1786a78647e23fc3e001868b76d0f7957ad3be57deece3";
+    const HEARTBEAT_ANSWER: &str = "6bfc97351886338d7dec36d2f0199ea9165b";
+    const HEALTH_QUERY: &str = "6bfc97431786a68e5de23fc3e00382a37cb2c42cbc";
+    const HEALTH_REPLY: &str = concat!(
+        "6bfc97431786a68608e23fc3e001868b29d0d3ef6fcbb0659c1b1a650d7f2106107fa2476fef67d534",
+        "ce783a263883df22d621c62e65fb5652d328faf37ad0353729d39e6b1bbe40c21c1b2928aac5e1a1b6",
+        "8390a77e37ddb85649b839f72baa2156352209e0531db988"
+    );
+    const FINALIZE_QUERY: &str = "6bfc974f1886a98e59e23fc3e0038ea378d0f7957ad1bddd95";
+    const FINALIZE_REPLY: &str = "6bfc974f1886a98651e23fc3e00186791d";
+    const MIDNIGHT_IN_INDIA: u32 = 1_795_890_600;
+
+    type Script = Vec<(String, Event)>;
+
+    fn line(label: &str, event: Event) -> (String, Event) {
+        (label.to_string(), event)
+    }
+
+    /// The watch acks the app's transfer ready, then done.
+    fn acked_by_watch(label: &str, characteristic: Characteristic) -> Script {
+        vec![
+            line(&format!("{label} ready"), notified(characteristic, READY)),
+            line(
+                &format!("{label} delivered"),
+                notified(characteristic, SUCCESS),
+            ),
+        ]
+    }
+
+    fn call(label: &str, reply: &str) -> Script {
+        [
+            acked_by_watch(label, RC4_CHANNEL),
+            sent_by_watch(label, RC4_CHANNEL, reply),
+        ]
+        .concat()
+    }
+
+    fn conversation_script() -> Script {
+        let mi = |label: &str, value: &str| line(label, notified(MI_TOKEN, value));
+        [
+            vec![
+                line(
+                    "connected",
+                    Event::Connected {
+                        characteristics: vec![
+                            OPEN_CHANNEL,
+                            RC4_CHANNEL,
+                            VOICE_STREAM,
+                            MI_TOKEN,
+                            MI_EVENT,
+                        ],
+                    },
+                ),
+                line("mtu", Event::MtuChanged { mtu: 247 }),
+                line("subscribed", Event::Subscribed(OPEN_CHANNEL)),
+            ],
+            acked_by_watch("status", OPEN_CHANNEL),
+            sent_by_watch("status", OPEN_CHANNEL, STATUS_BOUND),
+            vec![
+                mi("tick", TICK),
+                mi("login ack", LOGIN_ACK),
+                line("voice", notified(VOICE_STREAM, "aaeabdac")),
+                mi("stray mi value", LOGIN_ACK),
+            ],
+            call("run state", RUN_STATE_REPLY),
+            call("phone app info", PHONE_APP_INFO_REPLY),
+            acked_by_watch("device info", RC4_CHANNEL),
+            sent_by_watch("stale run state", RC4_CHANNEL, RUN_STATE_REPLY),
+            sent_by_watch("device info", RC4_CHANNEL, DEVICE_INFO_REPLY),
+            call("clock", CLOCK_REPLY),
+            acked_by_watch("brief", RC4_CHANNEL),
+            sent_by_watch("heartbeat", RC4_CHANNEL, HEARTBEAT),
+            acked_by_watch("heartbeat answer", RC4_CHANNEL),
+            sent_by_watch("brief", RC4_CHANNEL, BRIEF_REPLY),
+            call("health", HEALTH_REPLY),
+            call("finalize", FINALIZE_REPLY),
+        ]
+        .concat()
+    }
+
+    /// Plays the whole conversation; an error ends it and names the line that caused it.
+    fn converse() -> Result<Vec<(String, Progress)>, String> {
+        let mut session = RyeexSession::new(bound());
+        conversation_script()
+            .into_iter()
+            .map(|(label, event)| {
+                session
+                    .handle(event)
+                    .map(|progress| (label.clone(), progress))
+                    .map_err(|error| format!("{label}: {error}"))
+            })
+            .collect()
+    }
+
+    fn progress_after(label: &str) -> Option<Progress> {
+        converse()
+            .ok()?
+            .into_iter()
+            .find(|(line, _)| line == label)
+            .map(|(_, progress)| progress)
+    }
+
+    fn requests_after(label: &str) -> Option<Vec<Request>> {
+        progress_after(label).map(|progress| progress.requests)
+    }
+
+    fn single_packet(characteristic: Characteristic, payload: &str) -> Option<Vec<Request>> {
+        Some(vec![lane_write(characteristic, &format!("0100{payload}"))])
+    }
+
+    fn sample(start: u32, length: u32, measurement: Measurement) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(start + length),
+            measurement,
+        }
+    }
+
     #[test]
-    fn ignores_a_stray_mi_value_once_logged_in() {
-        let mut session = logged_in(bound()).0;
+    fn conversation_opens_with_the_mtu_every_subscription_and_the_status_query() {
+        assert_eq!(
+            requests_after("connected"),
+            Some(vec![
+                Request::RequestMtu { mtu: 247 },
+                Request::Subscribe(OPEN_CHANNEL),
+                Request::Subscribe(RC4_CHANNEL),
+                Request::Subscribe(VOICE_STREAM),
+                lane_write(OPEN_CHANNEL, "0000000001006400"),
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_writes_the_clock_in_one_packet_once_the_status_gives_the_mtu() {
+        assert_eq!(
+            requests_after("clock ready"),
+            single_packet(RC4_CHANNEL, CLOCK_QUERY)
+        );
+    }
+
+    #[test]
+    fn conversation_answers_the_heartbeat_with_code_0() {
+        assert_eq!(
+            requests_after("heartbeat answer ready"),
+            single_packet(RC4_CHANNEL, HEARTBEAT_ANSWER)
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_the_health_file_the_brief_lists() {
+        assert_eq!(
+            requests_after("health ready"),
+            single_packet(RC4_CHANNEL, HEALTH_QUERY)
+        );
+    }
+
+    #[test]
+    fn conversation_deletes_the_file_it_read() {
+        assert_eq!(
+            requests_after("finalize ready"),
+            single_packet(RC4_CHANNEL, FINALIZE_QUERY)
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_once_the_watch_takes_the_finalize() {
+        assert_eq!(
+            progress_after("finalize").map(|progress| (progress.requests, progress.finished)),
+            Some((vec![lane_write(RC4_CHANNEL, SUCCESS)], true))
+        );
+    }
+
+    #[test]
+    fn conversation_ignores_what_no_step_waits_for() {
+        let ignored = ["subscribed", "voice", "stray mi value", "stale run state"];
 
         assert_eq!(
-            session.handle(notified(MI_TOKEN, LOGIN_ACK)).ok(),
-            Some(Progress::default())
+            ignored.map(requests_after),
+            [
+                Some(Vec::new()),
+                Some(Vec::new()),
+                Some(Vec::new()),
+                Some(vec![lane_write(RC4_CHANNEL, SUCCESS)]),
+            ]
+        );
+    }
+
+    #[test]
+    fn conversation_turns_the_health_file_into_samples() {
+        let samples = converse().map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.samples)
+                .collect::<Vec<_>>()
+        });
+
+        assert_eq!(
+            samples,
+            Ok(vec![
+                sample(MIDNIGHT_IN_INDIA, 300, Measurement::StepCount(0)),
+                sample(MIDNIGHT_IN_INDIA + 300, 300, Measurement::StepCount(100)),
+                sample(MIDNIGHT_IN_INDIA + 600, 300, Measurement::StepCount(50)),
+                sample(
+                    MIDNIGHT_IN_INDIA + 28_800,
+                    300,
+                    Measurement::HeartRate { bpm: 72 }
+                ),
+            ])
         );
     }
 }

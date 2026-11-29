@@ -17,6 +17,7 @@ mod samples;
 mod session;
 mod sport;
 mod state;
+mod sync;
 mod transfer;
 
 pub use auth::{
