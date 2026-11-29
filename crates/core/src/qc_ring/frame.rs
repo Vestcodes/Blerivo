@@ -51,6 +51,13 @@ fn checksum(bytes: &[u8]) -> u8 {
 }
 
 #[cfg(test)]
+pub(super) fn padded_payload(bytes: &[u8]) -> Payload {
+    let mut payload = [0; PAYLOAD_LENGTH];
+    payload[..bytes.len()].copy_from_slice(bytes);
+    payload
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -92,15 +99,12 @@ mod tests {
 
     #[test]
     fn decodes_the_command_and_payload_of_a_reply() {
-        let mut payload = [0; PAYLOAD_LENGTH];
-        payload[..4].copy_from_slice(&[0x00, 0x0F, 0x00, 0x5F]);
-
         assert_eq!(
             decode_command_frame(&STEPS_TODAY),
             Ok(CommandFrame {
                 command: 0x43,
                 is_error: false,
-                payload
+                payload: padded_payload(&[0x00, 0x0F, 0x00, 0x5F])
             })
         );
     }
