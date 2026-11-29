@@ -21,6 +21,7 @@ pnpm run ci
 | `crates/core` | `blerivo-core`: pure protocol codecs in Rust, bytes in and typed records out |
 | `crates/ffi` | `blerivo-ffi`: Kotlin and Swift bindings for the core, generated with UniFFI into `crates/ffi/dist` |
 | `packages/flutter` | `blerivo`: the Flutter plugin, bindings generated with flutter_rust_bridge from `rust/src/api` |
+| `packages/react-native` | `react-native-blerivo`: the React Native turbo module, bindings generated with uniffi-bindgen-react-native |
 | `apps/server` | `@blerivo/server`: the NestJS API |
 | `apps/website` | `@blerivo/website`: the Astro website |
 
