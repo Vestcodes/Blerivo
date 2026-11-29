@@ -1,34 +1,96 @@
 use std::fmt;
 
-use super::{AckCode, Format, ResponseCode};
+use super::{AckCode, BindDecision, BindState, Format, ResponseCode};
 use crate::{protobuf, ryeex_family};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
-    PacketTooShort { length: usize },
-    ControlLengthMismatch { expected: usize, actual: usize },
-    InvalidAckLength { declared: usize, actual: usize },
-    UnknownControlType { packet_type: u8 },
-    TooManyPackets { count: usize },
-    MtuTooSmall { device_mtu: u32 },
-    SessionMismatch { expected: u16, actual: u16 },
-    TransferRefused { code: AckCode },
-    PacketNumberOutOfRange { number: u16, total: u16 },
-    PayloadTooShort { length: usize },
-    ChecksumMismatch { declared: u16, computed: u16 },
-    UnexpectedFormat { expected: Format, actual: Format },
-    TokenLength { length: usize },
+    PacketTooShort {
+        length: usize,
+    },
+    ControlLengthMismatch {
+        expected: usize,
+        actual: usize,
+    },
+    InvalidAckLength {
+        declared: usize,
+        actual: usize,
+    },
+    UnknownControlType {
+        packet_type: u8,
+    },
+    TooManyPackets {
+        count: usize,
+    },
+    MtuTooSmall {
+        device_mtu: u32,
+    },
+    SessionMismatch {
+        expected: u16,
+        actual: u16,
+    },
+    TransferRefused {
+        code: AckCode,
+    },
+    PacketNumberOutOfRange {
+        number: u16,
+        total: u16,
+    },
+    PayloadTooShort {
+        length: usize,
+    },
+    ChecksumMismatch {
+        declared: u16,
+        computed: u16,
+    },
+    UnexpectedFormat {
+        expected: Format,
+        actual: Format,
+    },
+    TokenLength {
+        length: usize,
+    },
     InvalidSecretKey,
-    InvalidPublicKey { length: usize },
+    InvalidPublicKey {
+        length: usize,
+    },
     Protobuf(protobuf::Error),
-    MissingField { field: &'static str },
-    ValueOutOfRange { field: &'static str, value: u64 },
-    UnexpectedRequest { cmd: u32 },
-    UnexpectedCmd { expected: u32, actual: u32 },
-    Rejected { code: ResponseCode },
-    MissingPart { sn: u32, total: u32 },
+    MissingField {
+        field: &'static str,
+    },
+    ValueOutOfRange {
+        field: &'static str,
+        value: u64,
+    },
+    UnexpectedRequest {
+        cmd: u32,
+    },
+    UnexpectedCmd {
+        expected: u32,
+        actual: u32,
+    },
+    Rejected {
+        code: ResponseCode,
+    },
+    MissingPart {
+        sn: u32,
+        total: u32,
+    },
     TokenMismatch,
-    TooManyKeys { count: usize },
+    TooManyKeys {
+        count: usize,
+    },
+    MissingCharacteristic {
+        uuid: u16,
+    },
+    UnexpectedBindState {
+        expected: BindState,
+        actual: BindState,
+    },
+    BindDeclined {
+        decision: BindDecision,
+    },
+    ClockOutOfRange,
 }
 
 impl fmt::Display for Error {
@@ -116,6 +178,22 @@ impl fmt::Display for Error {
             Error::TooManyKeys { count } => {
                 write!(formatter, "{count} keys exceed the 16 one delete takes")
             }
+            Error::MissingCharacteristic { uuid } => {
+                write!(formatter, "watch has no characteristic {uuid:#06X}")
+            }
+            Error::UnexpectedBindState { expected, actual } => {
+                write!(
+                    formatter,
+                    "expected bind state {expected:?} but got {actual:?}"
+                )
+            }
+            Error::BindDeclined { decision } => {
+                write!(
+                    formatter,
+                    "watch answered the bind request with {decision:?}"
+                )
+            }
+            Error::ClockOutOfRange => write!(formatter, "phone clock is outside 1970 to 2106"),
         }
     }
 }

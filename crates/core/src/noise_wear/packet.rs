@@ -200,6 +200,25 @@ pub fn decode_packet(value: &[u8]) -> Result<Packet, Error> {
     }
 }
 
+/// The watch may glue the next packet to an ack, which then ends where its own length field says.
+pub(super) fn split_glued_packets(value: &[u8]) -> Vec<&[u8]> {
+    match glued_ack_length(value) {
+        Some(length) => {
+            let (ack, next) = value.split_at(length);
+            vec![ack, next]
+        }
+        None => vec![value],
+    }
+}
+
+fn glued_ack_length(value: &[u8]) -> Option<usize> {
+    let header = value.get(..ACK_HEADER_LENGTH)?;
+    let is_ack = header.starts_with(&crate::ryeex_family::control_header(ACK_PACKET));
+    let declared = usize::from(u16_at(header, LENGTH_OFFSET));
+    let has_more = (ACK_HEADER_LENGTH..value.len()).contains(&declared);
+    (is_ack && has_more).then_some(declared)
+}
+
 fn decode_control(packet_type: u8, value: &[u8]) -> Result<Packet, Error> {
     match packet_type {
         COMMAND_PACKET => decode_command(value).map(Packet::Command),
@@ -358,6 +377,21 @@ mod tests {
                 chunk: hex("35363738"),
             }))
         );
+    }
+
+    #[test]
+    fn splits_the_next_packet_off_a_glued_ack() {
+        assert_eq!(
+            split_glued_packets(&hex("00000134120008000000003412000100")),
+            vec![hex("0000013412000800"), hex("0000003412000100")]
+        );
+    }
+
+    #[test]
+    fn keeps_a_loss_ack_with_its_packet_numbers_whole() {
+        let loss = hex("0000013412050c0002000500");
+
+        assert_eq!(split_glued_packets(&loss), vec![loss.clone()]);
     }
 
     #[test]

@@ -1,0 +1,783 @@
+use super::Error;
+use super::call::Call;
+use super::link::{Link, Sent, SessionNumbers};
+use super::{
+    AppKeyPair, BindDecision, BindState, ClockTime, HourFormat, PairingKey, Plain, SealedMessage,
+    TimeZone, bind_result, check_device_token, decode_bind_ack, decode_device_public_key,
+    decode_device_status, decode_message, exchange_public_key, get_device_status, request_bind,
+    sync_runtime, verify_token,
+};
+use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError, Uuid};
+use crate::time::{LocalDateTime, UtcOffset};
+
+const PACKETS_UUID: u16 = 0xB901;
+const PACKETS: Characteristic = Characteristic {
+    service: Uuid::short(0xB167),
+    uuid: Uuid::short(PACKETS_UUID),
+};
+const SETTLE_BEFORE_SUBSCRIBING_MS: u32 = 100;
+
+/// Whether the phone holds the key of an earlier bind.
+#[derive(Debug)]
+pub enum Pairing {
+    /// The wearer approves the bind on the watch, so the app's timeout must leave them time (20 s by default).
+    First(AppKeyPair),
+    /// The key an earlier bind agreed, from the token the app stored.
+    Reconnect(PairingKey),
+}
+
+impl Pairing {
+    /// A new bind needs an unbound watch and a login a bound one; the vendor app stops otherwise.
+    fn expected_bind_state(&self) -> BindState {
+        match self {
+            Pairing::First(_) => BindState::Unbound,
+            Pairing::Reconnect(_) => BindState::Bound,
+        }
+    }
+}
+
+/// What the phone knows before it connects; the watch, not the phone, decides which days of history it holds.
+#[derive(Debug)]
+pub struct SessionConfig {
+    /// The phone's local wall-clock time.
+    pub now: LocalDateTime,
+    /// The offset in force now.
+    pub offset: UtcOffset,
+    /// The phone's Java time zone, which SYNC_RUNTIME sends with the clock.
+    pub zone: TimeZone,
+    pub hour_format: HourFormat,
+    pub pairing: Pairing,
+    pub session_numbers: SessionNumbers,
+}
+
+/// The phone clock and settings SYNC_RUNTIME carries.
+struct PhoneClock {
+    now: LocalDateTime,
+    offset: UtcOffset,
+    zone: TimeZone,
+    hour_format: HourFormat,
+}
+
+impl PhoneClock {
+    fn clock_time(&self) -> Result<ClockTime, Error> {
+        Ok(ClockTime {
+            now: self
+                .now
+                .instant(self.offset)
+                .ok_or(Error::ClockOutOfRange)?,
+            hour_format: self.hour_format,
+            zone: self.zone.clone(),
+        })
+    }
+}
+
+/// One Noise_Wear sync: device status, then a new bind or a token login, then the clock.
+pub struct NoiseWearSession {
+    clock: PhoneClock,
+    agreed_key: Option<PairingKey>,
+    step: Step,
+}
+
+enum Step {
+    AwaitingServices {
+        pairing: Pairing,
+        numbers: SessionNumbers,
+    },
+    Calling {
+        link: Link,
+        call: Call,
+        stage: Stage,
+    },
+    Finished,
+}
+
+/// What the command in flight is for, holding the keys the next command needs.
+enum Stage {
+    ReadingStatus(Pairing),
+    RequestingBind(AppKeyPair),
+    ExchangingKeys(AppKeyPair),
+    VerifyingNewKey(PairingKey),
+    VerifyingStoredKey(PairingKey),
+    CompletingBind(PairingKey),
+    SyncingRuntime(PairingKey),
+}
+
+impl Stage {
+    fn key(&self) -> Option<&PairingKey> {
+        match self {
+            Stage::ReadingStatus(Pairing::Reconnect(key))
+            | Stage::VerifyingNewKey(key)
+            | Stage::VerifyingStoredKey(key)
+            | Stage::CompletingBind(key)
+            | Stage::SyncingRuntime(key) => Some(key),
+            Stage::ReadingStatus(Pairing::First(_))
+            | Stage::RequestingBind(_)
+            | Stage::ExchangingKeys(_) => None,
+        }
+    }
+
+    /// Before a key exists every transfer is OPEN; after, its format byte says whether it is AES.
+    fn open(&self, sealed: &SealedMessage) -> Result<Vec<u8>, Error> {
+        match self.key() {
+            Some(key) => sealed.message(key),
+            None => sealed.plain_message(),
+        }
+    }
+}
+
+type Advance = Result<(Step, Progress), SessionError>;
+
+impl NoiseWearSession {
+    pub fn new(config: SessionConfig) -> Self {
+        let SessionConfig {
+            now,
+            offset,
+            zone,
+            hour_format,
+            pairing,
+            session_numbers,
+        } = config;
+        NoiseWearSession {
+            clock: PhoneClock {
+                now,
+                offset,
+                zone,
+                hour_format,
+            },
+            agreed_key: None,
+            step: Step::AwaitingServices {
+                pairing,
+                numbers: session_numbers,
+            },
+        }
+    }
+
+    /// The key a first bind agreed, once the watch accepts the bind; store its `token()` for `Pairing::Reconnect`.
+    pub fn agreed_key(&self) -> Option<&PairingKey> {
+        self.agreed_key.as_ref()
+    }
+
+    fn advance(&mut self, step: Step, event: Event) -> Advance {
+        match (step, event) {
+            (Step::Finished, _) => Ok((Step::Finished, finished())),
+            (Step::AwaitingServices { pairing, numbers }, Event::Connected { characteristics }) => {
+                connect(pairing, numbers, &characteristics)
+            }
+            (
+                Step::Calling { link, call, stage },
+                Event::Notified {
+                    characteristic,
+                    value,
+                },
+            ) if link.hears(characteristic) => self.take_notification(link, call, stage, &value),
+            (step, _) => unchanged(step),
+        }
+    }
+
+    fn take_notification(
+        &mut self,
+        mut link: Link,
+        mut call: Call,
+        stage: Stage,
+        value: &[u8],
+    ) -> Advance {
+        let received = link.take(value)?;
+        let answer = match &received.message {
+            Some(sealed) => call.take(decode_message(&stage.open(sealed)?)?),
+            None => None,
+        };
+        let Some(answer) = answer else {
+            let step = Step::Calling { link, call, stage };
+            return Ok((step, requesting(received.writes)));
+        };
+        let (step, progress) = self.answered(link, stage, answer?)?;
+        let requests = [received.writes, progress.requests].concat();
+        Ok((
+            step,
+            Progress {
+                requests,
+                ..progress
+            },
+        ))
+    }
+
+    fn answered(&mut self, link: Link, stage: Stage, value: Vec<u8>) -> Advance {
+        match stage {
+            Stage::ReadingStatus(pairing) => read_status(link, pairing, &value),
+            Stage::RequestingBind(key_pair) => take_bind_decision(link, key_pair, &value),
+            Stage::ExchangingKeys(key_pair) => agree_key(link, &key_pair, &value),
+            Stage::VerifyingNewKey(key) => {
+                check_device_token(&value, &key)?;
+                complete_bind(link, key)
+            }
+            Stage::VerifyingStoredKey(key) => {
+                check_device_token(&value, &key)?;
+                self.send_runtime(link, key)
+            }
+            Stage::CompletingBind(key) => {
+                self.agreed_key = Some(key.clone());
+                self.send_runtime(link, key)
+            }
+            Stage::SyncingRuntime(_) => Ok((Step::Finished, finished())),
+        }
+    }
+
+    fn send_runtime(&self, mut link: Link, key: PairingKey) -> Advance {
+        let sent = link.send(&sync_runtime(&self.clock.clock_time()?), &key)?;
+        Ok(calling(link, sent, Stage::SyncingRuntime(key)))
+    }
+}
+
+impl Session for NoiseWearSession {
+    fn handle(&mut self, event: Event) -> Result<Progress, SessionError> {
+        let step = std::mem::replace(&mut self.step, Step::Finished);
+        let (step, progress) = self.advance(step, event)?;
+        self.step = step;
+        Ok(progress)
+    }
+}
+
+/// The vendor app waits 100 ms after discovery, subscribes to B901, then asks the device status.
+fn connect(
+    pairing: Pairing,
+    numbers: SessionNumbers,
+    characteristics: &[Characteristic],
+) -> Advance {
+    let mut link = Link::new(require_packets(characteristics)?, numbers);
+    let sent = link.send(&get_device_status(), &Plain)?;
+    let opening = vec![
+        Request::Pause {
+            milliseconds: SETTLE_BEFORE_SUBSCRIBING_MS,
+        },
+        Request::Subscribe(PACKETS),
+    ];
+    let (step, progress) = calling(link, sent, Stage::ReadingStatus(pairing));
+    let requests = [opening, progress.requests].concat();
+    Ok((step, requesting(requests)))
+}
+
+fn read_status(mut link: Link, pairing: Pairing, value: &[u8]) -> Advance {
+    let status = decode_device_status(value)?;
+    expect_bind_state(pairing.expected_bind_state(), status.bind.state)?;
+    link.use_device_mtu(status.limits.device_mtu)?;
+    match pairing {
+        Pairing::First(key_pair) => {
+            let sent = link.send(&request_bind(), &Plain)?;
+            Ok(calling(link, sent, Stage::RequestingBind(key_pair)))
+        }
+        Pairing::Reconnect(key) => {
+            let sent = link.send(&verify_token(&key), &Plain)?;
+            Ok(calling(link, sent, Stage::VerifyingStoredKey(key)))
+        }
+    }
+}
+
+fn take_bind_decision(mut link: Link, key_pair: AppKeyPair, value: &[u8]) -> Advance {
+    match decode_bind_ack(value)? {
+        BindDecision::Approve => {
+            let sent = link.send(&exchange_public_key(&key_pair), &Plain)?;
+            Ok(calling(link, sent, Stage::ExchangingKeys(key_pair)))
+        }
+        decision => Err(Error::BindDeclined { decision }.into()),
+    }
+}
+
+fn agree_key(mut link: Link, key_pair: &AppKeyPair, value: &[u8]) -> Advance {
+    let key = key_pair.pairing_key(&decode_device_public_key(value)?)?;
+    let sent = link.send(&verify_token(&key), &Plain)?;
+    Ok(calling(link, sent, Stage::VerifyingNewKey(key)))
+}
+
+fn complete_bind(mut link: Link, key: PairingKey) -> Advance {
+    let sent = link.send(&bind_result(), &key)?;
+    Ok(calling(link, sent, Stage::CompletingBind(key)))
+}
+
+fn require_packets(characteristics: &[Characteristic]) -> Result<Characteristic, Error> {
+    characteristics
+        .iter()
+        .copied()
+        .find(|characteristic| *characteristic == PACKETS)
+        .ok_or(Error::MissingCharacteristic { uuid: PACKETS_UUID })
+}
+
+fn expect_bind_state(expected: BindState, actual: BindState) -> Result<(), Error> {
+    if expected == actual {
+        Ok(())
+    } else {
+        Err(Error::UnexpectedBindState { expected, actual })
+    }
+}
+
+fn calling(link: Link, sent: Sent, stage: Stage) -> (Step, Progress) {
+    let step = Step::Calling {
+        link,
+        call: sent.call,
+        stage,
+    };
+    (step, requesting(sent.requests))
+}
+
+fn unchanged(step: Step) -> Advance {
+    Ok((step, Progress::default()))
+}
+
+fn requesting(requests: Vec<Request>) -> Progress {
+    Progress {
+        requests,
+        ..Progress::default()
+    }
+}
+
+fn finished() -> Progress {
+    Progress {
+        finished: true,
+        ..Progress::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RFC_5903_INITIATOR_SECRET: &str =
+        "c88f01f510d9ac3f70a292daa2316de544e9aab8afe84049c62a9c57862d1433";
+    const RFC_5903_SHARED_X: &str =
+        "d6840f6b42f6edafd13116e0e12565202fef8e9ece7dce03812464d04b9442de";
+    const NOVEMBER_29_2026_10_AM: LocalDateTime = LocalDateTime {
+        year: 2026,
+        month: 11,
+        day: 29,
+        hour: 10,
+        minute: 0,
+        second: 0,
+    };
+    const INDIA: UtcOffset = UtcOffset { minutes: 330 };
+    const OTHER: Characteristic = Characteristic {
+        service: Uuid::short(0xB167),
+        uuid: Uuid::short(0xB902),
+    };
+    const STATUS_CMD_PACKET: &str = "0000000110000100";
+    const BOUND_STATUS: [&str; 2] = [
+        "0000000120000100",
+        concat!(
+            "01004a1e0864108020180120002a130801120f1a05312e302e302a040803101e4040",
+            "6caf"
+        ),
+    ];
+    const UNBOUND_STATUS: [&str; 2] = [
+        "0000000120000100",
+        concat!(
+            "01004a1e0864108020180120002a130801120f1a05312e302e302a040802101e4040",
+            "3d05"
+        ),
+    ];
+
+    fn hex(text: &str) -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&text[index..index + 2], 16).unwrap())
+            .collect()
+    }
+
+    fn stored_key() -> PairingKey {
+        PairingKey::from_token(&hex(RFC_5903_SHARED_X)).unwrap()
+    }
+
+    fn fresh_key_pair() -> AppKeyPair {
+        let secret = hex(RFC_5903_INITIATOR_SECRET).try_into().unwrap();
+        AppKeyPair::from_secret(&secret).unwrap()
+    }
+
+    fn config(pairing: Pairing) -> SessionConfig {
+        SessionConfig {
+            now: NOVEMBER_29_2026_10_AM,
+            offset: INDIA,
+            zone: TimeZone {
+                id: "Asia/Kolkata".to_string(),
+                offset_seconds: 19_800,
+                dst_savings_seconds: 0,
+            },
+            hour_format: HourFormat::Hour24,
+            pairing,
+            session_numbers: SessionNumbers::starting_at(0x1000),
+        }
+    }
+
+    fn notified(value: &str) -> Event {
+        Event::Notified {
+            characteristic: PACKETS,
+            value: hex(value),
+        }
+    }
+
+    fn connected(pairing: Pairing) -> NoiseWearSession {
+        let mut session = NoiseWearSession::new(config(pairing));
+        let _ = session.handle(Event::Connected {
+            characteristics: vec![PACKETS],
+        });
+        session
+    }
+
+    /// The progress after the last packet, or the first error.
+    fn watch_sends(session: &mut NoiseWearSession, packets: &[&str]) -> Result<Progress, Error> {
+        let mut last = Progress::default();
+        for packet in packets {
+            last = session.handle(notified(packet)).map_err(|error| {
+                error
+                    .downcast_ref::<Error>()
+                    .cloned()
+                    .expect("a noise_wear error")
+            })?;
+        }
+        Ok(last)
+    }
+
+    fn write(value: &str) -> Request {
+        Request::Write {
+            characteristic: PACKETS,
+            value: hex(value),
+            with_response: false,
+        }
+    }
+
+    fn writes(values: &[&str]) -> Vec<Request> {
+        values.iter().map(|value| write(value)).collect()
+    }
+
+    #[test]
+    fn rejects_a_watch_without_the_b901_characteristic() {
+        let mut session = NoiseWearSession::new(config(Pairing::Reconnect(stored_key())));
+        let result = session.handle(Event::Connected {
+            characteristics: vec![OTHER],
+        });
+
+        assert_eq!(
+            result
+                .err()
+                .and_then(|error| error.downcast_ref::<Error>().cloned()),
+            Some(Error::MissingCharacteristic { uuid: 0xB901 })
+        );
+    }
+
+    #[test]
+    fn fails_when_a_login_finds_the_watch_unbound() {
+        let mut session = connected(Pairing::Reconnect(stored_key()));
+
+        assert_eq!(
+            watch_sends(&mut session, &UNBOUND_STATUS),
+            Err(Error::UnexpectedBindState {
+                expected: BindState::Bound,
+                actual: BindState::Unbound
+            })
+        );
+    }
+
+    #[test]
+    fn logs_in_by_verifying_the_stored_key_once_the_watch_reports_bound() {
+        let mut session = connected(Pairing::Reconnect(stored_key()));
+        let _ = watch_sends(&mut session, &BOUND_STATUS);
+
+        assert_eq!(
+            watch_sends(&mut session, &["0000010310010800"]).map(|progress| progress.requests),
+            Ok(writes(&[concat!(
+                "0100421f0868108220180120002a140a120a103d757a7dd597baa8d4aa7e1d3ef71ced",
+                "832b"
+            )]))
+        );
+    }
+
+    #[test]
+    fn fails_when_the_watch_proof_was_made_with_another_key() {
+        let mut session = connected(Pairing::Reconnect(stored_key()));
+        let _ = watch_sends(&mut session, &BOUND_STATUS);
+        let app_probe_as_proof = [
+            "0000000220000100",
+            concat!(
+                "01004a210868108220180120002a16080112120a103d757a7dd597baa8d4aa7e1d3ef71ced",
+                "cd5b"
+            ),
+        ];
+
+        assert_eq!(
+            watch_sends(&mut session, &app_probe_as_proof),
+            Err(Error::TokenMismatch)
+        );
+    }
+
+    #[test]
+    fn fails_when_the_wearer_cancels_the_bind() {
+        let mut session = connected(Pairing::First(fresh_key_pair()));
+        let _ = watch_sends(&mut session, &UNBOUND_STATUS);
+        let cancel = [
+            "0000000220000100",
+            "01004a110865108220180120002a06080112020802a4fb",
+        ];
+
+        assert_eq!(
+            watch_sends(&mut session, &cancel),
+            Err(Error::BindDeclined {
+                decision: BindDecision::Cancel
+            })
+        );
+    }
+
+    #[test]
+    fn only_acks_a_reply_from_another_session() {
+        let mut session = connected(Pairing::Reconnect(stored_key()));
+        let other_session = [
+            "0000000220000100",
+            concat!(
+                "01004a1e0864109913180120002a130801120f1a05312e302e302a040803101e4040",
+                "171a"
+            ),
+        ];
+
+        assert_eq!(
+            watch_sends(&mut session, &other_session).map(|progress| progress.requests),
+            Ok(writes(&["0000010220000800"]))
+        );
+    }
+
+    #[test]
+    fn ignores_a_notification_on_another_characteristic() {
+        let mut session = connected(Pairing::Reconnect(stored_key()));
+        let progress = session.handle(Event::Notified {
+            characteristic: OTHER,
+            value: hex(BOUND_STATUS[0]),
+        });
+
+        assert_eq!(progress.ok(), Some(Progress::default()));
+    }
+
+    #[test]
+    fn refuses_a_phone_clock_past_2106() {
+        let clock = PhoneClock {
+            now: LocalDateTime {
+                year: 2107,
+                ..NOVEMBER_29_2026_10_AM
+            },
+            offset: INDIA,
+            zone: config(Pairing::Reconnect(stored_key())).zone,
+            hour_format: HourFormat::Hour12,
+        };
+
+        assert_eq!(clock.clock_time().err(), Some(Error::ClockOutOfRange));
+    }
+
+    #[test]
+    fn keeps_the_stored_key_out_of_debug_output() {
+        assert_eq!(
+            format!("{:?}", Pairing::Reconnect(stored_key())),
+            "Reconnect(PairingKey { .. })"
+        );
+    }
+
+    const WATCH_PACKETS: [(&str, &str); 24] = [
+        ("status ready", "0000010110010800"),
+        ("status done", "0000010110000800"),
+        ("status reply cmd", "0000000120000100"),
+        ("status reply", UNBOUND_STATUS[1]),
+        ("bind request ready", "0000010310010800"),
+        ("bind request done", "0000010310000800"),
+        ("bind request reply cmd", "0000000220000100"),
+        (
+            "bind request reply",
+            "01004a110865108220180120002a06080112020801c7cb",
+        ),
+        ("public key ready", "0000010510010800"),
+        ("public key lost", "0000010510050a000200"),
+        ("public key done", "0000010510000800"),
+        ("public key reply cmd", "0000000320000200"),
+        (
+            "public key reply part",
+            concat!(
+                "01004a510867108420180120002a46080112420a40d12dfb5289c8d4f81208b70270398c34",
+                "2296970a0bccb74c736fc7554494bf6356fbf3ca366cc23e"
+            ),
+        ),
+        (
+            "public key reply",
+            "02008157854c13c58d6aac23f046ada30f8353e74f33039872abd601",
+        ),
+        ("token ready", "0000010710010800"),
+        ("token done", "0000010710000800"),
+        ("token reply cmd", "0000000420000100"),
+        (
+            "token reply",
+            concat!(
+                "01004a210868108620180120002a16080112120a103b15746aca8ce5a98cd70b0a3b807fe8",
+                "84f5"
+            ),
+        ),
+        ("bind result ready", "0000010910010800"),
+        ("bind result done", "0000010910000800"),
+        ("bind result reply cmd", "0000000520010100"),
+        (
+            "bind result reply",
+            "0100304b39518b53f1e5b9c44d716ebb2c734d",
+        ),
+        ("runtime ready", "0000010b10010800"),
+        (
+            "runtime done glued to the reply",
+            "0000010b100008000000000620010100",
+        ),
+    ];
+    const RUNTIME_REPLY: (&str, &str) =
+        ("runtime reply", "0100304839f09acb5bdda0e56d5b46b125abb308");
+
+    fn conversation_events() -> Vec<(String, Event)> {
+        let opening = [
+            (
+                "connected",
+                Event::Connected {
+                    characteristics: vec![OTHER, PACKETS],
+                },
+            ),
+            ("subscribed", Event::Subscribed(PACKETS)),
+            ("written", Event::Written(PACKETS)),
+        ];
+        let watch_packets = WATCH_PACKETS
+            .iter()
+            .chain([&RUNTIME_REPLY])
+            .map(|&(label, value)| (label, notified(value)));
+        opening
+            .into_iter()
+            .chain(watch_packets)
+            .map(|(label, event)| (label.to_owned(), event))
+            .collect()
+    }
+
+    /// Plays the whole conversation; an error ends it and names the event that caused it.
+    fn converse(session: &mut NoiseWearSession) -> Result<Vec<(String, Progress)>, String> {
+        conversation_events()
+            .into_iter()
+            .map(|(label, event)| {
+                session
+                    .handle(event)
+                    .map(|progress| (label.clone(), progress))
+                    .map_err(|error| format!("{label}: {error}"))
+            })
+            .collect()
+    }
+
+    fn first_bind() -> NoiseWearSession {
+        NoiseWearSession::new(config(Pairing::First(fresh_key_pair())))
+    }
+
+    fn progress_after(label: &str) -> Option<Progress> {
+        converse(&mut first_bind())
+            .ok()?
+            .into_iter()
+            .find(|(event, _)| event == label)
+            .map(|(_, progress)| progress)
+    }
+
+    fn requests_after(label: &str) -> Option<Vec<Request>> {
+        progress_after(label).map(|progress| progress.requests)
+    }
+
+    #[test]
+    fn conversation_subscribes_after_100_ms_then_opens_the_status_transfer() {
+        assert_eq!(
+            requests_after("connected"),
+            Some(vec![
+                Request::Pause { milliseconds: 100 },
+                Request::Subscribe(PACKETS),
+                write(STATUS_CMD_PACKET),
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_writes_the_open_status_request_once_the_watch_is_ready() {
+        assert_eq!(
+            requests_after("status ready"),
+            Some(writes(&["0100420d0864108020180120002a020a006e97"]))
+        );
+    }
+
+    #[test]
+    fn conversation_acks_the_status_then_asks_the_wearer_to_bind() {
+        assert_eq!(
+            requests_after("status reply"),
+            Some(writes(&["0000010120000800", "0000000310000100"]))
+        );
+    }
+
+    #[test]
+    fn conversation_cuts_the_public_key_at_the_device_mtu() {
+        assert_eq!(
+            requests_after("public key ready"),
+            Some(writes(&[
+                concat!(
+                    "0100424f0867108420180120002a440a420a40dad0b65394221cf9b051e1feca5787d098",
+                    "dfe637fc90b9ef945d0c37725811805271a0461cdb8252d61f"
+                ),
+                "02001c456fa3e59ab1f45b33accf5f58389e0577b8990bb3ae16",
+            ]))
+        );
+    }
+
+    #[test]
+    fn conversation_resends_only_the_packet_the_watch_lost() {
+        assert_eq!(
+            requests_after("public key lost"),
+            Some(writes(&[
+                "02001c456fa3e59ab1f45b33accf5f58389e0577b8990bb3ae16"
+            ]))
+        );
+    }
+
+    #[test]
+    fn conversation_encrypts_the_bind_result_with_the_agreed_key() {
+        assert_eq!(
+            requests_after("bind result ready"),
+            Some(writes(&[
+                "0100385239518b53f1e5b9c44d7165b92aa2985272400959133f"
+            ]))
+        );
+    }
+
+    #[test]
+    fn conversation_sends_the_phone_clock_encrypted() {
+        assert_eq!(
+            requests_after("runtime ready"),
+            Some(writes(&[concat!(
+                "0100387439f09acb5bdda0e56d5b4695278e9342797029747fe3d91d479038bf0192b1db",
+                "782be38c8ea647bd11c8bebd7a4502cd784ea838"
+            )]))
+        );
+    }
+
+    #[test]
+    fn conversation_acks_a_reply_whose_cmd_packet_is_glued_to_an_ack() {
+        assert_eq!(
+            requests_after("runtime done glued to the reply"),
+            Some(writes(&["0000010620010800"]))
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_after_the_runtime_reply() {
+        assert_eq!(
+            progress_after("runtime reply"),
+            Some(Progress {
+                requests: writes(&["0000010620000800"]),
+                samples: Vec::new(),
+                finished: true,
+            })
+        );
+    }
+
+    #[test]
+    fn conversation_keeps_the_agreed_key_for_the_next_sync() {
+        let mut session = first_bind();
+        let _ = converse(&mut session);
+
+        assert_eq!(
+            session.agreed_key().map(|key| key.token().to_vec()),
+            Some(hex(RFC_5903_SHARED_X))
+        );
+    }
+}
