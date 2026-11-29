@@ -36,7 +36,7 @@ export const platforms: Platform[] = [
   {
     name: 'RT-Thread',
     foundIn: 'NoiseFit’s “dfuture” watches',
-    syncs: ['Steps', 'Distance', 'Active energy', 'Heart rate', 'SpO2', 'Stress', 'Sleep'],
+    syncs: ['Steps', 'Distance', 'Active energy', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Sleep'],
   },
   {
     name: 'EastApex',
@@ -78,7 +78,7 @@ export const platforms: Platform[] = [
   {
     name: 'ZH Berry',
     foundIn: 'ZH Berry watches and rings',
-    syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Spot SpO2'],
+    syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Respiratory rate', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Spot SpO2'],
     note: 'Watches are Android only, over classic Bluetooth; rings use BLE.',
   },
   {
@@ -105,6 +105,6 @@ export const platforms: Platform[] = [
   {
     name: 'Creek',
     foundIn: 'NoiseFit’s “creek” watches',
-    syncs: ['Heart rate', 'Resting heart rate', 'Stress', 'SpO2', 'Sleep', 'Steps', 'Distance', 'Active energy'],
+    syncs: ['Heart rate', 'Resting heart rate', 'Stress', 'SpO2', 'Sleep', 'Steps', 'Distance', 'Active energy', 'Blood pressure'],
   },
 ];
