@@ -1,10 +1,11 @@
 use super::{Error, encode_frame};
-use crate::readings::SleepStage;
-use crate::time::MinuteOfDay;
+use crate::readings::{InstantOutOfRange, Measurement, Sample, SleepStage};
+use crate::time::{LocalDay, MinuteOfDay, UnixSeconds};
 
 const SLEEP_TODAY_COMMAND: u8 = 0x32;
 const RECORD_LENGTH: usize = 3;
 const HOURS_PER_DAY: u16 = 24;
+const MINUTES_PER_DAY: u32 = 24 * 60;
 
 /// A stage that starts at `starts_at` and lasts until the next record's start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,9 +39,141 @@ fn sleep_record([stage, hour, minute]: &[u8; RECORD_LENGTH]) -> SleepRecord {
     }
 }
 
+/// Anchors last night's records on `night`, the date of the first record. Each record lasts until the next,
+/// crossing midnight when the clock goes back; a final awake record only marks waking, and a final sleeping
+/// record lasts until `woke_at`, as the vendor app extends it to the phone clock.
+pub fn sleep_samples(
+    night: LocalDay,
+    records: &[SleepRecord],
+    woke_at: UnixSeconds,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    let starts = record_instants(night, records)?;
+    let ends = starts
+        .iter()
+        .skip(1)
+        .copied()
+        .map(Some)
+        .chain(std::iter::once(
+            records
+                .last()
+                .filter(|record| record.stage != SleepStage::Awake)
+                .map(|_| woke_at),
+        ));
+    Ok(records
+        .iter()
+        .zip(starts.iter().copied())
+        .zip(ends)
+        .filter_map(|((record, start), end)| {
+            end.filter(|end| *end > start).map(|end| Sample {
+                start,
+                end,
+                measurement: Measurement::Sleep(record.stage),
+            })
+        })
+        .collect())
+}
+
+fn record_instants(
+    night: LocalDay,
+    records: &[SleepRecord],
+) -> Result<Vec<UnixSeconds>, InstantOutOfRange> {
+    let mut day_offset = 0;
+    let mut previous = None;
+    records
+        .iter()
+        .map(|record| {
+            if previous.is_some_and(|previous| record.starts_at < previous) {
+                day_offset += MINUTES_PER_DAY;
+            }
+            previous = Some(record.starts_at);
+            night
+                .instant(u32::from(record.starts_at.0) + day_offset)
+                .ok_or(InstantOutOfRange)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::{LocalDate, UtcOffset};
+
+    const NOVEMBER_28_2026_IN_INDIA: LocalDay = LocalDay {
+        date: LocalDate {
+            year: 2026,
+            month: 11,
+            day: 28,
+        },
+        offset: UtcOffset { minutes: 330 },
+    };
+
+    fn record(stage: SleepStage, minute: u16) -> SleepRecord {
+        SleepRecord {
+            stage,
+            starts_at: MinuteOfDay(minute),
+        }
+    }
+
+    #[test]
+    fn crosses_midnight_and_drops_the_final_awake_marker() {
+        let records = [
+            record(SleepStage::Light, 1_390),
+            record(SleepStage::Deep, 65),
+            record(SleepStage::Awake, 390),
+        ];
+
+        assert_eq!(
+            sleep_samples(
+                NOVEMBER_28_2026_IN_INDIA,
+                &records,
+                UnixSeconds(1_795_920_000)
+            ),
+            Ok(vec![
+                Sample {
+                    start: UnixSeconds(1_795_887_600),
+                    end: UnixSeconds(1_795_894_500),
+                    measurement: Measurement::Sleep(SleepStage::Light),
+                },
+                Sample {
+                    start: UnixSeconds(1_795_894_500),
+                    end: UnixSeconds(1_795_914_000),
+                    measurement: Measurement::Sleep(SleepStage::Deep),
+                },
+            ])
+        );
+    }
+
+    #[test]
+    fn extends_a_final_sleeping_record_to_the_wake_time() {
+        let records = [
+            record(SleepStage::Light, 1_390),
+            record(SleepStage::Deep, 65),
+        ];
+        let samples = sleep_samples(
+            NOVEMBER_28_2026_IN_INDIA,
+            &records,
+            UnixSeconds(1_795_912_200),
+        );
+
+        assert_eq!(
+            samples.map(|samples| samples[1].end),
+            Ok(UnixSeconds(1_795_912_200))
+        );
+    }
+
+    #[test]
+    fn drops_a_final_record_that_starts_after_the_wake_time() {
+        let records = [record(SleepStage::Deep, 65)];
+
+        assert_eq!(
+            sleep_samples(
+                NOVEMBER_28_2026_IN_INDIA,
+                &records,
+                UnixSeconds(1_795_800_000)
+            ),
+            Ok(vec![])
+        );
+    }
 
     #[test]
     fn requests_last_nights_sleep_with_command_0x32() {
