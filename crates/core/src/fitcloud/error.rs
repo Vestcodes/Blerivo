@@ -26,6 +26,24 @@ pub enum Error {
         declared: usize,
         available: usize,
     },
+    UnexpectedPacket {
+        command: u8,
+        key: u8,
+    },
+    ValueTooShort {
+        length: usize,
+        minimum: usize,
+    },
+    ValueOutOfRange {
+        field: &'static str,
+        value: u32,
+    },
+    Rejected {
+        status: u8,
+    },
+    NotDeviceInfo {
+        sub_type: u8,
+    },
 }
 
 impl fmt::Display for Error {
@@ -59,6 +77,28 @@ impl fmt::Display for Error {
             } => write!(
                 formatter,
                 "key {key:#04x} declares {declared} value bytes but {available} remain"
+            ),
+            Error::UnexpectedPacket { command, key } => {
+                write!(
+                    formatter,
+                    "packet {command:02x}/{key:02x} is not the one expected"
+                )
+            }
+            Error::ValueTooShort { length, minimum } => {
+                write!(
+                    formatter,
+                    "value of {length} bytes is shorter than {minimum}"
+                )
+            }
+            Error::ValueOutOfRange { field, value } => {
+                write!(formatter, "{field} {value} does not fit its bits")
+            }
+            Error::Rejected { status } => {
+                write!(formatter, "watch rejected the request with status {status}")
+            }
+            Error::NotDeviceInfo { sub_type } => write!(
+                formatter,
+                "config reply starts with {sub_type:#04x}, not device info"
             ),
         }
     }
