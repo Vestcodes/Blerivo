@@ -1,11 +1,15 @@
 use super::{HealthData, HealthRecord};
-use crate::readings::{InstantOutOfRange, Sample};
+use crate::readings::{InstantOutOfRange, Measurement, Sample};
 use crate::ryeex_family::{
     heart_rate_measurement, oxygen_measurement, reading_samples, sleep_samples, step_samples,
 };
 use crate::time::{LocalDay, UtcOffset};
 
-/// Steps, heart rate, SpO2 and sleep as samples; the other kinds lack a documented unit or time base.
+const MINUTES_PER_DAY: u32 = 24 * 60;
+const NO_RESTING_RATE: u8 = 0;
+
+/// Steps, heart rate with its resting rate, SpO2 and sleep as samples; the other kinds lack a documented unit,
+/// time base or meaning: calories, distance and stress are left out.
 /// `offset` is the phone zone's UTC offset on the record's date, the zone the vendor app reads it in.
 pub fn health_samples(
     record: &HealthRecord,
@@ -19,7 +23,10 @@ pub fn health_samples(
     match &record.data {
         HealthData::Steps(series) => step_samples(series, midnight),
         HealthData::HeartRate(heart_rate) => {
-            reading_samples(&heart_rate.readings, midnight, heart_rate_measurement)
+            let mut samples =
+                reading_samples(&heart_rate.readings, midnight, heart_rate_measurement)?;
+            samples.extend(resting_sample(heart_rate.resting_bpm, day)?);
+            Ok(samples)
         }
         HealthData::BloodOxygen(readings) => {
             reading_samples(readings, midnight, oxygen_measurement)
@@ -27,6 +34,18 @@ pub fn health_samples(
         HealthData::Sleep(sleep) => sleep_samples(sleep),
         _ => Ok(Vec::new()),
     }
+}
+
+/// The resting rate covers the record's whole day: the watch gives no time for it. An absent rate reads as 0.
+fn resting_sample(bpm: u32, day: LocalDay) -> Result<Option<Sample>, InstantOutOfRange> {
+    let Some(bpm) = u8::try_from(bpm).ok().filter(|&bpm| bpm != NO_RESTING_RATE) else {
+        return Ok(None);
+    };
+    Ok(Some(Sample {
+        start: day.instant(0).ok_or(InstantOutOfRange)?,
+        end: day.instant(MINUTES_PER_DAY).ok_or(InstantOutOfRange)?,
+        measurement: Measurement::RestingHeartRate { bpm },
+    }))
 }
 
 #[cfg(test)]
@@ -116,6 +135,24 @@ mod tests {
         assert_eq!(
             health_samples(&record(steps(vec![10])), new_york).map(|samples| samples[0].start),
             Ok(UnixSeconds(1_795_928_400))
+        );
+    }
+
+    #[test]
+    fn spans_the_whole_day_with_the_resting_heart_rate() {
+        let heart_rate = record(HealthData::HeartRate(HeartRate {
+            readings: readings(&[]),
+            resting_bpm: 58,
+            resting_offset_seconds: 14_400,
+        }));
+
+        assert_eq!(
+            health_samples(&heart_rate, INDIA),
+            Ok(vec![sample(
+                MIDNIGHT_IN_INDIA,
+                MIDNIGHT_IN_INDIA + 86_400,
+                Measurement::RestingHeartRate { bpm: 58 }
+            )])
         );
     }
 
