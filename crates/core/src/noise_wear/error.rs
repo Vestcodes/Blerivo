@@ -50,6 +50,7 @@ pub enum Error {
     TokenLength {
         length: usize,
     },
+    InvalidSavedState,
     InvalidSecretKey,
     InvalidPublicKey {
         length: usize,
@@ -143,6 +144,9 @@ impl fmt::Display for Error {
             }
             Error::TokenLength { length } => {
                 write!(formatter, "watch token has {length} bytes instead of 32")
+            }
+            Error::InvalidSavedState => {
+                write!(formatter, "saved state is not a noise_wear pairing key")
             }
             Error::InvalidSecretKey => {
                 write!(

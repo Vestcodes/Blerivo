@@ -5,12 +5,14 @@ use aes::cipher::{KeyIvInit, StreamCipher};
 use p256::{PublicKey, Sec1Point, SecretKey};
 
 use super::{Error, Format, Protection, SealedMessage};
+use crate::session::SavedState;
 
 type Aes128Ctr = ctr::Ctr128BE<Aes128>;
 
 const KEY_LENGTH: usize = 16;
 const IV_LENGTH: usize = 16;
 const TOKEN_LENGTH: usize = KEY_LENGTH + IV_LENGTH;
+const SAVED_STATE_VERSION: u8 = 1;
 const SECRET_LENGTH: usize = 32;
 const PUBLIC_KEY_LENGTH: usize = 64;
 const SEC1_UNCOMPRESSED_TAG: u8 = 0x04;
@@ -33,6 +35,22 @@ impl PairingKey {
             key: key.try_into().expect("a token starts with 16 key bytes"),
             iv: iv.try_into().expect("a token ends with 16 IV bytes"),
         })
+    }
+
+    /// The version byte, then the 32-byte token.
+    pub fn to_saved_state(&self) -> SavedState {
+        let mut bytes = vec![SAVED_STATE_VERSION];
+        bytes.extend_from_slice(&self.token());
+        SavedState(bytes)
+    }
+
+    pub fn from_saved_state(state: &SavedState) -> Result<Self, Error> {
+        match state.0.split_first() {
+            Some((&SAVED_STATE_VERSION, token)) => {
+                PairingKey::from_token(token).map_err(|_| Error::InvalidSavedState)
+            }
+            _ => Err(Error::InvalidSavedState),
+        }
     }
 
     pub fn token(&self) -> [u8; TOKEN_LENGTH] {
@@ -128,6 +146,29 @@ fn device_public_key_point(coordinates: &[u8]) -> Result<PublicKey, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_back_the_pairing_key_it_saved() {
+        let key = PairingKey::from_token(&[0x5A; 32]);
+
+        assert_eq!(
+            key.map(
+                |key| PairingKey::from_saved_state(&key.to_saved_state()).map(|key| key.token())
+            ),
+            Ok(Ok([0x5A; 32]))
+        );
+    }
+
+    #[test]
+    fn rejects_a_saved_key_of_another_version() {
+        let mut state = vec![0x02];
+        state.extend_from_slice(&[0x5A; 32]);
+
+        assert!(matches!(
+            PairingKey::from_saved_state(&SavedState(state)),
+            Err(Error::InvalidSavedState)
+        ));
+    }
     use crate::noise_wear::seal;
 
     const NIST_KEY: &str = "2b7e151628aed2a6abf7158809cf4f3c";
