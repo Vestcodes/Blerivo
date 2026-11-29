@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::session::Uuid;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     UnexpectedFrame { frame: Vec<u8> },
@@ -10,6 +12,7 @@ pub enum Error {
     ChecksumMismatch { expected: u8, actual: u8 },
     DayBlockTooShort { length: usize },
     TooManyReadings { count: usize, maximum: usize },
+    MissingCharacteristic { uuid: Uuid },
 }
 
 impl fmt::Display for Error {
@@ -57,6 +60,9 @@ impl fmt::Display for Error {
                     formatter,
                     "block holds {count} readings, more than {maximum}"
                 )
+            }
+            Error::MissingCharacteristic { uuid } => {
+                write!(formatter, "watch lacks characteristic {:032X}", uuid.0)
             }
         }
     }
