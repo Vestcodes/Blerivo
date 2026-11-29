@@ -3,6 +3,8 @@ use std::fmt;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     UnexpectedFrame { frame: Vec<u8> },
+    FrameTooShort { length: usize, minimum: usize },
+    ContinuationWithoutStart,
 }
 
 impl fmt::Display for Error {
@@ -14,6 +16,15 @@ impl fmt::Display for Error {
                     "frame {} is not part of this exchange",
                     hex(frame)
                 )
+            }
+            Error::FrameTooShort { length, minimum } => {
+                write!(
+                    formatter,
+                    "frame of {length} bytes is shorter than {minimum}"
+                )
+            }
+            Error::ContinuationWithoutStart => {
+                write!(formatter, "data arrived before the record it belongs to")
             }
         }
     }
