@@ -1,0 +1,103 @@
+---
+title: Reading types
+description: Every field of Sample, Measurement, SleepStage and EcgRecording, with its type and unit.
+type: reference
+---
+
+Every SDK hands back the same shapes. Fields are camelCase in Kotlin, Swift, Dart and TypeScript, such as
+`startUnixSeconds`. The Rust core uses snake_case and names the two times of a `Sample` `start` and `end`.
+
+Types are unsigned unless they say otherwise: `u8` is 0 to 255, `u16` 0 to 65,535 and `u32` 0 to 4,294,967,295.
+Kotlin uses `UByte`, `UShort` and `UInt`, Swift `UInt8`, `UInt16` and `UInt32`, and Dart and TypeScript a plain
+number.
+
+## Progress
+
+Each `handle` call returns a `Progress`.
+
+| Field | Type | Value |
+| --- | --- | --- |
+| `requests` | List of `Request` | What to send next, in order |
+| `samples` | List of `Sample` | Readings decoded by this call |
+| `ecgRecordings` | List of `EcgRecording` | ECG waveforms decoded by this call |
+| `finished` | Boolean | The sync is over |
+
+## Sample
+
+| Field | Type | Value |
+| --- | --- | --- |
+| `startUnixSeconds` | `u32` | Start of the interval, in seconds since 1970 UTC |
+| `endUnixSeconds` | `u32` | End of the interval, not included; equal to the start for a reading at one instant |
+| `measurement` | `Measurement` | What was measured |
+
+## Measurement
+
+One variant per kind of reading. Kotlin and TypeScript spell the variants as below; Swift and Dart start them in
+lower case, such as `activeEnergy`. In TypeScript the fields sit under `inner`.
+
+| Variant | Field | Type | Unit |
+| --- | --- | --- | --- |
+| `StepCount` | `steps` | `u32` | Steps over the interval |
+| `HeartRate` | `bpm` | `u8` | Beats per minute |
+| `Sleep` | `stage` | `SleepStage` | The stage for the whole interval |
+| `OxygenSaturation` | `percent` | `u8` | SpO2, in percent |
+| `SkinTemperature` | `deciCelsius` | `u16` | Tenths of a degree Celsius |
+| `BloodPressure` | `systolicMmhg`, `diastolicMmhg` | `u16` each | mmHg |
+| `Stress` | `score` | `u8` | The vendor's score, 1 to 100 |
+| `HeartRateVariability` | `milliseconds` | `u16` | Milliseconds |
+| `Distance` | `meters` | `u32` | Metres walked or run over the interval |
+| `ActiveEnergy` | `joules` | `u32` | Joules burned by activity over the interval |
+| `RespiratoryRate` | `breathsPerMinute` | `u8` | Breaths per minute |
+| `RestingHeartRate` | `bpm` | `u8` | Beats per minute at rest |
+
+In the Rust core, `StepCount(u32)` and `Sleep(SleepStage)` hold their value directly instead of in a named field.
+
+### Units to know
+
+- **Stress:** each vendor scores stress its own way, so compare a person's scores over time, not across brands.
+  A score above 100 is skipped, and most drivers also skip 0, which their watches send for no reading.
+- **Heart-rate variability:** vendors rarely say whether it is RMSSD or SDNN.
+- **Active energy:** it is in joules so that short slots of under a kilocalorie keep their energy. Divide by 4,184
+  for kilocalories. A driver whose vendor does not say whether energy is active or total does not sync it.
+- **Resting heart rate:** the vendor works it out, usually once a day, so the sample often spans the whole local
+  day.
+
+## SleepStage
+
+| Variant | Value |
+| --- | --- |
+| `Awake` | Awake during the night |
+| `Light` | Light sleep |
+| `Deep` | Deep sleep |
+| `Rem` | REM sleep |
+| `Unknown` | Any other stage, with the watch's own `code` (`u8`) |
+
+## EcgRecording
+
+One single-channel ECG, beside the samples in `Progress`. See [ECG recordings](/concepts/ecg-recordings).
+
+| Field | Type | Value |
+| --- | --- | --- |
+| `startUnixSeconds` | `u32` | When the first sample was taken, in seconds since 1970 UTC |
+| `sampleRateHz` | `u16` | Samples per second |
+| `rawSamples` | List of signed 32-bit integers | The waveform in the watch's own units, as it arrived |
+| `microvoltsPerUnit` | `MicrovoltsPerUnit`, optional | The scale; absent until it is settled for that watch |
+
+Sample `i` was taken `i / sampleRateHz` seconds after the start. Its height in microvolts is
+`rawSamples[i] × microvolts / units`, when the scale is present.
+
+## MicrovoltsPerUnit
+
+An exact ratio, so a scale such as 100 µV per 15 units loses nothing to rounding.
+
+| Field | Type | Value |
+| --- | --- | --- |
+| `microvolts` | `u32` | Microvolts |
+| `units` | `u32`, never 0 | Raw units that equal those microvolts |
+
+
+## See also
+
+- [Readings and samples](/concepts/readings)
+- [ECG recordings](/concepts/ecg-recordings)
+- [Coverage](/reference/coverage)

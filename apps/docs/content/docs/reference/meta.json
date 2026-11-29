@@ -1,0 +1,9 @@
+{
+  "title": "Reference",
+  "root": true,
+  "pages": [
+    "readings",
+    "saved-state",
+    "coverage"
+  ]
+}

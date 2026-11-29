@@ -5,11 +5,17 @@ import SectionHead from './SectionHead.astro';
 
 const measurements: { icon: IconName; name: string; unit: string }[] = [
   { icon: 'steps', name: 'Steps', unit: 'count' },
+  { icon: 'distance', name: 'Distance', unit: 'metres' },
+  { icon: 'flame', name: 'Active energy', unit: 'joules' },
   { icon: 'heart', name: 'Heart rate', unit: 'bpm' },
-  { icon: 'moon', name: 'Sleep stage', unit: 'awake · light · deep · REM' },
+  { icon: 'restingHeart', name: 'Resting heart rate', unit: 'bpm' },
+  { icon: 'heartVariability', name: 'Heart-rate variability', unit: 'ms' },
   { icon: 'drop', name: 'Blood oxygen', unit: 'SpO2 %' },
-  { icon: 'thermometer', name: 'Skin temperature', unit: '0.1 °C' },
+  { icon: 'breath', name: 'Respiratory rate', unit: 'breaths / min' },
   { icon: 'gauge', name: 'Blood pressure', unit: 'mmHg' },
+  { icon: 'thermometer', name: 'Skin temperature', unit: '0.1 °C' },
+  { icon: 'bolt', name: 'Stress', unit: 'score 1–100' },
+  { icon: 'moon', name: 'Sleep stage', unit: 'awake · light · deep · REM' },
 ];
 ---
 
@@ -18,7 +24,7 @@ const measurements: { icon: IconName; name: string; unit: string }[] = [
     <SectionHead
       tagline="One data model"
       title="Every reading leaves Blerivo in the same shape"
-      text="A Sample is a start, an end and one measurement in absolute time, whichever watch sent it. merge then joins one person’s samples from several watches, Health Connect and Apple Health without counting anything twice."
+      text="A Sample is a start, an end and one measurement in absolute time, whichever watch sent it, always in the same unit. ECG arrives beside the samples as a raw waveform. merge then joins one person’s samples from several watches, Health Connect and Apple Health without counting anything twice."
       action={{ href: links.readings, label: 'Read the types' }}
       layout="centered"
     />
@@ -34,6 +40,15 @@ const measurements: { icon: IconName; name: string; unit: string }[] = [
           </li>
         ))
       }
+      <li class="recording">
+        <span class="icon-tile">
+          <Icon name="ecg" />
+        </span>
+        <span>
+          <span class="name">ECG recording</span>
+          <span class="caption">raw waveform · sample rate</span>
+        </span>
+      </li>
     </ul>
   </div>
 </section>
@@ -42,7 +57,9 @@ const measurements: { icon: IconName; name: string; unit: string }[] = [
   .tiles {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1px;
     border-top: 1px solid var(--line);
+    background: var(--line);
   }
 
   li {
@@ -50,13 +67,9 @@ const measurements: { icon: IconName; name: string; unit: string }[] = [
     flex-direction: column;
     align-items: center;
     gap: 10px;
-    padding: 2rem 1rem;
+    padding: 1.75rem 0.75rem;
     text-align: center;
-    border-bottom: 1px solid var(--line);
-  }
-
-  li:nth-child(odd) {
-    border-right: 1px solid var(--line);
+    background: var(--surface-1);
   }
 
   .icon-tile {
@@ -73,22 +86,36 @@ const measurements: { icon: IconName; name: string; unit: string }[] = [
     font-weight: 500;
   }
 
+  .caption {
+    text-wrap: balance;
+  }
+
+  .recording {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    justify-content: center;
+    gap: 1rem;
+    text-align: left;
+  }
+
+  .recording .name,
+  .recording .caption {
+    display: block;
+  }
+
+  @media (width >= 40rem) {
+    .tiles {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
   @media (width >= 64rem) {
     .tiles {
       grid-template-columns: repeat(6, minmax(0, 1fr));
     }
 
     li {
-      padding-block: 3rem;
-      border-bottom: 0;
-    }
-
-    li:nth-child(odd) {
-      border-right: 0;
-    }
-
-    li + li {
-      border-left: 1px solid var(--line);
+      padding-block: 2.5rem;
     }
   }
 </style>

@@ -33,6 +33,50 @@ Use `libblerivo_flutter.so` on Linux.
 `WatchSession` has one constructor per protocol plus `handle(event)` and `saved_state()`, named in Dart style. See
 [Sessions](/concepts/sessions) and [Protocols](/protocols).
 
+## Readings and ECG
+
+Each `handle` call returns a `Progress` with `samples` and `ecgRecordings`. `Measurement` is a sealed class, so a
+`switch` can cover every reading type; the [reading types](/reference/readings) lists them.
+
+```dart title="lib/sync.dart"
+import 'package:blerivo/blerivo.dart';
+
+void keep(Progress progress) {
+  for (final sample in progress.samples) {
+    switch (sample.measurement) {
+      case Measurement_ActiveEnergy(:final joules):
+        print('${sample.startUnixSeconds}: $joules J');
+      case Measurement_Distance(:final meters):
+        print('${sample.startUnixSeconds}: $meters m');
+      default:
+        break;
+    }
+  }
+  for (final recording in progress.ecgRecordings) {
+    print('ECG at ${recording.sampleRateHz} Hz, ${recording.rawSamples.length} samples');
+  }
+}
+```
+
+`rawSamples` is an `Int32List` in the watch's own units. `microvoltsPerUnit` is `null` until the scale is settled
+for that watch; see [ECG recordings](/concepts/ecg-recordings).
+
+## Moyoung's ECG chip
+
+`WatchSession.moyoung` takes `ecgFrontEnd`, the watch's ECG chip as the vendor's model catalog names it. Without
+it, the stored ECG is not read.
+
+```dart title="lib/sync.dart"
+final session = WatchSession.moyoung(
+  settings: settings,
+  savedState: savedState,
+  functionBits: functionBits,
+  ecgFrontEnd: MoyoungEcgFrontEnd.ti,
+);
+```
+
+Use `MoyoungEcgFrontEnd.tyhx` for catalog value 1 and `MoyoungEcgFrontEnd.ti` for 2.
+
 <Callout type="info" title="Stub">
 A guide that wires the session to a Flutter Bluetooth plugin is still to be written.
 </Callout>
@@ -40,6 +84,7 @@ A guide that wires the session to a Flutter Bluetooth plugin is still to be writ
 
 ## See also
 
+- [Reading types](/reference/readings)
 - [Build Blerivo from source](/get-started/build-from-source)
 - [Sessions](/concepts/sessions)
 - [Protocols](/protocols)

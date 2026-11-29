@@ -32,6 +32,46 @@ pnpm exec ubrn build android --config ubrn.config.yaml --release
 `WatchSession` has one constructor per protocol plus `handle(event)` and `saved_state()`, named in TypeScript style.
 See [Sessions](/concepts/sessions) and [Protocols](/protocols).
 
+## Readings and ECG
+
+Each `handle` call returns a `Progress` with `samples` and `ecgRecordings`. Check a `Measurement` with its
+variant's `instanceOf`; its fields sit under `inner`. The [reading types](/reference/readings) lists every
+type.
+
+```ts title="sync.ts"
+import { Measurement, type Progress } from 'react-native-blerivo';
+
+export function keep(progress: Progress) {
+  for (const sample of progress.samples) {
+    const { measurement } = sample;
+    if (Measurement.ActiveEnergy.instanceOf(measurement)) {
+      console.log(sample.startUnixSeconds, `${measurement.inner.joules} J`);
+    } else if (Measurement.Distance.instanceOf(measurement)) {
+      console.log(sample.startUnixSeconds, `${measurement.inner.meters} m`);
+    }
+  }
+  for (const recording of progress.ecgRecordings) {
+    console.log(`ECG at ${recording.sampleRateHz} Hz, ${recording.rawSamples.length} samples`);
+  }
+}
+```
+
+`rawSamples` is an array of numbers in the watch's own units. `microvoltsPerUnit` is `undefined` until the scale is
+settled for that watch; see [ECG recordings](/concepts/ecg-recordings).
+
+## Moyoung's ECG chip
+
+`WatchSession.moyoung` takes the watch's ECG chip as its fourth argument, as the vendor's model catalog names it.
+Without it, the stored ECG is not read.
+
+```ts title="sync.ts"
+import { MoyoungEcgFrontEnd, WatchSession } from 'react-native-blerivo';
+
+const session = WatchSession.moyoung(settings, savedState, functionBits, MoyoungEcgFrontEnd.Ti);
+```
+
+Use `MoyoungEcgFrontEnd.Tyhx` for catalog value 1 and `MoyoungEcgFrontEnd.Ti` for 2.
+
 <Callout type="info" title="Stub">
 A guide that wires the session to a React Native Bluetooth library is still to be written.
 </Callout>
@@ -39,6 +79,7 @@ A guide that wires the session to a React Native Bluetooth library is still to b
 
 ## See also
 
+- [Reading types](/reference/readings)
 - [Build Blerivo from source](/get-started/build-from-source)
 - [Sessions](/concepts/sessions)
 - [Protocols](/protocols)

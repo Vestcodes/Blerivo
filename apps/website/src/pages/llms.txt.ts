@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { readingCoverage, readingCoveragePercent } from '../coverage';
 import { links } from '../links';
 import { platforms, type Platform } from '../platforms';
 
@@ -17,9 +18,13 @@ Blerivo is in development and built by Vestcodes. Kotlin, Swift, Flutter and Rea
 
 - [Documentation](${links.docs}/): guides, concepts and a reference page for every protocol
 - [Docs index for LLMs](${links.docs}/llms.txt): every docs page, with links to Markdown
+- [Reading types](${links.readings}): every reading type, its unit, and ECG recordings
+- [Coverage](${links.coverage}): which readings each protocol syncs and why the rest is not
 - [Source code](${links.repository}): the Rust core, the SDKs and the docs
 
 ## Protocols
+
+The protocols sync ${readingCoverage.synced} of the ${readingCoverage.recorded} readings they record, about ${readingCoveragePercent}%.
 
 ${platforms.map(formatPlatform).join('\n')}
 

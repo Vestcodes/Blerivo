@@ -19,6 +19,17 @@ small saved-state blob instead of asking your app to understand it.
 If a constructor fails with `InvalidSavedState`, the bytes are not a state this driver saved. Forget them and connect
 without, which starts a fresh bind on watches that need one.
 
+## Versions
+
+The first byte of every saved state is a version. When a release changes what a protocol keeps, it raises that
+version and goes on reading the older ones it can. An older state may hold less, so the first sync after the update
+may do less; a state it cannot read fails with `InvalidSavedState` and the watch binds again.
+
+- SMA saves version 3. Version 2 still reads; version 1 is refused, so the watch binds again.
+- IDO V3 saves version 2. Version 1 still reads.
+
+The [saved-state versions](/reference/saved-state) lists every protocol's version and what an older one loses.
+
 ## What it holds
 
 It depends on the protocol: a bind key, a login token or a sync checkpoint, for example. Treat it as opaque bytes and
@@ -27,5 +38,6 @@ keep it per watch, not per user.
 
 ## See also
 
+- [Saved-state versions](/reference/saved-state)
 - [Sessions](/concepts/sessions)
 - [Protocols](/protocols)

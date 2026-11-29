@@ -1,3 +1,4 @@
+import { readingCoverage, readingCoveragePercent } from './coverage';
 import { platforms } from './platforms';
 
 export const questions = [
@@ -7,7 +8,7 @@ export const questions = [
   },
   {
     question: 'Which watch platforms does Blerivo speak?',
-    answer: `${platforms.length} OEM watch protocols have a sync session in the Rust core. Each pulls several readings; the protocols section lists what each one syncs.`,
+    answer: `${platforms.length} OEM watch protocols have a sync session in the Rust core. Together they sync ${readingCoverage.synced} of the ${readingCoverage.recorded} readings those protocols record, about ${readingCoveragePercent}%, from steps and sleep to blood pressure and stored ECG. The docs list what each one syncs and why the rest is not.`,
   },
   {
     question: 'Does Blerivo handle the Bluetooth?',
