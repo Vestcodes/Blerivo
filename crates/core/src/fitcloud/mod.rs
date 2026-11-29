@@ -5,6 +5,7 @@ mod clock;
 mod device;
 mod error;
 mod frame;
+mod live;
 mod packet;
 mod session;
 
@@ -18,6 +19,10 @@ pub use error::Error;
 pub use frame::{
     BatchSize, DataFrame, FrameReceiver, Plain, Protection, Received, ack_frame, decode_frame,
     error_ack_frame, frame_writes,
+};
+pub use live::{
+    HealthTypes, LiveReading, decode_live_reading, live_measurement_request,
+    stop_live_measurement_request,
 };
 pub use packet::{Packet, decode_packets, encode_packet};
 pub use session::{
