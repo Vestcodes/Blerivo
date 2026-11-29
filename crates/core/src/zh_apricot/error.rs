@@ -16,6 +16,8 @@ pub enum Error {
     DeviceError { code: u64 },
     MissingField { field: &'static str },
     ValueOutOfRange { field: &'static str, value: u64 },
+    UnsupportedRecord,
+    OddSeriesLength { field: &'static str, length: usize },
 }
 
 impl fmt::Display for Error {
@@ -53,6 +55,13 @@ impl fmt::Display for Error {
             Error::MissingField { field } => write!(formatter, "reply has no {field}"),
             Error::ValueOutOfRange { field, value } => {
                 write!(formatter, "{field} {value} is out of range")
+            }
+            Error::UnsupportedRecord => write!(formatter, "record type is not decoded yet"),
+            Error::OddSeriesLength { field, length } => {
+                write!(
+                    formatter,
+                    "{field} has {length} bytes, not whole u16 values"
+                )
             }
         }
     }
