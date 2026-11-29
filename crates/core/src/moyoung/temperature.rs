@@ -1,6 +1,6 @@
 use std::ops::RangeInclusive;
 
-use super::fields::require_length;
+use super::fields::{require_length, u16_le};
 use super::parts::{DayPart, MinuteRing, decode_fixed_width_part, part_request, split_minute_ring};
 use super::{Error, encode_frame};
 use crate::readings::{InstantOutOfRange, Sample, SkinTemperatureSample, slot_samples};
@@ -19,6 +19,7 @@ const MEASURING: u8 = 1;
 const TIMING_ENABLED: u8 = 0x01;
 const TIMING_NOT_AVAILABLE: u8 = 0xFF;
 const RESULT_LENGTH: usize = 3;
+const VALUE_OFFSET: usize = 1;
 const STATE_LENGTH: usize = 2;
 const LAST_TIMED_PART_INDEX: u8 = 3;
 const LAST_RING_PART_INDEX: u8 = 19;
@@ -94,7 +95,7 @@ pub fn decode_temperature_reply(payload: &[u8]) -> Result<TemperatureReply, Erro
     match subcommand {
         RESULT => {
             require_length(payload, RESULT_LENGTH)?;
-            let raw = u16::from_le_bytes([values[0], values[1]]);
+            let raw = u16_le(payload, VALUE_OFFSET);
             Ok(TemperatureReply::Measured {
                 deci_celsius: valid_temperature(raw),
             })
@@ -114,7 +115,7 @@ pub fn decode_temperature_reply(payload: &[u8]) -> Result<TemperatureReply, Erro
 
 fn state_byte(payload: &[u8]) -> Result<u8, Error> {
     require_length(payload, STATE_LENGTH)?;
-    Ok(payload[1])
+    Ok(payload[VALUE_OFFSET])
 }
 
 fn timing_state(state: u8) -> TimingTemperatureState {

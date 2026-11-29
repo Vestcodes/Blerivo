@@ -21,6 +21,10 @@ pub(super) fn whole_records<const N: usize>(bytes: &[u8]) -> Result<&[[u8; N]], 
     Ok(records)
 }
 
+pub(super) fn u16_le(bytes: &[u8], offset: usize) -> u16 {
+    u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
+}
+
 pub(super) fn u24_le(bytes: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes([bytes[offset], bytes[offset + 1], bytes[offset + 2], 0])
 }
@@ -63,6 +67,11 @@ mod tests {
                 record_length: 2
             })
         );
+    }
+
+    #[test]
+    fn reads_two_bytes_little_endian() {
+        assert_eq!(u16_le(&[0xFF, 0x01, 0x02], 1), 0x0201);
     }
 
     #[test]
