@@ -9,6 +9,9 @@ pub enum Error {
     SequenceGap { expected: u16, actual: u16 },
     YearOutOfRange { year: u16 },
     PayloadTooShort { length: usize, minimum: usize },
+    InvalidDayOffset { day_offset: u8 },
+    InvalidHourRange { start_hour: u8, end_hour: u8 },
+    InvalidRecordLength { length: usize, record_length: usize },
 }
 
 impl fmt::Display for Error {
@@ -45,6 +48,27 @@ impl fmt::Display for Error {
                 write!(
                     formatter,
                     "payload of {length} bytes is shorter than {minimum}"
+                )
+            }
+            Error::InvalidDayOffset { day_offset } => {
+                write!(formatter, "day offset {day_offset} is not 0 to 6")
+            }
+            Error::InvalidHourRange {
+                start_hour,
+                end_hour,
+            } => {
+                write!(
+                    formatter,
+                    "hours {start_hour} to {end_hour} are not a range within 0 to 23"
+                )
+            }
+            Error::InvalidRecordLength {
+                length,
+                record_length,
+            } => {
+                write!(
+                    formatter,
+                    "{length} bytes are not whole {record_length}-byte records"
                 )
             }
         }
