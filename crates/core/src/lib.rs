@@ -1,5 +1,6 @@
 //! Pure wearable protocol codecs: bytes in, typed records out, with no Bluetooth dependency.
 
+pub mod aggregate;
 pub mod appscomm;
 pub mod crc;
 pub mod creek;
