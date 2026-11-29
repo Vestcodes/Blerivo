@@ -5,7 +5,7 @@ use crate::time::UtcOffset;
 
 type InstantSample<R> = fn(&R, UtcOffset) -> Result<Sample, InstantOutOfRange>;
 
-/// The samples of a pushed report; stress has no documented unit and the other reports carry no readings.
+/// The samples of a pushed report; the reports not listed here carry no readings.
 pub(super) fn report_samples(
     report: &Report,
     offset: UtcOffset,
@@ -21,8 +21,11 @@ pub(super) fn report_samples(
         Report::Temperature(readings) => {
             instant_samples(readings, offset, TemperatureReading::sample)
         }
-        Report::Stress(_)
-        | Report::DeviceAnswer(_)
+        Report::Stress(readings) => readings
+            .iter()
+            .filter_map(|reading| reading.sample(offset))
+            .collect(),
+        Report::DeviceAnswer(_)
         | Report::BasicParameters(_)
         | Report::Bind(_)
         | Report::WatchUnbound
