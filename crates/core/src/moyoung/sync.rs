@@ -28,7 +28,8 @@ use super::temperature::{
     timed_temperature_request, timing_temperature_state_request, todays_half_days,
 };
 use super::vitals::{
-    Vital, VitalRecord, decode_breath_rate_records, decode_stress_records, vital_records_request,
+    Vital, VitalRecord, decode_breath_rate_records, decode_hrv_records, decode_hrv_support,
+    decode_stress_records, hrv_support_request, vital_records_request,
 };
 use crate::readings::{EcgRecording, InstantOutOfRange, Sample};
 use crate::session::{Progress, Request, SessionError, TimerId};
@@ -129,6 +130,8 @@ enum Fetch {
     },
     HalfHourSteps(Vec<DayPart<u16>>),
     Records(usize),
+    HrvSupport,
+    HrvRecords,
     Stress,
     BreathRate,
     TemperatureState,
@@ -310,6 +313,8 @@ impl Fetch {
             Fetch::StoredEcg { .. } => vec![stored_ecg_request()],
             Fetch::HalfHourSteps(parts) => frames(vec![half_hour_steps_query(next_index(parts))]),
             Fetch::Records(position) => frames(vec![records_query(*position)]),
+            Fetch::HrvSupport => frames(vec![hrv_support_query()]),
+            Fetch::HrvRecords => frames(vec![hrv_query()]),
             Fetch::Stress => frames(vec![stress_query()]),
             Fetch::BreathRate => frames(vec![breath_rate_query()]),
             Fetch::TemperatureState => frames(vec![temperature_state_query()]),
@@ -335,6 +340,8 @@ impl Fetch {
             } => take_stored_ecg(front_end, raw_samples, reply),
             Fetch::HalfHourSteps(parts) => take_half_hour_steps(parts, reply, plan),
             Fetch::Records(position) => take_records(position, reply, plan),
+            Fetch::HrvSupport => take_hrv_support(reply),
+            Fetch::HrvRecords => take_hrv(reply, plan),
             Fetch::Stress => take_stress(reply, plan),
             Fetch::BreathRate => take_breath_rate(reply, plan),
             Fetch::TemperatureState => take_temperature_state(reply),
@@ -490,11 +497,38 @@ fn take_records(position: usize, reply: &Frame, plan: Plan) -> Result<Taken, Ses
     let next = if next_position < RECORD_REQUESTS.len() {
         Fetch::Records(next_position)
     } else {
-        Fetch::Stress
+        Fetch::HrvSupport
     };
     Ok(Taken::Answered {
         samples: records.samples(plan.clock.offset)?,
         next,
+    })
+}
+
+/// The vendor app asks whether the watch measures HRV before it reads any.
+fn take_hrv_support(reply: &Frame) -> Result<Taken, SessionError> {
+    let Some(supported) = read_reply(vec![hrv_support_query()], reply)? else {
+        return Ok(Taken::Unanswered(Fetch::HrvSupport));
+    };
+    let next = if supported {
+        Fetch::HrvRecords
+    } else {
+        Fetch::Stress
+    };
+    Ok(answered_without_samples(next))
+}
+
+fn take_hrv(reply: &Frame, plan: Plan) -> Result<Taken, SessionError> {
+    let Some(records) = read_reply(vec![hrv_query()], reply)? else {
+        return Ok(Taken::Unanswered(Fetch::HrvRecords));
+    };
+    let samples = records
+        .iter()
+        .map(|record| record.hrv_sample(plan.clock.offset))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Taken::Answered {
+        samples: samples.into_iter().flatten().collect(),
+        next: Fetch::Stress,
     })
 }
 
@@ -631,6 +665,20 @@ fn legacy_day_totals(payload: &[u8]) -> Result<ActivityTotals, Error> {
 
 fn history_day_totals(payload: &[u8]) -> Result<ActivityTotals, Error> {
     decode_slotted_totals(&payload[HISTORY_HEADER_LENGTH..])
+}
+
+fn hrv_support_query() -> Query<bool> {
+    Query {
+        frame: hrv_support_request(),
+        read: decode_hrv_support,
+    }
+}
+
+fn hrv_query() -> Query<Vec<VitalRecord>> {
+    Query {
+        frame: vital_records_request(Vital::Hrv),
+        read: decode_hrv_records,
+    }
 }
 
 fn stress_query() -> Query<Vec<VitalRecord>> {
@@ -1198,14 +1246,81 @@ mod tests {
     }
 
     #[test]
-    fn moves_to_stress_after_the_last_measurement_records() {
+    fn asks_whether_the_watch_has_hrv_after_the_last_measurement_records() {
         let mut sync = sync_at(Fetch::Records(RECORD_REQUESTS.len() - 1), 0);
         answer(&mut sync, &[reply(0xAB, &[0x02, 0x00])]);
 
         assert_eq!(
             sync.queries(),
+            vec![vec![0xFE, 0xEA, 0x10, 0x07, 0xB9, 0x16, 0x04]]
+        );
+    }
+
+    #[test]
+    fn asks_for_hrv_records_when_the_watch_has_hrv() {
+        let mut sync = sync_at(Fetch::HrvSupport, 0);
+        answer(&mut sync, &[reply(0xB9, &[0x16, 0x04, 0x01])]);
+
+        assert_eq!(
+            sync.queries(),
+            vec![vec![0xFE, 0xEA, 0x10, 0x07, 0xB9, 0x16, 0x02]]
+        );
+    }
+
+    #[test]
+    fn skips_to_stress_when_the_watch_has_no_hrv() {
+        let mut sync = sync_at(Fetch::HrvSupport, 0);
+        answer(&mut sync, &[reply(0xB9, &[0x16, 0x04, 0x00])]);
+
+        assert_eq!(
+            sync.queries(),
             vec![vec![0xFE, 0xEA, 0x10, 0x07, 0xB9, 0x11, 0x02]]
         );
+    }
+
+    #[test]
+    fn leaves_the_hrv_support_step_on_a_stress_support_reply() {
+        let mut sync = sync_at(Fetch::HrvSupport, 0);
+
+        assert_eq!(
+            take_samples(&mut sync, &reply(0xB9, &[0x11, 0x04, 0x01])),
+            Some(None)
+        );
+    }
+
+    #[test]
+    fn keeps_the_hrv_records_from_1_to_249_and_moves_to_stress() {
+        let mut sync = sync_at(Fetch::HrvRecords, 0);
+        let hrv_0_48_and_250_at_08_00 = reply(
+            0xB9,
+            &[
+                0x16, 0x02, 0x07, 0, 0x00, 0x6B, 0x0B, 0x6B, 48, 0x00, 0x6B, 0x0B, 0x6B, 250, 0x00,
+                0x6B, 0x0B, 0x6B,
+            ],
+        );
+
+        assert_eq!(
+            (
+                take_samples(&mut sync, &hrv_0_48_and_250_at_08_00),
+                sync.queries()
+            ),
+            (
+                Some(Some(vec![Sample {
+                    start: UnixSeconds(1_795_919_400),
+                    end: UnixSeconds(1_795_919_400),
+                    measurement: Measurement::HeartRateVariability { milliseconds: 48 },
+                }])),
+                vec![vec![0xFE, 0xEA, 0x10, 0x07, 0xB9, 0x11, 0x02]]
+            )
+        );
+    }
+
+    #[test]
+    fn leaves_the_hrv_step_on_a_stress_reply() {
+        let mut sync = sync_at(Fetch::HrvRecords, 0);
+        let stress = reply(0xB9, &[0x11, 0x02, 0x07, 45, 0x00, 0x6B, 0x0B, 0x6B]);
+
+        assert_eq!(take_samples(&mut sync, &stress), Some(None));
     }
 
     #[test]

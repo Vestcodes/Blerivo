@@ -717,6 +717,17 @@ mod tests {
                 ],
             ),
             reply(
+                "hrv support",
+                &[0xFE, 0xEA, 0x10, 0x08, 0xB9, 0x16, 0x04, 0x01],
+            ),
+            reply(
+                "hrv records",
+                &[
+                    0xFE, 0xEA, 0x10, 0x12, 0xB9, 0x16, 0x02, 0x07, 0x30, 0x00, 0x6B, 0x0B, 0x6B,
+                    0xFA, 0x00, 0x6B, 0x0B, 0x6B,
+                ],
+            ),
+            reply(
                 "stress records",
                 &[
                     0xFE, 0xEA, 0x10, 0x12, 0xB9, 0x11, 0x02, 0x07, 0x2D, 0x00, 0x6B, 0x0B, 0x6B,
@@ -880,9 +891,31 @@ mod tests {
     }
 
     #[test]
-    fn conversation_asks_for_stress_records_after_the_spo2_records() {
+    fn conversation_asks_whether_the_watch_has_hrv_after_the_spo2_records() {
         assert_eq!(
             progress_after("spo2 records").map(|progress| progress.requests),
+            Some(vec![
+                write(&[0xFE, 0xEA, 0x20, 0x07, 0xB9, 0x16, 0x04]),
+                pause(200),
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_hrv_records_once_the_watch_has_hrv() {
+        assert_eq!(
+            progress_after("hrv support").map(|progress| progress.requests),
+            Some(vec![
+                write(&[0xFE, 0xEA, 0x20, 0x07, 0xB9, 0x16, 0x02]),
+                pause(200),
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_stress_records_after_the_hrv_records() {
+        assert_eq!(
+            progress_after("hrv records").map(|progress| progress.requests),
             Some(vec![
                 write(&[0xFE, 0xEA, 0x20, 0x07, 0xB9, 0x11, 0x02]),
                 pause(200),
@@ -1025,6 +1058,11 @@ mod tests {
                     RECORD_INSTANT,
                     RECORD_INSTANT,
                     Measurement::OxygenSaturation { percent: 97 }
+                ),
+                sample(
+                    RECORD_INSTANT,
+                    RECORD_INSTANT,
+                    Measurement::HeartRateVariability { milliseconds: 48 }
                 ),
                 sample(
                     RECORD_INSTANT,
