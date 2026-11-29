@@ -307,6 +307,39 @@ impl WatchSession {
     }
 
     #[frb(sync)]
+    pub fn jstyle_j1860(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+    ) -> Result<WatchSession, SessionError> {
+    }
+
+    /// `account_id` is the app's user id, which the watch gets in clear on every connect.
+    #[frb(sync)]
+    pub fn rt_thread(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+        account_id: String,
+    ) -> Result<WatchSession, SessionError> {
+    }
+
+    /// Android only: the SPP socket goes in as characteristic 1101 of service 1101, its bytes as writes and notifications.
+    #[frb(sync)]
+    pub fn zh_berry(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+        phone_name: String,
+        system_version: String,
+    ) -> Result<WatchSession, SessionError> {
+    }
+
+    #[frb(sync)]
+    pub fn zh_apricot(
+        settings: SyncSettings,
+        saved_state: Option<Vec<u8>>,
+    ) -> Result<WatchSession, SessionError> {
+    }
+
+    #[frb(sync)]
     pub fn handle(&self, event: Event) -> Result<Progress, SessionError> {}
 
     /// Bytes to store for this watch whenever they change, even if the sync later fails; pass them to the next session.

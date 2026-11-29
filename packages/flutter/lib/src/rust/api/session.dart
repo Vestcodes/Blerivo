@@ -74,6 +74,15 @@ abstract class WatchSession implements RustOpaqueInterface {
     savedState: savedState,
   );
 
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  static WatchSession jstyleJ1860({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  }) => RustLib.instance.api.crateApiSessionWatchSessionJstyleJ1860(
+    settings: settings,
+    savedState: savedState,
+  );
+
   /// `histories` are the ones the watch type keeps.
   /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
   static WatchSession kaha({
@@ -120,6 +129,18 @@ abstract class WatchSession implements RustOpaqueInterface {
   }) => RustLib.instance.api.crateApiSessionWatchSessionQcRing(
     settings: settings,
     savedState: savedState,
+  );
+
+  /// `account_id` is the app's user id, which the watch gets in clear on every connect.
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  static WatchSession rtThread({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    required String accountId,
+  }) => RustLib.instance.api.crateApiSessionWatchSessionRtThread(
+    settings: settings,
+    savedState: savedState,
+    accountId: accountId,
   );
 
   /// A first bind needs the watch's `bluetooth_address`; later logins use the saved state instead.
@@ -181,6 +202,29 @@ abstract class WatchSession implements RustOpaqueInterface {
   }) => RustLib.instance.api.crateApiSessionWatchSessionYcUte(
     settings: settings,
     savedState: savedState,
+  );
+
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  static WatchSession zhApricot({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  }) => RustLib.instance.api.crateApiSessionWatchSessionZhApricot(
+    settings: settings,
+    savedState: savedState,
+  );
+
+  /// Android only: the SPP socket goes in as characteristic 1101 of service 1101, its bytes as writes and notifications.
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  static WatchSession zhBerry({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    required String phoneName,
+    required String systemVersion,
+  }) => RustLib.instance.api.crateApiSessionWatchSessionZhBerry(
+    settings: settings,
+    savedState: savedState,
+    phoneName: phoneName,
+    systemVersion: systemVersion,
   );
 
   /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
