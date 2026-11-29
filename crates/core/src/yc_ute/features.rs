@@ -24,6 +24,15 @@ pub const ACCOUNT_BIND: FeatureBit = FeatureBit::new(5, 0x4);
 pub const SPO2: FeatureBit = FeatureBit::new(5, 0x40);
 pub const STRESS: FeatureBit = FeatureBit::new(6, 0x20);
 pub const REM_SLEEP: FeatureBit = FeatureBit::new(7, 0x8);
+/// Swim sessions are synced on their own before the other workouts.
+pub const SWIM_HISTORY: FeatureBit = FeatureBit::new(9, 0x200);
+
+pub(super) const STEP_RUN_WALK: FeatureBit = FeatureBit::new(1, 0x100);
+pub(super) const DATED_HISTORY: FeatureBit = FeatureBit::new(4, 0x2000);
+pub(super) const WORKOUT_EPOCH_END: FeatureBit = FeatureBit::new(5, 0x4_0000);
+pub(super) const WORKOUT_DETAILS: FeatureBit = FeatureBit::new(7, 0x80);
+pub(super) const EB_STEPS_AND_EC_SLEEP: FeatureBit = FeatureBit::new(8, 0x20);
+pub(super) const SPORT_COUNTS: FeatureBit = FeatureBit::new(9, 0x1_0000);
 
 /// The thirteen feature lists that pick every record layout the watch speaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -49,6 +58,15 @@ impl FeatureBits {
 
     pub fn has(&self, bit: FeatureBit) -> bool {
         self.lists[list_index(bit.list)] & bit.mask == bit.mask
+    }
+
+    #[cfg(test)]
+    pub(super) fn with(bits: &[FeatureBit]) -> Self {
+        let mut lists = [0; LIST_COUNT];
+        for bit in bits {
+            lists[list_index(bit.list)] |= bit.mask;
+        }
+        FeatureBits { lists }
     }
 }
 
@@ -102,7 +120,7 @@ mod tests {
         let mut read = command_read_with(17, &[0x00, 0x00, 0x20]);
         read[..2].copy_from_slice(&[0x00, 0xF4]);
 
-        assert!(FeatureBits::from_reads(&EMPTY_READ, &read).has(FeatureBit::new(8, 0x20)));
+        assert!(FeatureBits::from_reads(&EMPTY_READ, &read).has(EB_STEPS_AND_EC_SLEEP));
     }
 
     #[test]
