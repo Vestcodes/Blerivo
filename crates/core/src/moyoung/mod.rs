@@ -7,6 +7,7 @@ mod clock;
 mod continuous;
 mod device;
 mod dynamic;
+mod ecg;
 mod error;
 mod fields;
 mod frame;
@@ -21,6 +22,7 @@ mod spo2;
 mod steps;
 mod temperature;
 mod vitals;
+mod workouts;
 
 pub use bind::{
     BindId, BindState, bind_command, bound_vibration_command, decode_bind_state,
@@ -47,6 +49,10 @@ pub use device::{
 pub use dynamic::{
     DynamicHeartRatePacket, DynamicHeartRateRecord, DynamicPacketKind,
     decode_dynamic_heart_rate_packet, dynamic_heart_rate_request,
+};
+pub use ecg::{
+    EcgStatus, decode_ecg_status, decode_ti_ecg_samples, decode_tyhx_ecg_samples,
+    ecg_start_command, ecg_stop_command, stored_ecg_request,
 };
 pub use error::Error;
 pub use frame::{Frame, FrameAssembler, decode_frame, encode_frame};
@@ -95,4 +101,10 @@ pub use vitals::{
     hrv_support_request, scheduled_vital_day_request, scheduled_vital_off_command,
     scheduled_vital_on_command, stress_support_request, vital_measurement_start,
     vital_measurement_stop, vital_records_request,
+};
+pub use workouts::{
+    WorkoutEntry, WorkoutHeartRatePart, WorkoutProgress, WorkoutReply, WorkoutSummary,
+    decode_movement_summary, decode_workout_progress, decode_workout_reply,
+    movement_summary_request, workout_detail_request, workout_heart_rate_request,
+    workout_list_request, workout_progress_request,
 };
