@@ -3,7 +3,9 @@
 mod commands;
 mod error;
 mod frame;
+mod link;
 mod records;
+mod session;
 
 pub use commands::{
     BoundWatch, DeviceId, battery_request, decode_battery, decode_bound_watch, decode_status,
@@ -18,3 +20,4 @@ pub use records::{
     decode_blood_pressure_records, decode_heart_rate_records, decode_sleep_points,
     decode_temperature_records, history_delete_request, history_read_request,
 };
+pub use session::{Pairing, SessionConfig, SmaSession};

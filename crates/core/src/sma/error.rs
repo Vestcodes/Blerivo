@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::session::Uuid;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     PayloadTooLong { length: usize },
@@ -15,6 +17,7 @@ pub enum Error {
     YearOutOfRange { year: u16 },
     InvalidRecordLength { length: usize, record_length: usize },
     TruncatedDeviceInfo { length: usize },
+    MissingCharacteristic { uuid: Uuid },
 }
 
 impl fmt::Display for Error {
@@ -73,6 +76,9 @@ impl fmt::Display for Error {
                     formatter,
                     "device info of {length} bytes ends before its data keys do"
                 )
+            }
+            Error::MissingCharacteristic { uuid } => {
+                write!(formatter, "watch lacks characteristic {:032x}", uuid.0)
             }
         }
     }
