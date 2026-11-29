@@ -1,5 +1,21 @@
 // @ts-check
-import { defineConfig } from 'astro/config';
+import { defineConfig, fontProviders } from 'astro/config';
 
-// https://astro.build/config
-export default defineConfig({});
+export default defineConfig({
+  fonts: [
+    {
+      provider: fontProviders.fontshare(),
+      name: 'Switzer',
+      cssVariable: '--font-switzer',
+      weights: [400, 500],
+      styles: ['normal'],
+    },
+    {
+      provider: fontProviders.google(),
+      name: 'Fragment Mono',
+      cssVariable: '--font-fragment-mono',
+      weights: [400],
+      styles: ['normal'],
+    },
+  ],
+});
