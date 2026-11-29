@@ -45,6 +45,16 @@ impl HeartRateRecord {
     }
 }
 
+impl BloodPressureRecord {
+    pub fn sample(&self, offset: UtcOffset) -> Result<Sample, InstantOutOfRange> {
+        let measurement = Measurement::BloodPressure {
+            systolic_mmhg: u16::from(self.systolic_mmhg),
+            diastolic_mmhg: u16::from(self.diastolic_mmhg),
+        };
+        instant_sample(self.at, offset, measurement)
+    }
+}
+
 impl Spo2Record {
     pub fn sample(&self, offset: UtcOffset) -> Result<Sample, InstantOutOfRange> {
         let percent = self.percent;
@@ -281,6 +291,26 @@ mod tests {
         assert_eq!(
             record.sample(UtcOffset { minutes: 600 }),
             Err(InstantOutOfRange)
+        );
+    }
+    #[test]
+    fn turns_a_blood_pressure_record_into_an_instant_sample() {
+        let record = BloodPressureRecord {
+            systolic_mmhg: 118,
+            diastolic_mmhg: 76,
+            at: WatchSeconds(1_795_910_400),
+        };
+
+        assert_eq!(
+            record.sample(UtcOffset { minutes: 330 }),
+            Ok(Sample {
+                start: crate::time::UnixSeconds(1_795_919_400),
+                end: crate::time::UnixSeconds(1_795_919_400),
+                measurement: Measurement::BloodPressure {
+                    systolic_mmhg: 118,
+                    diastolic_mmhg: 76
+                }
+            })
         );
     }
 }
