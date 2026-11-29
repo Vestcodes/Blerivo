@@ -1,0 +1,125 @@
+---
+import SectionHead from './SectionHead.astro';
+
+const hops = [
+  {
+    title: 'The watch',
+    text: 'A Noise, boAt or Fire-Boltt watch built on one of the OEM platforms Blerivo decodes, speaking that platform’s protocol.',
+    caption: 'Advertisement',
+    value: 'service data FEEA',
+  },
+  {
+    title: 'Your phone or gateway',
+    text: 'Your app or a gateway holds the Bluetooth link and passes the raw notification bytes to Blerivo.',
+    caption: 'Notification',
+    value: 'FE EA 10 0A 35 00 48 4A 00 4C',
+  },
+  {
+    title: 'Blerivo core',
+    text: 'Identifies the platform, assembles the frame and decodes it into typed readings, with no radio code inside.',
+    caption: 'Decoded',
+    value: 'HeartRate { bpm: 72 }',
+  },
+  {
+    title: 'Your app or FHIR',
+    text: 'Samples in absolute time, in one shape for every brand. Export to FHIR R4 Observations is planned.',
+    caption: 'Sample · IST',
+    value: '00:00–00:05 · 72 bpm',
+  },
+];
+---
+
+<section class="rail" id="how">
+  <div class="frame ticks">
+    <SectionHead
+      tagline="How it works"
+      title="From the wrist to your record in four hops"
+      text="Blerivo sits between the radio and your database and does the part nobody wants to rebuild: knowing what each watch’s bytes mean. The bytes below are illustrative."
+      layout="split"
+    />
+  </div>
+  <div class="frame ticks">
+    <ol class="hops">
+      {
+        hops.map((hop) => (
+          <li>
+            <div class="copy">
+              <h3 class="name">{hop.title}</h3>
+              <p class="muted text-small">{hop.text}</p>
+            </div>
+            <div class="panel">
+              <div class="ui-card reading">
+                <p class="caption">{hop.caption}</p>
+                <code>{hop.value}</code>
+              </div>
+            </div>
+          </li>
+        ))
+      }
+    </ol>
+  </div>
+</section>
+
+<style>
+  .hops {
+    display: grid;
+    gap: 1rem;
+    padding: 1rem;
+  }
+
+  li {
+    display: flex;
+    flex-direction: column;
+    background: var(--surface-1);
+    border: 1px solid var(--line);
+  }
+
+  .copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1.5rem;
+    flex: 1;
+  }
+
+  .name {
+    font-size: 1.125rem;
+    font-weight: 500;
+  }
+
+  .panel {
+    display: grid;
+    place-items: center;
+    min-height: 10rem;
+    padding: 1.5rem 1rem;
+    background: var(--surface-3);
+  }
+
+  .reading {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    max-width: 16rem;
+    padding: 14px 16px;
+    box-shadow: 0 0 0 5px rgb(255 255 255 / 0.6);
+  }
+
+  code {
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+  }
+
+  @media (width >= 48rem) {
+    .hops {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (width >= 64rem) {
+    .hops {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      padding: 2rem;
+    }
+  }
+</style>

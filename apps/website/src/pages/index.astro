@@ -1,15 +1,52 @@
 ---
+import { Font } from 'astro:assets';
+import '../styles/global.css';
+import CallToAction from '../components/CallToAction.astro';
+import Capabilities from '../components/Capabilities.astro';
+import DataModel from '../components/DataModel.astro';
+import Faq from '../components/Faq.astro';
+import Footer from '../components/Footer.astro';
+import GetStarted from '../components/GetStarted.astro';
+import Hero from '../components/Hero.astro';
+import HowItWorks from '../components/HowItWorks.astro';
+import Navbar from '../components/Navbar.astro';
+import OpenSource from '../components/OpenSource.astro';
+import Platforms from '../components/Platforms.astro';
+
+const title = 'Blerivo · Open-source wearable connectivity, India-first';
+const description =
+  'Blerivo talks over Bluetooth to the OEM platforms inside India’s popular smartwatches and gives your app one vendor-agnostic data model. Apache-2.0, in development.';
 ---
 
-<html lang="en">
-	<head>
-		<meta charset="utf-8" />
-		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-		<link rel="icon" href="/favicon.ico" />
-		<meta name="viewport" content="width=device-width" />
-		<title>Blerivo</title>
-	</head>
-	<body>
-		<h1>Blerivo</h1>
-	</body>
+<!doctype html>
+<html lang="en-IN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <Font cssVariable="--font-switzer" preload />
+    <Font cssVariable="--font-fragment-mono" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <Navbar />
+    <main id="main">
+      <Hero />
+      <Capabilities />
+      <HowItWorks />
+      <Platforms />
+      <OpenSource />
+      <DataModel />
+      <GetStarted />
+      <CallToAction />
+      <Faq />
+    </main>
+    <Footer />
+  </body>
 </html>

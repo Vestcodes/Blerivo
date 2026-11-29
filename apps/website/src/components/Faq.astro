@@ -1,0 +1,123 @@
+---
+import { platformNames, platforms } from '../platforms';
+import Icon from './Icon.astro';
+
+const questions = [
+  {
+    question: 'Is Blerivo free?',
+    answer: 'Yes. Blerivo is open source under Apache-2.0, so you can use it in commercial products at no cost.',
+  },
+  {
+    question: 'Which watches work today?',
+    answer:
+      `The Rust core decodes ${platforms.length} OEM platforms: ${platformNames}. Every decoder is tested against byte fixtures, but none is verified on real hardware yet, so treat everything as in development.`,
+  },
+  {
+    question: 'Is Blerivo affiliated with Noise, boAt or Fire-Boltt?',
+    answer:
+      'No. Blerivo is an independent open-source project. Brand and platform names on this site describe compatibility only.',
+  },
+  {
+    question: 'How are the protocols written?',
+    answer:
+      'Clean-room only: from protocol descriptions, traffic recorded on our own devices and published specifications. No vendor code, decompiled sources or GPL code goes in.',
+  },
+  {
+    question: 'Which languages can I use?',
+    answer: 'The core is Rust today. React Native and Flutter bindings are planned.',
+  },
+  {
+    question: 'Where will Blerivo Cloud run?',
+    answer: 'On infrastructure in India. It is not available yet, and the open-source core stays free to self-host.',
+  },
+];
+---
+
+<section class="rail" id="faq">
+  <div class="frame ticks layout">
+    <div class="head">
+      <p class="tagline faint">FAQ</p>
+      <h2 class="heading-2">What teams ask before they start</h2>
+    </div>
+    <div class="list">
+      {
+        questions.map((item) => (
+          <details name="faq">
+            <summary>
+              {item.question}
+              <span class="icon-tile">
+                <Icon name="plus" />
+              </span>
+            </summary>
+            <p class="muted">{item.answer}</p>
+          </details>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<style>
+  .layout {
+    display: grid;
+    border-top: 1px solid var(--line);
+  }
+
+  .head {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    padding: 4rem var(--pad) 2rem;
+  }
+
+  .list {
+    padding: 0 var(--pad) 4rem;
+  }
+
+  details {
+    border-bottom: 1px solid var(--line);
+  }
+
+  summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-block: 1.25rem;
+    font-size: 1.0625rem;
+    font-weight: 500;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .icon-tile :global(svg) {
+    transition: transform 200ms var(--ease-out);
+  }
+
+  details[open] .icon-tile :global(svg) {
+    transform: rotate(45deg);
+  }
+
+  details p {
+    max-width: 40rem;
+    padding-bottom: 1.5rem;
+  }
+
+  @media (width >= 64rem) {
+    .layout {
+      grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    }
+
+    .head {
+      padding-block: 6rem;
+    }
+
+    .list {
+      padding-block: 5rem 6rem;
+    }
+  }
+</style>

@@ -1,0 +1,371 @@
+---
+import { links } from '../links';
+import { platforms } from '../platforms';
+import Button from './Button.astro';
+import Icon, { type IconName } from './Icon.astro';
+
+const featuredCount = 4;
+const chips = [
+  ...platforms.slice(0, featuredCount).map((platform) => platform.name),
+  `+${platforms.length - featuredCount} more`,
+];
+
+const steps = [
+  { label: 'Identify', result: 'MoyoungV2' },
+  { label: 'Assemble frame', result: '10 bytes' },
+  { label: 'Heart rate', result: '72 bpm' },
+];
+
+const outputs = ['Your app', 'Your database', 'FHIR R4 · planned'];
+
+const traits: { icon: IconName; label: string }[] = [
+  { icon: 'code', label: 'Open source' },
+  { icon: 'scale', label: 'Apache-2.0' },
+  { icon: 'shield', label: 'Clean-room' },
+];
+---
+
+<header class="rail">
+  <div class="frame hero ticks">
+    <div class="intro">
+      <a class="pill text-small" href={links.repository}>
+        <span class="pill-label">
+          <Icon name="github" />
+          Star Blerivo on GitHub
+        </span>
+        <span class="pill-arrow"><Icon name="arrow" /></span>
+      </a>
+      <div class="copy">
+        <h1 class="heading-1">The open connectivity layer for the watches India wears</h1>
+        <p class="muted">
+          Blerivo talks over Bluetooth to the handful of OEM platforms inside India’s popular smartwatches, reads vendor
+          APIs and health platforms, and gives your app one vendor-agnostic data model.
+        </p>
+      </div>
+      <div class="buttons">
+        <Button href={links.repository}>View on GitHub</Button>
+        <Button href="#platforms" variant="light">See what works today</Button>
+      </div>
+    </div>
+
+    <div class="stage cloud" role="img" aria-label="A Moyoung V2 watch decoded by Blerivo into a 72 bpm heart-rate sample">
+      <ul class="chips">
+        {chips.map((chip) => <li class="chip">{chip}</li>)}
+      </ul>
+      <p class="glass-pill">Bluetooth LE</p>
+      <div class="ui-card trace">
+        <div class="where">
+          <p class="caption">Device</p>
+          <p class="place">
+            Moyoung V2 watch<span class="divider"></span>IST
+          </p>
+        </div>
+        <p class="caption head"><span>Step</span><span>Result</span></p>
+        <ul class="rows">
+          {
+            steps.map((step, index) => (
+              <li style={`--step: ${index}`}>
+                {step.label}
+                <span class="status">
+                  <span class="tile" />
+                  {step.result}
+                </span>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+      <p class="glass-pill">Typed samples</p>
+      <ul class="outputs">
+        {outputs.map((output) => <li class="glass-pill">{output}</li>)}
+      </ul>
+    </div>
+
+    <div class="foot">
+      <div class="byline">
+        <p class="text-small muted">A Vestcodes project, in development</p>
+        <a class="stars text-small" href={links.repository}>
+          <Icon name="github" />
+          Vestcodes/Blerivo
+        </a>
+      </div>
+      <ul class="traits">
+        {
+          traits.map((trait) => (
+            <li>
+              <span class="icon-tile">
+                <Icon name={trait.icon} />
+              </span>
+              <span class="tagline">{trait.label}</span>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </div>
+</header>
+
+<style>
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .intro {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1.5rem;
+    padding: 4rem var(--pad) 3rem;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 2px 2px 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+  }
+
+  .pill-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .pill :global(svg) {
+    width: 14px;
+    height: 14px;
+  }
+
+  .pill-arrow {
+    display: grid;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: var(--radius-sm);
+    background: var(--surface-3);
+    transition: background-color 200ms var(--ease-out);
+  }
+
+  .copy {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    margin-top: -0.5rem;
+  }
+
+  .copy .muted {
+    max-width: 36rem;
+  }
+
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1.25rem;
+    min-height: 34rem;
+    padding: 2.5rem 1rem;
+  }
+
+  .stage::before {
+    content: '';
+    position: absolute;
+    top: 12%;
+    bottom: 12%;
+    left: 50%;
+    border-left: 1px dashed rgb(255 255 255 / 0.8);
+  }
+
+  .chips,
+  .outputs {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .chip {
+    padding: 6px 12px;
+    border-radius: var(--radius-lg);
+    background: var(--surface-1);
+    font-size: 0.8125rem;
+    box-shadow: 0 0 0 4px var(--glass-ring);
+  }
+
+  .trace {
+    position: relative;
+    width: min(100%, 22rem);
+    padding: 20px;
+  }
+
+  .where {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .place {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 500;
+  }
+
+  .divider {
+    width: 1px;
+    height: 14px;
+    background: var(--line);
+  }
+
+  .head {
+    display: flex;
+    justify-content: space-between;
+    padding: 14px 0 10px;
+  }
+
+  .rows {
+    display: grid;
+    gap: 2px;
+    font-size: 0.875rem;
+  }
+
+  .rows li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-block: 8px;
+    border-top: 1px dashed var(--line);
+  }
+
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+  }
+
+  .tile {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-sm);
+    background: var(--ink-1);
+  }
+
+  .foot {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding-top: 3rem;
+  }
+
+  .byline {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-inline: var(--pad);
+  }
+
+  .stars {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 2.25rem;
+    padding: 0 16px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-3);
+    font-family: var(--font-mono);
+    transition: background-color 200ms var(--ease-out);
+  }
+
+  .stars :global(svg) {
+    width: 16px;
+    height: 16px;
+  }
+
+  .traits {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border-top: 1px solid var(--line);
+  }
+
+  .traits li {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 1.5rem 0.5rem;
+    text-align: center;
+  }
+
+  .traits li + li {
+    border-left: 1px solid var(--line);
+  }
+
+  @media (hover: hover) {
+    .pill:hover .pill-arrow,
+    .stars:hover {
+      background: var(--surface-4);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .rows li {
+      animation: settle 500ms var(--ease-out) both;
+      animation-delay: calc(400ms + var(--step) * 450ms);
+    }
+  }
+
+  @keyframes settle {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+
+  @media (width >= 48rem) {
+    .traits li {
+      flex-direction: row;
+      justify-content: center;
+      padding-block: 2rem;
+    }
+  }
+
+  @media (width >= 64rem) {
+    .hero {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 4fr);
+      grid-template-rows: 1fr auto;
+      min-height: 45rem;
+    }
+
+    .intro {
+      gap: 2rem;
+      padding: 7rem var(--pad) 4rem;
+    }
+
+    .stage {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+      border-left: 1px solid var(--line);
+    }
+
+    .foot {
+      grid-column: 1;
+      grid-row: 2;
+      padding-top: 0;
+    }
+  }
+</style>

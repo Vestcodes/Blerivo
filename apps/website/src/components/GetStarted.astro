@@ -1,0 +1,171 @@
+---
+import { links } from '../links';
+import { platforms } from '../platforms';
+import Button from './Button.astro';
+import Icon from './Icon.astro';
+import SectionHead from './SectionHead.astro';
+
+const offers = [
+  {
+    name: 'Blerivo',
+    tag: 'Open source',
+    text: 'For teams that run Blerivo inside their own app and infrastructure, with help from the community on GitHub.',
+    headline: 'Free',
+    note: 'Apache-2.0',
+    includedTitle: 'Included',
+    included: [
+      `Rust core with ${platforms.length} platform decoders`,
+      'One vendor-agnostic data model',
+      'Clean-room protocols you can audit',
+      'Issues and watch requests on GitHub',
+    ],
+    action: { href: links.repository, label: 'View on GitHub' },
+    featured: false,
+  },
+  {
+    name: 'Blerivo Cloud',
+    tag: 'Coming soon',
+    text: 'For teams that would rather not run sync and storage themselves. The same open core, operated for you.',
+    headline: 'Hosted in India',
+    note: 'No lock-in',
+    includedTitle: 'Planned',
+    included: [
+      'Sync and storage on infrastructure in India',
+      'The same data model as the open core',
+      'Self-host whenever you want to',
+    ],
+    action: { href: links.repository, label: 'Follow on GitHub' },
+    featured: true,
+  },
+];
+---
+
+<section class="rail tone-muted" id="get-started">
+  <div class="frame ticks">
+    <SectionHead
+      tagline="Get started"
+      title="Two ways to use Blerivo"
+      text="Start with the open-source core today. Blerivo Cloud, hosted in India, is on the way for teams that want it run for them."
+      layout="centered"
+    />
+  </div>
+  <div class="frame ticks">
+    <div class="offers">
+      {
+        offers.map((offer) => (
+          <article class:list={['offer', { featured: offer.featured }]}>
+            <div class="top">
+              <h3 class="heading-5">{offer.name}</h3>
+              <span class="tag">{offer.tag}</span>
+            </div>
+            <p class="muted text-small">{offer.text}</p>
+            <p class="headline">
+              <span class="heading-3">{offer.headline}</span>
+              <span class="tagline-small faint">{offer.note}</span>
+            </p>
+            <div class="included">
+              <p class="tagline-small faint">{offer.includedTitle}</p>
+              <ul>
+                {offer.included.map((item) => (
+                  <li class="text-small">
+                    <Icon name="check" />
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div class="cta">
+              <Button href={offer.action.href} variant={offer.featured ? 'dark' : 'light'}>
+                {offer.action.label}
+              </Button>
+            </div>
+          </article>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<style>
+  .offers {
+    display: grid;
+    gap: 1rem;
+    padding: 1rem;
+  }
+
+  .offer {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    padding: 1.5rem;
+    border: 1px solid var(--line);
+    background: var(--surface-1);
+  }
+
+  .featured {
+    border-color: var(--ink-1);
+  }
+
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .headline {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding-bottom: 1.25rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .heading-3 {
+    font-weight: 500;
+    line-height: 1.2;
+  }
+
+  .included {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    flex: 1;
+  }
+
+  .included ul {
+    display: grid;
+    gap: 10px;
+  }
+
+  .included li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .included :global(svg) {
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+    flex-shrink: 0;
+  }
+
+  .cta {
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--line);
+  }
+
+  @media (width >= 64rem) {
+    .offers {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 2rem;
+      padding: 2rem;
+    }
+
+    .offer {
+      padding: 2rem;
+    }
+  }
+</style>
