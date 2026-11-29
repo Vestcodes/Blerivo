@@ -4,7 +4,9 @@ use super::features::{EB_STEPS_AND_EC_SLEEP, STEP_RUN_WALK};
 use super::frame::{date_at, u16_at, u24_at, unexpected};
 use super::history::{history_request, midnight};
 use super::{Command, Error, FeatureBits};
-use crate::readings::{InstantOutOfRange, Sample, StepSample, slot_samples};
+use crate::readings::{
+    InstantOutOfRange, Measurement, Sample, SlotReading, kilocalories_from_calories, slot_samples,
+};
 use crate::time::{LocalDate, LocalDay, MinuteOfDay, UtcOffset};
 
 const B2_STEPS: u8 = 0xB2;
@@ -150,7 +152,7 @@ impl StepSync {
     }
 }
 
-/// Each hour becomes one 60-minute step sample.
+/// Each hour becomes one 60-minute sample of steps, plus its distance and energy when the watch measures them.
 pub fn step_samples(
     hours: &[HourSteps],
     offset: UtcOffset,
@@ -162,14 +164,51 @@ pub fn step_samples(
                 date: hour.date,
                 offset,
             };
-            let slot = StepSample {
-                starts_at: MinuteOfDay::at(u16::from(hour.hour), 0),
-                steps: hour.steps,
-            };
-            slot_samples(local_day, &[slot], MINUTES_PER_HOUR)
+            slot_samples(local_day, &hour.slots(), MINUTES_PER_HOUR)
         })
         .collect::<Result<Vec<_>, _>>()
         .map(|samples| samples.concat())
+}
+
+/// One reading of an hour, placed at the hour's start.
+struct HourSlot {
+    starts_at: MinuteOfDay,
+    measurement: Measurement,
+}
+
+impl SlotReading for HourSlot {
+    fn starts_at(&self) -> MinuteOfDay {
+        self.starts_at
+    }
+
+    fn measurement(&self) -> Measurement {
+        self.measurement
+    }
+}
+
+impl HourSteps {
+    fn slots(&self) -> Vec<HourSlot> {
+        let mut measurements = vec![Measurement::StepCount(u32::from(self.steps))];
+        if let StepDetail::Measured {
+            distance_metres,
+            calories_cal,
+        } = self.detail
+        {
+            measurements.push(Measurement::Distance {
+                meters: u32::from(distance_metres),
+            });
+            measurements.push(Measurement::ActiveEnergy {
+                kilocalories: kilocalories_from_calories(calories_cal),
+            });
+        }
+        measurements
+            .into_iter()
+            .map(|measurement| HourSlot {
+                starts_at: MinuteOfDay::at(u16::from(self.hour), 0),
+                measurement,
+            })
+            .collect()
+    }
 }
 
 fn b2_record(frame: &[u8], detail: StepDetail) -> Option<HourSteps> {
@@ -207,6 +246,7 @@ fn eb_record(frame: &[u8]) -> HourSteps {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::UnixSeconds;
     use crate::yc_ute::features::DATED_HISTORY;
 
     const NOVEMBER_29_2026: LocalDate = LocalDate {
@@ -361,5 +401,45 @@ mod tests {
                 measurement: crate::readings::Measurement::StepCount(1_234),
             }])
         );
+    }
+
+    fn measured_hour() -> HourSteps {
+        HourSteps {
+            date: NOVEMBER_29_2026,
+            hour: 8,
+            steps: 1_234,
+            detail: StepDetail::Measured {
+                distance_metres: 1_000,
+                calories_cal: 100_500,
+            },
+        }
+    }
+
+    #[test]
+    fn adds_the_watchs_distance_and_rounded_energy_to_an_eb_hour() {
+        let measurements = step_samples(&[measured_hour()], UtcOffset { minutes: 330 })
+            .map(|samples| samples.iter().map(|sample| sample.measurement).collect());
+
+        assert_eq!(
+            measurements,
+            Ok(vec![
+                Measurement::StepCount(1_234),
+                Measurement::Distance { meters: 1_000 },
+                Measurement::ActiveEnergy { kilocalories: 101 },
+            ])
+        );
+    }
+
+    #[test]
+    fn places_distance_and_energy_in_the_hour_of_the_steps() {
+        let hour_of_steps = (UnixSeconds(1_795_919_400), UnixSeconds(1_795_923_000));
+        let spans = step_samples(&[measured_hour()], UtcOffset { minutes: 330 }).map(|samples| {
+            samples
+                .iter()
+                .map(|sample| (sample.start, sample.end))
+                .collect()
+        });
+
+        assert_eq!(spans, Ok(vec![hour_of_steps; 3]));
     }
 }
