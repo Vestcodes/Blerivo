@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::protobuf;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     PayloadTooLong { length: usize },
@@ -9,6 +11,10 @@ pub enum Error {
     LengthMismatch { declared: usize, actual: usize },
     ContinuationWithoutStart,
     MtuTooSmall { mtu: u32 },
+    Protobuf(protobuf::Error),
+    UnexpectedCommand { expected: u16, actual: u16 },
+    Rejected { code: u64 },
+    ValueOutOfRange { field: &'static str, value: u64 },
 }
 
 impl fmt::Display for Error {
@@ -34,8 +40,27 @@ impl fmt::Display for Error {
             Error::MtuTooSmall { mtu } => {
                 write!(formatter, "MTU of {mtu} bytes leaves no room for a piece")
             }
+            Error::Protobuf(error) => write!(formatter, "malformed message: {error}"),
+            Error::UnexpectedCommand { expected, actual } => {
+                write!(formatter, "expected command {expected} but got {actual}")
+            }
+            Error::Rejected { code } => {
+                write!(
+                    formatter,
+                    "watch rejected the command with error code {code}"
+                )
+            }
+            Error::ValueOutOfRange { field, value } => {
+                write!(formatter, "{field} {value} is out of range")
+            }
         }
     }
 }
 
 impl std::error::Error for Error {}
+
+impl From<protobuf::Error> for Error {
+    fn from(error: protobuf::Error) -> Self {
+        Error::Protobuf(error)
+    }
+}
