@@ -1,0 +1,595 @@
+use super::Error;
+use super::categories::{decode_steps_category, half_hour_step_samples, steps_category_request};
+use super::frame::Frame;
+use super::heart_rate::{
+    day_heart_rate_samples, decode_timed_heart_rate, heart_rate_ring_request, ring_heart_rates,
+    timed_heart_rate_request,
+};
+use super::history::{history_heart_rate_request, history_sleep_request, legacy_sleep_request};
+use super::parts::DayPart;
+use super::records::{
+    MeasurementRecords, blood_pressure_records_request, decode_measurement_records,
+    heart_rate_records_request, spo2_records_request,
+};
+use super::sleep::{
+    SleepRecord, decode_packed_sleep_records, decode_sleep_records, midnights_crossed,
+    past_sleep_samples, sleep_samples, sleep_today_request,
+};
+use crate::readings::{InstantOutOfRange, Sample};
+use crate::session::SessionError;
+use crate::time::{LocalDateTime, LocalDay, MinuteOfDay, UnixSeconds, UtcOffset};
+
+const TODAY: u8 = 0;
+const YESTERDAY: u8 = 1;
+const MOST_HISTORY_DAYS: u8 = 6;
+const LEGACY_DAY_CODE_LENGTH: usize = 1;
+const HISTORY_HEADER_LENGTH: usize = 2;
+const SCHEDULED_HEART_RATE_PARTS: usize = 4;
+const HEART_RATE_RING_PARTS: usize = 20;
+const TODAY_STEPS_PARTS: usize = 2;
+const STEPS_PARTS: usize = 4;
+const RECORD_REQUESTS: [fn() -> Vec<u8>; 3] = [
+    heart_rate_records_request,
+    blood_pressure_records_request,
+    spo2_records_request,
+];
+const DAY_IN_RANGE: &str = "history days stay within the seven the watch keeps";
+const PART_IN_RANGE: &str = "part indexes stay within their series";
+
+/// Days before today whose sleep the sync fetches, at most the six the watch keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HistoryDays(u8);
+
+impl HistoryDays {
+    pub const fn new(days: u8) -> Self {
+        if days > MOST_HISTORY_DAYS {
+            HistoryDays(MOST_HISTORY_DAYS)
+        } else {
+            HistoryDays(days)
+        }
+    }
+}
+
+/// The phone's local time when the sync runs; earlier days are taken at the same offset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct PhoneClock {
+    pub(super) now: LocalDateTime,
+    pub(super) offset: UtcOffset,
+}
+
+impl PhoneClock {
+    fn day(&self, days_ago: u16) -> LocalDay {
+        LocalDay {
+            date: self.now.date().days_before(days_ago),
+            offset: self.offset,
+        }
+    }
+
+    fn minute(&self) -> MinuteOfDay {
+        self.now.minute_of_day()
+    }
+
+    fn instant(&self) -> Result<UnixSeconds, InstantOutOfRange> {
+        self.now.instant(self.offset).ok_or(InstantOutOfRange)
+    }
+
+    /// The vendor app cuts today's series at the current time.
+    fn until_now(&self, samples: Vec<Sample>) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let now = self.instant()?;
+        Ok(samples
+            .into_iter()
+            .filter(|sample| sample.start < now)
+            .collect())
+    }
+}
+
+/// The history the vendor app pulls after the clock, in its order, limited to readings with documented units.
+pub(super) struct HistorySync {
+    plan: Plan,
+    fetch: Fetch,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Plan {
+    clock: PhoneClock,
+    history_days: HistoryDays,
+}
+
+enum Fetch {
+    LastNight,
+    EarlierNight(u8),
+    ScheduledHeartRate {
+        form: HeartRateForm,
+        parts: Vec<HeartRatePart>,
+    },
+    HeartRateRing(Vec<HeartRatePart>),
+    HalfHourSteps(Vec<DayPart<u16>>),
+    Records(usize),
+    Done,
+}
+
+/// The watch answers the 0xB6 02 form, the 0x35 form or both; the sync follows whichever answers first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HeartRateForm {
+    Undecided,
+    History,
+    Timed,
+}
+
+type HeartRatePart = DayPart<Option<u8>>;
+
+enum Taken {
+    Unanswered(Fetch),
+    Answered { samples: Vec<Sample>, next: Fetch },
+}
+
+/// A query frame and how to read the reply that answers it.
+struct Query<T> {
+    frame: Vec<u8>,
+    read: fn(&[u8]) -> Result<T, Error>,
+}
+
+impl HistorySync {
+    pub(super) fn new(clock: PhoneClock, history_days: HistoryDays) -> Self {
+        HistorySync {
+            plan: Plan {
+                clock,
+                history_days,
+            },
+            fetch: Fetch::LastNight,
+        }
+    }
+
+    pub(super) fn is_done(&self) -> bool {
+        matches!(self.fetch, Fetch::Done)
+    }
+
+    pub(super) fn queries(&self) -> Vec<Vec<u8>> {
+        self.fetch.queries()
+    }
+
+    /// The samples of a reply to the current queries, or `None` for a frame that answers none of them.
+    pub(super) fn take(&mut self, reply: &Frame) -> Result<Option<Vec<Sample>>, SessionError> {
+        let fetch = std::mem::replace(&mut self.fetch, Fetch::Done);
+        match fetch.take(reply, self.plan)? {
+            Taken::Unanswered(fetch) => {
+                self.fetch = fetch;
+                Ok(None)
+            }
+            Taken::Answered { samples, next } => {
+                self.fetch = next;
+                Ok(Some(samples))
+            }
+        }
+    }
+}
+
+impl Plan {
+    fn after_night(&self, days_ago: u8) -> Fetch {
+        if days_ago < self.history_days.0 {
+            Fetch::EarlierNight(days_ago + 1)
+        } else {
+            Fetch::ScheduledHeartRate {
+                form: HeartRateForm::Undecided,
+                parts: Vec::new(),
+            }
+        }
+    }
+}
+
+impl Fetch {
+    fn queries(&self) -> Vec<Vec<u8>> {
+        match self {
+            Fetch::LastNight => frames(last_night_queries()),
+            Fetch::EarlierNight(days_ago) => frames(earlier_night_queries(*days_ago)),
+            Fetch::ScheduledHeartRate { form, parts } => {
+                frames(scheduled_heart_rate_queries(*form, next_index(parts)))
+            }
+            Fetch::HeartRateRing(parts) => frames(vec![heart_rate_ring_query(next_index(parts))]),
+            Fetch::HalfHourSteps(parts) => frames(vec![half_hour_steps_query(next_index(parts))]),
+            Fetch::Records(position) => frames(vec![records_query(*position)]),
+            Fetch::Done => Vec::new(),
+        }
+    }
+
+    fn take(self, reply: &Frame, plan: Plan) -> Result<Taken, SessionError> {
+        match self {
+            Fetch::LastNight => take_last_night(reply, plan),
+            Fetch::EarlierNight(days_ago) => take_earlier_night(days_ago, reply, plan),
+            Fetch::ScheduledHeartRate { form, parts } => {
+                take_scheduled_heart_rate(form, parts, reply, plan)
+            }
+            Fetch::HeartRateRing(parts) => take_heart_rate_ring(parts, reply, plan),
+            Fetch::HalfHourSteps(parts) => take_half_hour_steps(parts, reply, plan),
+            Fetch::Records(position) => take_records(position, reply, plan),
+            Fetch::Done => Ok(Taken::Unanswered(Fetch::Done)),
+        }
+    }
+}
+
+/// Last night's final sleeping record lasts until now, as the vendor app extends it to the phone clock.
+fn take_last_night(reply: &Frame, plan: Plan) -> Result<Taken, SessionError> {
+    let Some(records) = read_reply(last_night_queries(), reply)? else {
+        return Ok(Taken::Unanswered(Fetch::LastNight));
+    };
+    let night = plan.clock.day(midnights_crossed(&records));
+    Ok(Taken::Answered {
+        samples: sleep_samples(night, &records, plan.clock.instant()?)?,
+        next: plan.after_night(TODAY),
+    })
+}
+
+/// Day N is the night that ends N days ago; its last record only ends the one before it.
+fn take_earlier_night(days_ago: u8, reply: &Frame, plan: Plan) -> Result<Taken, SessionError> {
+    let Some(records) = read_reply(earlier_night_queries(days_ago), reply)? else {
+        return Ok(Taken::Unanswered(Fetch::EarlierNight(days_ago)));
+    };
+    let night = plan
+        .clock
+        .day(u16::from(days_ago) + midnights_crossed(&records));
+    Ok(Taken::Answered {
+        samples: past_sleep_samples(night, &records)?,
+        next: plan.after_night(days_ago),
+    })
+}
+
+fn take_scheduled_heart_rate(
+    form: HeartRateForm,
+    mut parts: Vec<HeartRatePart>,
+    reply: &Frame,
+    plan: Plan,
+) -> Result<Taken, SessionError> {
+    let queries = scheduled_heart_rate_queries(form, next_index(&parts));
+    let Some((answered_form, part)) = read_reply(queries, reply)? else {
+        return Ok(Taken::Unanswered(Fetch::ScheduledHeartRate { form, parts }));
+    };
+    parts.push(part);
+    if parts.len() < SCHEDULED_HEART_RATE_PARTS {
+        let next = Fetch::ScheduledHeartRate {
+            form: answered_form,
+            parts,
+        };
+        return Ok(answered_without_samples(next));
+    }
+    let today = day_heart_rate_samples(plan.clock.day(TODAY.into()), &parts)?;
+    Ok(Taken::Answered {
+        samples: plan.clock.until_now(today)?,
+        next: Fetch::HeartRateRing(Vec::new()),
+    })
+}
+
+fn take_heart_rate_ring(
+    mut parts: Vec<HeartRatePart>,
+    reply: &Frame,
+    plan: Plan,
+) -> Result<Taken, SessionError> {
+    let Some(part) = read_reply(vec![heart_rate_ring_query(next_index(&parts))], reply)? else {
+        return Ok(Taken::Unanswered(Fetch::HeartRateRing(parts)));
+    };
+    parts.push(part);
+    if parts.len() < HEART_RATE_RING_PARTS {
+        return Ok(answered_without_samples(Fetch::HeartRateRing(parts)));
+    }
+    let ring = ring_heart_rates(&parts, plan.clock.minute());
+    let today = plan.clock.day(TODAY.into());
+    let yesterday = plan.clock.day(YESTERDAY.into());
+    Ok(Taken::Answered {
+        samples: ring.samples(today, yesterday)?,
+        next: Fetch::HalfHourSteps(Vec::new()),
+    })
+}
+
+/// Parts 0 and 1 hold today's 30-minute steps and parts 2 and 3 yesterday's.
+fn take_half_hour_steps(
+    mut parts: Vec<DayPart<u16>>,
+    reply: &Frame,
+    plan: Plan,
+) -> Result<Taken, SessionError> {
+    let Some(part) = read_reply(vec![half_hour_steps_query(next_index(&parts))], reply)? else {
+        return Ok(Taken::Unanswered(Fetch::HalfHourSteps(parts)));
+    };
+    parts.push(part);
+    if parts.len() < STEPS_PARTS {
+        return Ok(answered_without_samples(Fetch::HalfHourSteps(parts)));
+    }
+    let (today_parts, yesterday_parts) = parts.split_at(TODAY_STEPS_PARTS);
+    let today = half_hour_step_samples(plan.clock.day(TODAY.into()), today_parts)?;
+    let mut samples = plan.clock.until_now(today)?;
+    samples.extend(half_hour_step_samples(
+        plan.clock.day(YESTERDAY.into()),
+        yesterday_parts,
+    )?);
+    Ok(Taken::Answered {
+        samples,
+        next: Fetch::Records(0),
+    })
+}
+
+fn take_records(position: usize, reply: &Frame, plan: Plan) -> Result<Taken, SessionError> {
+    let Some(records) = read_reply(vec![records_query(position)], reply)? else {
+        return Ok(Taken::Unanswered(Fetch::Records(position)));
+    };
+    let next_position = position + 1;
+    let next = if next_position < RECORD_REQUESTS.len() {
+        Fetch::Records(next_position)
+    } else {
+        Fetch::Done
+    };
+    Ok(Taken::Answered {
+        samples: records.samples(plan.clock.offset)?,
+        next,
+    })
+}
+
+fn answered_without_samples(next: Fetch) -> Taken {
+    Taken::Answered {
+        samples: Vec::new(),
+        next,
+    }
+}
+
+/// Reads a reply that answers one of the queries; it may answer at most one, as their payloads differ.
+fn read_reply<T>(queries: Vec<Query<T>>, reply: &Frame) -> Result<Option<T>, Error> {
+    queries
+        .into_iter()
+        .find(|query| reply.answers(&query.frame))
+        .map(|query| (query.read)(&reply.payload))
+        .transpose()
+}
+
+fn frames<T>(queries: Vec<Query<T>>) -> Vec<Vec<u8>> {
+    queries.into_iter().map(|query| query.frame).collect()
+}
+
+/// Parts arrive in order, one reply per query, so the next index is the count so far.
+fn next_index<T>(parts: &[DayPart<T>]) -> u8 {
+    parts.len() as u8
+}
+
+fn last_night_queries() -> Vec<Query<Vec<SleepRecord>>> {
+    vec![
+        Query {
+            frame: sleep_today_request(),
+            read: decode_sleep_records,
+        },
+        history_night_query(TODAY),
+    ]
+}
+
+/// 0x33 keeps only the two nights before last night; 0xB6 keeps all six.
+fn earlier_night_queries(days_ago: u8) -> Vec<Query<Vec<SleepRecord>>> {
+    let legacy = legacy_sleep_request(days_ago).ok().map(|frame| Query {
+        frame,
+        read: legacy_night_records,
+    });
+    legacy
+        .into_iter()
+        .chain([history_night_query(days_ago)])
+        .collect()
+}
+
+fn history_night_query(days_ago: u8) -> Query<Vec<SleepRecord>> {
+    Query {
+        frame: history_sleep_request(days_ago).expect(DAY_IN_RANGE),
+        read: history_night_records,
+    }
+}
+
+fn legacy_night_records(payload: &[u8]) -> Result<Vec<SleepRecord>, Error> {
+    decode_sleep_records(&payload[LEGACY_DAY_CODE_LENGTH..])
+}
+
+fn history_night_records(payload: &[u8]) -> Result<Vec<SleepRecord>, Error> {
+    decode_packed_sleep_records(&payload[HISTORY_HEADER_LENGTH..])
+}
+
+fn scheduled_heart_rate_queries(
+    form: HeartRateForm,
+    index: u8,
+) -> Vec<Query<(HeartRateForm, HeartRatePart)>> {
+    let history = Query {
+        frame: history_heart_rate_request(TODAY, index).expect(PART_IN_RANGE),
+        read: history_heart_rate_part,
+    };
+    let timed = Query {
+        frame: timed_heart_rate_request(index).expect(PART_IN_RANGE),
+        read: timed_heart_rate_part,
+    };
+    match form {
+        HeartRateForm::Undecided => vec![history, timed],
+        HeartRateForm::History => vec![history],
+        HeartRateForm::Timed => vec![timed],
+    }
+}
+
+fn history_heart_rate_part(payload: &[u8]) -> Result<(HeartRateForm, HeartRatePart), Error> {
+    let part = decode_timed_heart_rate(&payload[HISTORY_HEADER_LENGTH..])?;
+    Ok((HeartRateForm::History, part))
+}
+
+fn timed_heart_rate_part(payload: &[u8]) -> Result<(HeartRateForm, HeartRatePart), Error> {
+    Ok((HeartRateForm::Timed, decode_timed_heart_rate(payload)?))
+}
+
+fn heart_rate_ring_query(index: u8) -> Query<HeartRatePart> {
+    Query {
+        frame: heart_rate_ring_request(index).expect(PART_IN_RANGE),
+        read: decode_timed_heart_rate,
+    }
+}
+
+fn half_hour_steps_query(index: u8) -> Query<DayPart<u16>> {
+    Query {
+        frame: steps_category_request(index).expect(PART_IN_RANGE),
+        read: decode_steps_category,
+    }
+}
+
+fn records_query(position: usize) -> Query<MeasurementRecords> {
+    Query {
+        frame: RECORD_REQUESTS[position](),
+        read: decode_measurement_records,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::readings::{Measurement, SleepStage};
+
+    const NOVEMBER_29_2026: (u16, u8, u8) = (2026, 11, 29);
+    const INDIA: UtcOffset = UtcOffset { minutes: 330 };
+
+    fn clock_at(hour: u8, minute: u8) -> PhoneClock {
+        let (year, month, day) = NOVEMBER_29_2026;
+        PhoneClock {
+            now: LocalDateTime {
+                year,
+                month,
+                day,
+                hour,
+                minute,
+                second: 0,
+            },
+            offset: INDIA,
+        }
+    }
+
+    fn sync_with_days(days: u8) -> HistorySync {
+        HistorySync::new(clock_at(10, 0), HistoryDays::new(days))
+    }
+
+    fn reply(command: u8, payload: &[u8]) -> Frame {
+        Frame {
+            command,
+            payload: payload.to_vec(),
+        }
+    }
+
+    fn answer(sync: &mut HistorySync, replies: &[Frame]) {
+        for frame in replies {
+            let _ = sync.take(frame);
+        }
+    }
+
+    fn empty_last_night() -> Frame {
+        reply(0x32, &[])
+    }
+
+    fn scheduled_parts() -> Vec<Frame> {
+        (0..4).map(|index| reply(0x35, &[index, 72])).collect()
+    }
+
+    fn ring_parts() -> Vec<Frame> {
+        (0..20).map(|index| reply(0x36, &[index])).collect()
+    }
+
+    #[test]
+    fn extends_last_nights_final_sleeping_record_from_0xb6_to_now() {
+        let mut sync = sync_with_days(0);
+        let packed_deep_at_01_05 = reply(0xB6, &[0x01, 0x00, 0x12, 0x14]);
+
+        assert_eq!(
+            sync.take(&packed_deep_at_01_05).ok(),
+            Some(Some(vec![Sample {
+                start: UnixSeconds(1_795_894_500),
+                end: UnixSeconds(1_795_926_600),
+                measurement: Measurement::Sleep(SleepStage::Deep),
+            }]))
+        );
+    }
+
+    #[test]
+    fn fails_on_a_malformed_reply_to_the_current_query() {
+        let mut sync = sync_with_days(0);
+
+        assert!(sync.take(&reply(0x32, &[0x01, 0x17, 0x0A, 0x02])).is_err());
+    }
+
+    #[test]
+    fn asks_only_0xb6_for_a_night_0x33_does_not_keep() {
+        assert_eq!(
+            frames(earlier_night_queries(3)),
+            vec![vec![0xFE, 0xEA, 0x10, 0x07, 0xB6, 0x01, 0x03]]
+        );
+    }
+
+    #[test]
+    fn dates_an_earlier_night_from_the_day_it_ends_without_extending_it() {
+        let mut sync = sync_with_days(1);
+        answer(&mut sync, &[empty_last_night()]);
+        let light_at_23_00_deep_at_02_00 = reply(0x33, &[0x03, 0x01, 23, 0, 0x02, 2, 0]);
+
+        assert_eq!(
+            sync.take(&light_at_23_00_deep_at_02_00).ok(),
+            Some(Some(vec![Sample {
+                start: UnixSeconds(1_795_800_600),
+                end: UnixSeconds(1_795_811_400),
+                measurement: Measurement::Sleep(SleepStage::Light),
+            }]))
+        );
+    }
+
+    #[test]
+    fn caps_history_days_at_the_six_the_watch_keeps() {
+        assert_eq!(HistoryDays::new(9), HistoryDays(6));
+    }
+
+    #[test]
+    fn asks_both_scheduled_heart_rate_forms_after_the_last_history_day() {
+        let mut sync = sync_with_days(0);
+        answer(&mut sync, &[empty_last_night()]);
+
+        assert_eq!(
+            sync.queries(),
+            vec![
+                vec![0xFE, 0xEA, 0x10, 0x08, 0xB6, 0x02, 0x00, 0x00],
+                vec![0xFE, 0xEA, 0x10, 0x06, 0x35, 0x00],
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_the_0xb6_02_form_after_its_day_header() {
+        let mut sync = sync_with_days(0);
+        answer(&mut sync, &[empty_last_night()]);
+        answer(
+            &mut sync,
+            &(0..4)
+                .map(|index| reply(0xB6, &[0x02, 0x00, index, 72]))
+                .collect::<Vec<_>>(),
+        );
+
+        assert_eq!(
+            sync.queries(),
+            vec![vec![0xFE, 0xEA, 0x10, 0x06, 0x36, 0x00]]
+        );
+    }
+
+    #[test]
+    fn cuts_todays_scheduled_heart_rates_at_now() {
+        let mut sync = HistorySync::new(clock_at(0, 12), HistoryDays::new(0));
+        answer(&mut sync, &[empty_last_night()]);
+        let mut parts = scheduled_parts();
+        let last = parts.pop().unwrap_or_else(|| reply(0x35, &[]));
+        answer(&mut sync, &parts);
+
+        assert_eq!(
+            sync.take(&last).ok().flatten().map(|samples| samples.len()),
+            Some(3)
+        );
+    }
+
+    #[test]
+    fn asks_the_next_ring_part_until_part_19() {
+        let mut sync = sync_with_days(0);
+        answer(&mut sync, &[empty_last_night()]);
+        answer(&mut sync, &scheduled_parts());
+        answer(&mut sync, &ring_parts()[..19]);
+
+        assert_eq!(
+            sync.queries(),
+            vec![vec![0xFE, 0xEA, 0x10, 0x06, 0x36, 0x13]]
+        );
+    }
+}

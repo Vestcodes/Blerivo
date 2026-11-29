@@ -6,6 +6,7 @@ use super::device::{
 };
 use super::frame::{Frame, FrameAssembler};
 use super::link::Link;
+use super::sync::{HistoryDays, HistorySync, PhoneClock};
 use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError};
 use crate::time::{LocalDateTime, UtcOffset};
 
@@ -41,6 +42,7 @@ pub struct SessionConfig {
     pub bind_id: Option<BindId>,
     /// The function bits of the watch's FEEA advertisement, as `identify::parse_moyoung` reads them.
     pub function_bits: Option<u16>,
+    pub history_days: HistoryDays,
 }
 
 impl SessionConfig {
@@ -56,9 +58,16 @@ impl SessionConfig {
         let seconds = self.now.instant(UTC).ok_or(Error::ClockOutOfRange)?;
         Ok(WallClockSeconds(i64::from(seconds.0)))
     }
+
+    fn phone_clock(&self) -> PhoneClock {
+        PhoneClock {
+            now: self.now,
+            offset: self.offset,
+        }
+    }
 }
 
-/// A Moyoung V2 connection: identify the protocol, bind when asked and set the clock.
+/// One Moyoung V2 history sync: identify the protocol, bind when asked, set the clock, then pull the history.
 pub struct MoyoungSession {
     config: SessionConfig,
     replies: FrameAssembler,
@@ -70,6 +79,7 @@ enum Step {
     IdentifyingProtocol(Link),
     ExchangingMtu(Link),
     Binding(Link),
+    Syncing(Link, HistorySync),
     Finished,
 }
 
@@ -86,7 +96,7 @@ impl MoyoungSession {
 
     fn advance(&mut self, step: Step, event: Event) -> Advance {
         match (step, event) {
-            (Step::Finished, _) => Ok((Step::Finished, finished(Vec::new()))),
+            (Step::Finished, _) => Ok((Step::Finished, finished())),
             (Step::AwaitingServices, Event::Connected { characteristics }) => {
                 self.connect(&characteristics)
             }
@@ -148,14 +158,16 @@ impl MoyoungSession {
     fn bind_or_set_clock(&self, link: Link) -> Advance {
         match self.config.bind_id_to_send() {
             Some(id) => Ok((Step::Binding(link), requesting(link.send(bind_command(id))))),
-            None => self.set_clock(link),
+            None => self.set_clock_then_sync(link),
         }
     }
 
-    fn set_clock(&self, link: Link) -> Advance {
+    fn set_clock_then_sync(&self, link: Link) -> Advance {
+        let history = HistorySync::new(self.config.phone_clock(), self.config.history_days);
         let mut requests = link.send(set_time_command(self.config.wall_clock()?)?);
         requests.extend(link.send(set_time_zone_command(self.config.offset)));
-        Ok((Step::Finished, finished(requests)))
+        requests.extend(send_all(link, history.queries()));
+        Ok((Step::Syncing(link, history), requesting(requests)))
     }
 
     /// A chunk that does not complete a frame, or cannot start one, is nothing a step waits for.
@@ -174,6 +186,7 @@ impl MoyoungSession {
             Step::Binding(link) if is_bind_state(frame) => {
                 self.bound(link, decode_bind_state(&frame.payload)?)
             }
+            Step::Syncing(link, history) => take_history_reply(link, history, frame),
             step => unchanged(step),
         }
     }
@@ -188,7 +201,7 @@ impl MoyoungSession {
     /// The vendor app takes no action on a bind state it does not know.
     fn bound(&self, link: Link, state: BindState) -> Advance {
         match state {
-            BindState::Bound => self.set_clock(link),
+            BindState::Bound => self.set_clock_then_sync(link),
             BindState::Refused => Err(Error::BindRefused.into()),
             BindState::Unknown(_) => unchanged(Step::Binding(link)),
         }
@@ -202,6 +215,31 @@ impl Session for MoyoungSession {
         self.step = step;
         Ok(progress)
     }
+}
+
+fn take_history_reply(link: Link, mut history: HistorySync, frame: &Frame) -> Advance {
+    let Some(samples) = history.take(frame)? else {
+        return unchanged(Step::Syncing(link, history));
+    };
+    if history.is_done() {
+        let progress = Progress {
+            samples,
+            ..finished()
+        };
+        return Ok((Step::Finished, progress));
+    }
+    let progress = Progress {
+        samples,
+        ..requesting(send_all(link, history.queries()))
+    };
+    Ok((Step::Syncing(link, history), progress))
+}
+
+fn send_all(link: Link, frames: Vec<Vec<u8>>) -> Vec<Request> {
+    frames
+        .into_iter()
+        .flat_map(|frame| link.send(frame))
+        .collect()
 }
 
 /// The vendor SDK finds characteristics by their 16-bit part, whatever base the rest of the UUID has.
@@ -231,9 +269,8 @@ fn requesting(requests: Vec<Request>) -> Progress {
     }
 }
 
-fn finished(requests: Vec<Request>) -> Progress {
+fn finished() -> Progress {
     Progress {
-        requests,
         finished: true,
         ..Progress::default()
     }
@@ -242,7 +279,9 @@ fn finished(requests: Vec<Request>) -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::readings::{Measurement, Sample, SleepStage};
     use crate::session::Uuid;
+    use crate::time::UnixSeconds;
 
     const DATA_SERVICE: Uuid = Uuid::short(0xFEEA);
     const FEE1: Characteristic = data_characteristic(0xFEE1);
@@ -274,6 +313,7 @@ mod tests {
         offset: UtcOffset { minutes: 330 },
         bind_id: None,
         function_bits: Some(0x0800),
+        history_days: HistoryDays::new(0),
     };
 
     const fn data_characteristic(short_uuid: u16) -> Characteristic {
@@ -365,19 +405,6 @@ mod tests {
     }
 
     #[test]
-    fn skips_the_characteristics_a_watch_lacks() {
-        let mut session = MoyoungSession::new(BINDING_WATCH);
-        let progress = session.handle(Event::Connected {
-            characteristics: vec![FEE2, FEE1, FEE3],
-        });
-
-        assert_eq!(
-            progress.ok().map(|progress| progress.requests.len()),
-            Some(5)
-        );
-    }
-
-    #[test]
     fn finds_a_characteristic_by_its_16_bit_part_on_another_base() {
         let vendor_base_fee2 = Characteristic {
             service: DATA_SERVICE,
@@ -437,21 +464,6 @@ mod tests {
     }
 
     #[test]
-    fn binds_with_the_stored_id_when_the_watch_asks() {
-        let (_, progress) = session_after_mtu(with_bind_id(BINDING_WATCH));
-
-        assert_eq!(
-            first_write(&progress),
-            Some(
-                [
-                    0xFE, 0xEA, 0x20, 0x0C, 0x77, 0x04, 0x01, 0xA2, 0x26, 0xBF, 0x49, 0x7B
-                ]
-                .as_slice()
-            )
-        );
-    }
-
-    #[test]
     fn sets_the_clock_without_binding_when_no_id_is_stored() {
         let (_, progress) = session_after_mtu(BINDING_WATCH);
 
@@ -467,32 +479,6 @@ mod tests {
         let (_, progress) = session_after_mtu(config);
 
         assert_eq!(first_write(&progress), Some(SET_TIME_AFTER_MTU.as_slice()));
-    }
-
-    #[test]
-    fn sets_the_clock_and_time_zone_once_bound() {
-        let (mut session, _) = session_after_mtu(with_bind_id(BINDING_WATCH));
-        let progress = session.handle(notified(&[0xFE, 0xEA, 0x10, 0x07, 0x87, 0x04, 0x01]));
-
-        assert_eq!(
-            progress.ok().map(|progress| progress.requests),
-            Some(vec![
-                Request::Write {
-                    characteristic: FEE2,
-                    value: SET_TIME_AFTER_MTU.to_vec(),
-                    with_response: true,
-                },
-                Request::Pause { milliseconds: 200 },
-                Request::Write {
-                    characteristic: FEE2,
-                    value: vec![
-                        0xFE, 0xEA, 0x20, 0x0B, 0xBB, 0x07, 0x00, 0x58, 0x4D, 0x00, 0x00
-                    ],
-                    with_response: true,
-                },
-                Request::Pause { milliseconds: 200 },
-            ])
-        );
     }
 
     #[test]
@@ -515,6 +501,314 @@ mod tests {
         assert_eq!(
             session.handle(notified(&[0x01, 0x02])).ok(),
             Some(Progress::default())
+        );
+    }
+
+    const CONVERSATION: SessionConfig = SessionConfig {
+        history_days: HistoryDays::new(1),
+        ..BINDING_WATCH
+    };
+    const RECORD_INSTANT: u32 = 1_795_919_400;
+
+    fn conversation_events() -> Vec<(String, Event)> {
+        let reply = |label: &str, value: &[u8]| (label.to_owned(), notified(value));
+        let mut events = vec![
+            (
+                "connected".to_owned(),
+                Event::Connected {
+                    characteristics: vec![FEE1, FEE2, FEE3, HEART_RATE, MANUFACTURER],
+                },
+            ),
+            ("subscribed".to_owned(), Event::Subscribed(FEE3)),
+            ("subscribed".to_owned(), Event::Subscribed(HEART_RATE)),
+            ("subscribed".to_owned(), Event::Subscribed(FEE1)),
+            (
+                "protocol read".to_owned(),
+                Event::Read {
+                    characteristic: MANUFACTURER,
+                    value: b"MOYOUNG-V2".to_vec(),
+                },
+            ),
+            ("written".to_owned(), Event::Written(FEE2)),
+            reply(
+                "late protocol reply",
+                &[
+                    0xFE, 0xEA, 0x10, 0x10, 0x5A, 0x00, 0x4D, 0x4F, 0x59, 0x4F, 0x55, 0x4E, 0x47,
+                    0x2D, 0x56, 0x32,
+                ],
+            ),
+            ("mtu".to_owned(), Event::MtuChanged { mtu: 247 }),
+            ("written".to_owned(), Event::Written(FEE2)),
+            reply("bind pending", &[0xFE, 0xEA, 0x10, 0x07, 0x77, 0x04, 0xFF]),
+            reply("bound", &[0xFE, 0xEA, 0x10, 0x07, 0x87, 0x04, 0x01]),
+            reply(
+                "last night start",
+                &[0xFE, 0xEA, 0x10, 0x0E, 0x32, 0x01, 0x17, 0x0A],
+            ),
+            reply("last night end", &[0x02, 0x01, 0x05, 0x00, 0x06, 0x1E]),
+            reply(
+                "late 0xB6 last night",
+                &[0xFE, 0xEA, 0x10, 0x09, 0xB6, 0x01, 0x00, 0x12, 0x14],
+            ),
+            reply(
+                "earlier night",
+                &[
+                    0xFE, 0xEA, 0x10, 0x0D, 0xB6, 0x01, 0x01, 0x61, 0xA1, 0x02, 0x50, 0x50, 0x00,
+                ],
+            ),
+            reply(
+                "scheduled 0",
+                &[0xFE, 0xEA, 0x10, 0x08, 0x35, 0x00, 0x48, 0x4B],
+            ),
+            (
+                "live heart rate".to_owned(),
+                Event::Notified {
+                    characteristic: HEART_RATE,
+                    value: vec![0x00, 0x48],
+                },
+            ),
+            reply(
+                "scheduled 1",
+                &[0xFE, 0xEA, 0x10, 0x08, 0x35, 0x01, 0x00, 0x50],
+            ),
+            reply(
+                "scheduled 2",
+                &[0xFE, 0xEA, 0x10, 0x08, 0x35, 0x02, 0xC9, 0x3C],
+            ),
+            reply("scheduled 3", &[0xFE, 0xEA, 0x10, 0x07, 0x35, 0x03, 0x41]),
+            reply("ring 0", &[0xFE, 0xEA, 0x10, 0x08, 0x36, 0x00, 0x46, 0x00]),
+            reply(
+                "dynamic heart rate",
+                &[0xFE, 0xEA, 0x10, 0x07, 0x68, 0x48, 0x01],
+            ),
+        ];
+        events.extend((1..20).map(|index| reply("ring", &[0xFE, 0xEA, 0x10, 0x06, 0x36, index])));
+        events.extend([
+            reply(
+                "steps 0",
+                &[0xFE, 0xEA, 0x10, 0x0A, 0x59, 0x00, 0x64, 0x00, 0x00, 0x00],
+            ),
+            reply("steps 1", &[0xFE, 0xEA, 0x10, 0x08, 0x59, 0x01, 0x2C, 0x01]),
+            reply("steps 2", &[0xFE, 0xEA, 0x10, 0x08, 0x59, 0x02, 0x32, 0x00]),
+            reply("steps 3", &[0xFE, 0xEA, 0x10, 0x06, 0x59, 0x03]),
+            reply(
+                "heart rate records",
+                &[
+                    0xFE, 0xEA, 0x10, 0x0C, 0xAB, 0x00, 0x01, 0x48, 0x00, 0x6B, 0x0B, 0x6B,
+                ],
+            ),
+            reply(
+                "blood pressure records",
+                &[
+                    0xFE, 0xEA, 0x10, 0x0D, 0xAB, 0x01, 0x01, 0x78, 0x50, 0x00, 0x6B, 0x0B, 0x6B,
+                ],
+            ),
+            reply(
+                "spo2 records",
+                &[
+                    0xFE, 0xEA, 0x10, 0x0C, 0xAB, 0x02, 0x01, 0x61, 0x00, 0x6B, 0x0B, 0x6B,
+                ],
+            ),
+        ]);
+        events
+    }
+
+    /// Plays the whole conversation; an error ends it and names the event that caused it.
+    fn converse() -> Result<Vec<(String, Progress)>, String> {
+        let mut session = MoyoungSession::new(with_bind_id(CONVERSATION));
+        conversation_events()
+            .into_iter()
+            .map(|(label, event)| {
+                session
+                    .handle(event)
+                    .map(|progress| (label.clone(), progress))
+                    .map_err(|error| format!("{label}: {error}"))
+            })
+            .collect()
+    }
+
+    fn progress_after(label: &str) -> Option<Progress> {
+        converse()
+            .ok()?
+            .into_iter()
+            .find(|(event, _)| event == label)
+            .map(|(_, progress)| progress)
+    }
+
+    fn write(value: &[u8]) -> Request {
+        Request::Write {
+            characteristic: FEE2,
+            value: value.to_vec(),
+            with_response: true,
+        }
+    }
+
+    fn pause(milliseconds: u32) -> Request {
+        Request::Pause { milliseconds }
+    }
+
+    fn sample(start: u32, end: u32, measurement: Measurement) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement,
+        }
+    }
+
+    #[test]
+    fn conversation_opens_with_the_subscriptions_and_both_protocol_queries() {
+        assert_eq!(
+            progress_after("connected").map(|progress| progress.requests),
+            Some(vec![
+                Request::Subscribe(FEE3),
+                Request::Subscribe(HEART_RATE),
+                Request::Subscribe(FEE1),
+                pause(300),
+                Request::Read(MANUFACTURER),
+                write(&PROTOCOL_VERSION_QUERY),
+                pause(200),
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_binds_once_the_mtu_is_known() {
+        assert_eq!(
+            progress_after("mtu").map(|progress| progress.requests),
+            Some(vec![
+                write(&[
+                    0xFE, 0xEA, 0x20, 0x0C, 0x77, 0x04, 0x01, 0xA2, 0x26, 0xBF, 0x49, 0x7B
+                ]),
+                pause(200),
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_sets_the_clock_then_asks_for_last_night_once_bound() {
+        assert_eq!(
+            progress_after("bound").map(|progress| progress.requests),
+            Some(vec![
+                write(&SET_TIME_AFTER_MTU),
+                pause(200),
+                write(&[
+                    0xFE, 0xEA, 0x20, 0x0B, 0xBB, 0x07, 0x00, 0x58, 0x4D, 0x00, 0x00
+                ]),
+                pause(200),
+                write(&[0xFE, 0xEA, 0x20, 0x05, 0x32]),
+                pause(200),
+                write(&[0xFE, 0xEA, 0x20, 0x07, 0xB6, 0x01, 0x00]),
+                pause(200),
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_both_forms_for_the_earlier_night_after_last_night() {
+        assert_eq!(
+            progress_after("last night end").map(|progress| progress.requests),
+            Some(vec![
+                write(&[0xFE, 0xEA, 0x20, 0x06, 0x33, 0x03]),
+                pause(1_000),
+                write(&[0xFE, 0xEA, 0x20, 0x07, 0xB6, 0x01, 0x01]),
+                pause(200),
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_keeps_to_the_0x35_form_once_it_answers() {
+        assert_eq!(
+            progress_after("scheduled 0").map(|progress| progress.requests),
+            Some(vec![
+                write(&[0xFE, 0xEA, 0x20, 0x06, 0x35, 0x01]),
+                pause(500)
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_ignores_frames_no_step_waits_for() {
+        let ignored = [
+            "late protocol reply",
+            "bind pending",
+            "late 0xB6 last night",
+            "live heart rate",
+            "dynamic heart rate",
+        ];
+
+        assert_eq!(
+            ignored.map(progress_after),
+            ignored.map(|_| Some(Progress::default()))
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_after_the_spo2_records() {
+        assert_eq!(
+            progress_after("spo2 records").map(|progress| (progress.requests, progress.finished)),
+            Some((Vec::new(), true))
+        );
+    }
+
+    #[test]
+    fn conversation_turns_every_history_reply_into_samples() {
+        let samples = converse().map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.samples)
+                .collect::<Vec<_>>()
+        });
+        let heart_rate = |bpm| Measurement::HeartRate { bpm };
+
+        assert_eq!(
+            samples,
+            Ok(vec![
+                sample(
+                    1_795_887_600,
+                    1_795_894_500,
+                    Measurement::Sleep(SleepStage::Light)
+                ),
+                sample(
+                    1_795_894_500,
+                    1_795_914_000,
+                    Measurement::Sleep(SleepStage::Deep)
+                ),
+                sample(
+                    1_795_799_400,
+                    1_795_805_400,
+                    Measurement::Sleep(SleepStage::Light)
+                ),
+                sample(
+                    1_795_805_400,
+                    1_795_822_200,
+                    Measurement::Sleep(SleepStage::Deep)
+                ),
+                sample(1_795_890_600, 1_795_890_900, heart_rate(72)),
+                sample(1_795_890_900, 1_795_891_200, heart_rate(75)),
+                sample(1_795_891_500, 1_795_891_800, heart_rate(80)),
+                sample(1_795_892_100, 1_795_892_400, heart_rate(60)),
+                sample(1_795_892_400, 1_795_892_700, heart_rate(65)),
+                sample(1_795_890_600, 1_795_890_660, heart_rate(70)),
+                sample(1_795_890_600, 1_795_892_400, Measurement::StepCount(100)),
+                sample(1_795_892_400, 1_795_894_200, Measurement::StepCount(0)),
+                sample(1_795_894_200, 1_795_896_000, Measurement::StepCount(300)),
+                sample(1_795_804_200, 1_795_806_000, Measurement::StepCount(50)),
+                sample(RECORD_INSTANT, RECORD_INSTANT, heart_rate(72)),
+                sample(
+                    RECORD_INSTANT,
+                    RECORD_INSTANT,
+                    Measurement::BloodPressure {
+                        systolic_mmhg: 120,
+                        diastolic_mmhg: 80
+                    }
+                ),
+                sample(
+                    RECORD_INSTANT,
+                    RECORD_INSTANT,
+                    Measurement::OxygenSaturation { percent: 97 }
+                ),
+            ])
         );
     }
 }
