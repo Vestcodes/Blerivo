@@ -1,21 +1,69 @@
 use super::Error;
 use super::frame::{Event as FrameEvent, FileType, Frame, Packet};
 use super::history::{
-    FitnessRecordId, daily_id_list_command, decode_fitness_id_list, decode_upload_status,
+    FitnessRecordId, daily_id_list_command, daily_type_list_command, decode_daily_type_list,
+    decode_fitness_id_list, decode_upload_status,
 };
-use super::link::{Link, SERIAL_STREAM};
+use super::link::{Link, RING_MTU, RING_NOTIFY, RING_PROTOCOL, RING_WRITE, SERIAL_STREAM};
 use super::private::{
-    BindStatus, Binding, DeviceIdentity, ProtocolInfo, UserIdentity, bind_command,
-    bind_success_command, decode_bind_status, decode_bind_success_status, decode_device_identity,
-    decode_protocol_info, get_protocol_command, set_user_id_command,
+    BindStatus, Binding, DeviceIdentity, SUPPORTED_PROTOCOL_VERSION, UserIdentity, Version,
+    bind_command, bind_success_command, decode_bind_status, decode_bind_success_status,
+    decode_device_identity, decode_protocol_characteristic, decode_protocol_info,
+    get_protocol_command, set_user_id_command,
 };
 use super::sewear::set_time_command;
-use super::sync::DailyUpload;
+use super::sync::{DailyUpload, PendingKinds};
 use super::token::WatchToken;
 use crate::session::{Characteristic, Event, Progress, Request, SavedState, Session, SessionError};
 use crate::time::{LocalDateTime, UnixSeconds, UtcOffset};
 
 const SERIAL_PORT_UUID: u16 = 0x1101;
+const RING_PROTOCOL_UUID: u16 = 0x0050;
+const RING_NOTIFY_UUID: u16 = 0x005E;
+const RING_WRITE_UUID: u16 = 0x005F;
+const RING_CHARACTERISTICS: [(Characteristic, u16); 3] = [
+    (RING_PROTOCOL, RING_PROTOCOL_UUID),
+    (RING_NOTIFY, RING_NOTIFY_UUID),
+    (RING_WRITE, RING_WRITE_UUID),
+];
+
+/// How the phone reaches the watch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Transport {
+    /// Bluetooth Classic SPP, Android only; the user-id step names the phone.
+    SerialPort {
+        /// The phone model (`Build.MODEL`); the vendor strips its whitespace.
+        phone_name: String,
+        /// The Android version (`Build.VERSION.RELEASE`).
+        system_version: String,
+    },
+    /// Berry-Ring over GATT service 6666; the user-id step sends the token alone.
+    Ring,
+}
+
+impl Transport {
+    fn link(&self) -> Link {
+        match self {
+            Transport::SerialPort { .. } => Link::serial(),
+            Transport::Ring => Link::ring(),
+        }
+    }
+
+    fn identity(&self, token: &WatchToken) -> UserIdentity {
+        let (phone_name, system_version) = match self {
+            Transport::SerialPort {
+                phone_name,
+                system_version,
+            } => (phone_name.clone(), system_version.clone()),
+            Transport::Ring => (String::new(), String::new()),
+        };
+        UserIdentity {
+            token: token.as_str().to_owned(),
+            phone_name,
+            system_version,
+        }
+    }
+}
 
 /// What the phone knows before it connects; the watch lists every record it holds, so there is no depth to ask for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,27 +74,17 @@ pub struct SessionConfig {
     pub offset: UtcOffset,
     /// The token saved after the last bind (`WatchToken::from_saved_state`), or a new one for a first bind.
     pub token: WatchToken,
-    /// The phone model (`Build.MODEL`); the vendor strips its whitespace.
-    pub phone_name: String,
-    /// The Android version (`Build.VERSION.RELEASE`).
-    pub system_version: String,
+    pub transport: Transport,
 }
 
 impl SessionConfig {
-    fn identity(&self) -> UserIdentity {
-        UserIdentity {
-            token: self.token.as_str().to_owned(),
-            phone_name: self.phone_name.clone(),
-            system_version: self.system_version.clone(),
-        }
-    }
-
     fn now_instant(&self) -> Result<UnixSeconds, Error> {
         self.now.instant(self.offset).ok_or(Error::ClockOutOfRange)
     }
 }
 
-/// One ZH Berry sync over SPP as characteristic 1101/1101: `Connected` when the socket opens, writes as bytes, reads as `Notified`.
+/// One ZH Berry sync. Over SPP the socket is characteristic 1101/1101: `Connected` when it opens, writes as bytes,
+/// reads as `Notified`. Berry-Ring sends the same frames over GATT and lists its records one kind at a time.
 pub struct ZhBerrySession {
     config: SessionConfig,
     link: Link,
@@ -55,14 +93,17 @@ pub struct ZhBerrySession {
 }
 
 enum Step {
-    AwaitingSocket,
+    AwaitingConnection,
     CheckingProtocol,
+    ReadingRingProtocol,
+    ExchangingMtu,
     Identifying,
     /// The wearer may have to confirm on the watch, so the app's timeout must leave them time.
     Binding,
     ConfirmingBind,
-    ListingRecords,
-    Uploading(DailyUpload),
+    CountingKinds,
+    ListingRecords(PendingKinds),
+    Uploading(DailyUpload, PendingKinds),
     Finished,
 }
 
@@ -71,9 +112,9 @@ type Advance = Result<(Step, Progress), SessionError>;
 impl ZhBerrySession {
     pub fn new(config: SessionConfig) -> Self {
         ZhBerrySession {
+            link: config.transport.link(),
             config,
-            link: Link::default(),
-            step: Step::AwaitingSocket,
+            step: Step::AwaitingConnection,
             bound: false,
         }
     }
@@ -81,8 +122,19 @@ impl ZhBerrySession {
     fn advance(&mut self, step: Step, event: Event) -> Advance {
         match (step, event) {
             (Step::Finished, _) => Ok((Step::Finished, finished())),
-            (Step::AwaitingSocket, Event::Connected { characteristics }) => {
+            (Step::AwaitingConnection, Event::Connected { characteristics }) => {
                 self.connect(&characteristics)
+            }
+            (
+                Step::ReadingRingProtocol,
+                Event::Read {
+                    characteristic: RING_PROTOCOL,
+                    value,
+                },
+            ) => self.ring_protocol_read(&value),
+            (Step::ExchangingMtu, Event::MtuChanged { mtu }) => {
+                self.link.adopt_mtu(mtu);
+                self.identify()
             }
             (
                 step,
@@ -90,21 +142,33 @@ impl ZhBerrySession {
                     characteristic,
                     value,
                 },
-            ) if characteristic == SERIAL_STREAM => self.receive(step, &value),
+            ) if characteristic == self.link.inlet() => self.receive(step, &value),
             (step, _) => unchanged(step),
         }
     }
 
-    /// The first command on a new link asks for the protocol version.
     fn connect(&mut self, characteristics: &[Characteristic]) -> Advance {
-        if !characteristics.contains(&SERIAL_STREAM) {
-            return Err(Error::MissingCharacteristic {
-                uuid: SERIAL_PORT_UUID,
-            }
-            .into());
+        match self.config.transport {
+            Transport::SerialPort { .. } => self.open_serial_port(characteristics),
+            Transport::Ring => open_ring(characteristics),
         }
-        let request = self.link.send_private(&get_protocol_command())?;
-        Ok((Step::CheckingProtocol, requesting(vec![request])))
+    }
+
+    /// The first command on a new socket asks for the protocol version.
+    fn open_serial_port(&mut self, characteristics: &[Characteristic]) -> Advance {
+        require(characteristics, SERIAL_STREAM, SERIAL_PORT_UUID)?;
+        let requests = self.link.send_private(&get_protocol_command())?;
+        Ok((Step::CheckingProtocol, requesting(requests)))
+    }
+
+    /// The ring then takes notifications on 005E and the vendor's MTU.
+    fn ring_protocol_read(&mut self, value: &[u8]) -> Advance {
+        require_supported(decode_protocol_characteristic(value)?)?;
+        let requests = vec![
+            Request::Subscribe(RING_NOTIFY),
+            Request::RequestMtu { mtu: RING_MTU },
+        ];
+        Ok((Step::ExchangingMtu, requesting(requests)))
     }
 
     fn receive(&mut self, step: Step, bytes: &[u8]) -> Advance {
@@ -123,15 +187,15 @@ impl ZhBerrySession {
             (step, Packet::Frame(frame)) => {
                 let ask = self.link.ask(frame.serial);
                 let (step, progress) = self.take_frame(step, &frame)?;
-                Ok((step, acknowledged(ask, progress)))
+                Ok((step, preceded_by(ask, progress)))
             }
-            (Step::Uploading(mut upload), Packet::FileHeader(header)) => {
+            (Step::Uploading(mut upload, pending), Packet::FileHeader(header)) => {
                 upload.start(header);
-                unchanged(Step::Uploading(upload))
+                unchanged(Step::Uploading(upload, pending))
             }
-            (Step::Uploading(mut upload), Packet::FileChunk(chunk)) => {
+            (Step::Uploading(mut upload, pending), Packet::FileChunk(chunk)) => {
                 upload.append(&chunk)?;
-                unchanged(Step::Uploading(upload))
+                unchanged(Step::Uploading(upload, pending))
             }
             (step, _) => unchanged(step),
         }
@@ -142,7 +206,10 @@ impl ZhBerrySession {
         match (step, frame.event) {
             (Step::CheckingProtocol, FrameEvent::Private) => {
                 match expected(decode_protocol_info(data))? {
-                    Some(info) => self.check_protocol(info),
+                    Some(info) => {
+                        require_supported(info.protocol_version)?;
+                        self.identify()
+                    }
                     None => unchanged(Step::CheckingProtocol),
                 }
             }
@@ -162,31 +229,29 @@ impl ZhBerrySession {
                     None => unchanged(Step::ConfirmingBind),
                 }
             }
-            (Step::ListingRecords, FrameEvent::Protobuf) => {
-                match expected(decode_fitness_id_list(data))? {
-                    Some(ids) => self.listed(ids),
-                    None => unchanged(Step::ListingRecords),
+            (Step::CountingKinds, FrameEvent::Protobuf) => {
+                match expected(decode_daily_type_list(data))? {
+                    Some(counts) => self.list_next(PendingKinds::counted(counts)),
+                    None => unchanged(Step::CountingKinds),
                 }
             }
-            (Step::Uploading(upload), FrameEvent::Protobuf) => {
-                self.take_upload_status(upload, data)
+            (Step::ListingRecords(pending), FrameEvent::Protobuf) => {
+                match expected(decode_fitness_id_list(data))? {
+                    Some(ids) => self.listed(ids, pending),
+                    None => unchanged(Step::ListingRecords(pending)),
+                }
+            }
+            (Step::Uploading(upload, pending), FrameEvent::Protobuf) => {
+                self.take_upload_status(upload, pending, data)
             }
             (step, _) => unchanged(step),
         }
     }
 
-    /// The vendor app disconnects from any protocol but 1.0.0.
-    fn check_protocol(&mut self, info: ProtocolInfo) -> Advance {
-        if !info.is_supported() {
-            return Err(Error::UnsupportedProtocol {
-                version: info.protocol_version,
-            }
-            .into());
-        }
-        let request = self
-            .link
-            .send_private(&set_user_id_command(&self.config.identity())?)?;
-        Ok((Step::Identifying, requesting(vec![request])))
+    fn identify(&mut self) -> Advance {
+        let identity = self.config.transport.identity(&self.config.token);
+        let requests = self.link.send_private(&set_user_id_command(&identity)?)?;
+        Ok((Step::Identifying, requesting(requests)))
     }
 
     fn identified(&mut self, identity: DeviceIdentity) -> Advance {
@@ -194,8 +259,8 @@ impl ZhBerrySession {
             Binding::BoundToThisUser => self.bound(),
             Binding::BoundToAnotherUser => Err(Error::BoundToAnotherPhone.into()),
             Binding::Unbound => {
-                let request = self.link.send_private(&bind_command())?;
-                Ok((Step::Binding, requesting(vec![request])))
+                let requests = self.link.send_private(&bind_command())?;
+                Ok((Step::Binding, requesting(requests)))
             }
         }
     }
@@ -203,8 +268,8 @@ impl ZhBerrySession {
     fn bind_answered(&mut self, status: BindStatus) -> Advance {
         match status {
             BindStatus::Accepted => {
-                let request = self.link.send_private(&bind_success_command())?;
-                Ok((Step::ConfirmingBind, requesting(vec![request])))
+                let requests = self.link.send_private(&bind_success_command())?;
+                Ok((Step::ConfirmingBind, requesting(requests)))
             }
             BindStatus::Refused { code } => Err(Error::BindRefused { code }.into()),
         }
@@ -214,43 +279,63 @@ impl ZhBerrySession {
     fn bound(&mut self) -> Advance {
         self.bound = true;
         let set_time = set_time_command(self.config.now_instant()?, self.config.offset);
-        let requests = vec![
-            self.link.send_sewear(&set_time)?,
-            self.link.send_sewear(&daily_id_list_command())?,
-        ];
-        Ok((Step::ListingRecords, requesting(requests)))
+        let mut requests = self.link.send_sewear(&set_time)?;
+        let step = match self.config.transport {
+            Transport::SerialPort { .. } => {
+                requests.extend(self.link.send_sewear(&daily_id_list_command())?);
+                Step::ListingRecords(PendingKinds::default())
+            }
+            Transport::Ring => {
+                requests.extend(self.link.send_sewear(&daily_type_list_command())?);
+                Step::CountingKinds
+            }
+        };
+        Ok((step, requesting(requests)))
     }
 
-    /// Nothing is asked of a watch that holds no records: the facts do not say how it takes an empty request.
-    fn listed(&mut self, ids: Vec<FitnessRecordId>) -> Advance {
+    /// Nothing is asked for a list without records: the facts do not say how the watch takes an empty request.
+    fn listed(&mut self, ids: Vec<FitnessRecordId>, pending: PendingKinds) -> Advance {
         if ids.is_empty() {
-            return Ok((Step::Finished, finished()));
+            return self.list_next(pending);
         }
         let upload = DailyUpload::new(ids);
-        let request = self.link.send_sewear(&upload.request())?;
-        Ok((Step::Uploading(upload), requesting(vec![request])))
+        let requests = self.link.send_sewear(&upload.request())?;
+        Ok((Step::Uploading(upload, pending), requesting(requests)))
     }
 
-    /// As the vendor does, the parsed records are deleted with 11/139, without waiting for a reply.
-    fn take_upload_status(&mut self, upload: DailyUpload, sewear: &[u8]) -> Advance {
+    /// The ring lists its next kind; the sync ends once none is left.
+    fn list_next(&mut self, pending: PendingKinds) -> Advance {
+        match pending.next() {
+            Some((command, rest)) => {
+                let requests = self.link.send_sewear(&command)?;
+                Ok((Step::ListingRecords(rest), requesting(requests)))
+            }
+            None => Ok((Step::Finished, finished())),
+        }
+    }
+
+    /// As the vendor does, the parsed records are deleted with 11/139 and the next kind listed, without waiting for a reply.
+    fn take_upload_status(
+        &mut self,
+        upload: DailyUpload,
+        pending: PendingKinds,
+        sewear: &[u8],
+    ) -> Advance {
         match expected(decode_upload_status(sewear))? {
             Some(status) if status.file_type == FileType::Daily => {
                 let uploaded = upload.finish(status.outcome, self.config.offset)?;
-                let requests = uploaded
-                    .delete_command()
-                    .map(|delete| self.link.send_sewear(&delete))
-                    .into_iter()
-                    .collect::<Result<_, _>>()?;
-                Ok((
-                    Step::Finished,
-                    Progress {
-                        requests,
-                        samples: uploaded.samples,
-                        finished: true,
-                    },
-                ))
+                let delete = match uploaded.delete_command() {
+                    Some(command) => self.link.send_sewear(&command)?,
+                    None => Vec::new(),
+                };
+                let (step, next) = self.list_next(pending)?;
+                let progress = Progress {
+                    samples: uploaded.samples,
+                    ..preceded_by(delete, next)
+                };
+                Ok((step, progress))
             }
-            _ => unchanged(Step::Uploading(upload)),
+            _ => unchanged(Step::Uploading(upload, pending)),
         }
     }
 }
@@ -268,6 +353,36 @@ impl Session for ZhBerrySession {
     }
 }
 
+/// The ring's protocol version comes from a characteristic read, not a command.
+fn open_ring(characteristics: &[Characteristic]) -> Advance {
+    for (characteristic, uuid) in RING_CHARACTERISTICS {
+        require(characteristics, characteristic, uuid)?;
+    }
+    Ok((
+        Step::ReadingRingProtocol,
+        requesting(vec![Request::Read(RING_PROTOCOL)]),
+    ))
+}
+
+fn require(
+    characteristics: &[Characteristic],
+    required: Characteristic,
+    uuid: u16,
+) -> Result<(), Error> {
+    characteristics
+        .contains(&required)
+        .then_some(())
+        .ok_or(Error::MissingCharacteristic { uuid })
+}
+
+/// The vendor app disconnects from any protocol but 1.0.0.
+fn require_supported(version: Version) -> Result<(), Error> {
+    match version {
+        SUPPORTED_PROTOCOL_VERSION => Ok(()),
+        version => Err(Error::UnsupportedProtocol { version }),
+    }
+}
+
 /// A reply to another command is nothing the step waits for.
 fn expected<T>(reply: Result<T, Error>) -> Result<Option<T>, Error> {
     match reply {
@@ -277,10 +392,9 @@ fn expected<T>(reply: Result<T, Error>) -> Result<Option<T>, Error> {
     }
 }
 
-fn acknowledged(ask: Request, progress: Progress) -> Progress {
-    let requests = std::iter::once(ask).chain(progress.requests).collect();
+fn preceded_by(requests: Vec<Request>, progress: Progress) -> Progress {
     Progress {
-        requests,
+        requests: requests.into_iter().chain(progress.requests).collect(),
         ..progress
     }
 }
@@ -391,8 +505,10 @@ mod tests {
             },
             offset: UtcOffset { minutes: 330 },
             token: WatchToken::new("a1b2c3"),
-            phone_name: "Pixel 9".into(),
-            system_version: "15".into(),
+            transport: Transport::SerialPort {
+                phone_name: "Pixel 9".into(),
+                system_version: "15".into(),
+            },
         }
     }
 
@@ -773,7 +889,7 @@ mod tests {
 
     /// A large-file header carrying the file's first part, then daily chunks with the rest.
     fn daily_file_packets(file: &[u8]) -> Vec<u8> {
-        let (first, rest) = file.split_at(FIRST_FILE_PART);
+        let (first, rest) = file.split_at(FIRST_FILE_PART.min(file.len()));
         let header_data_length = (12 + first.len()) as u16;
         let mut bytes = vec![0x11, 0x11, 0x48, 0x5A, 0x20, 0x02, 0x0F];
         bytes.extend_from_slice(&header_data_length.to_le_bytes());
@@ -939,6 +1055,411 @@ mod tests {
                     1_795_890_900,
                     1_795_891_200,
                     Measurement::HeartRate { bpm: 75 }
+                ),
+            ])
+        );
+    }
+
+    /// Private 2 with the token, the separator and an empty phone name and version.
+    const RING_SET_USER_ID: [u8; 23] = [
+        0x66, 0x66, 0x48, 0x5A, 0x00, 0x03, 0x02, 0x0E, 0x00, 0x02, 0x00, 0x0A, 0x00, 0x06, 0x61,
+        0x31, 0x62, 0x32, 0x63, 0x33, 0xBB, 0x00, 0x00,
+    ];
+    const RING_SET_TIME_AS_FRAME_1: [u8; 25] = [
+        0x66, 0x66, 0x48, 0x5A, 0x01, 0x01, 0x03, 0x10, 0x00, 0x08, 0x03, 0x10, 0x00, 0x32, 0x0A,
+        0x0A, 0x08, 0x08, 0xC8, 0xD4, 0xAE, 0xD8, 0x06, 0x10, 0x2C,
+    ];
+    const RING_COUNT_KINDS_AS_FRAME_2: [u8; 21] = [
+        0x66, 0x66, 0x48, 0x5A, 0x02, 0x01, 0x03, 0x0C, 0x00, 0x08, 0x0B, 0x10, 0x8F, 0x01, 0x72,
+        0x05, 0xD2, 0x03, 0x02, 0x08, 0x0F,
+    ];
+    /// One heart rate day, no standing records and one stress day.
+    const KINDS_COUNTED: [u8; 49] = [
+        0x66, 0x66, 0x48, 0x5A, 0x02, 0x01, 0x03, 0x28, 0x00, 0x08, 0x0B, 0x10, 0x8F, 0x01, 0x72,
+        0x21, 0x8A, 0x04, 0x1E, 0x08, 0x0F, 0x12, 0x1A, 0x0A, 0x07, 0x08, 0x02, 0x10, 0x01, 0x18,
+        0xDE, 0x02, 0x0A, 0x06, 0x08, 0x0B, 0x10, 0x00, 0x18, 0x00, 0x0A, 0x07, 0x08, 0x06, 0x10,
+        0x01, 0x18, 0x9C, 0x01,
+    ];
+    /// Only standing, with no records.
+    const NO_KIND_COUNTED: [u8; 31] = [
+        0x66, 0x66, 0x48, 0x5A, 0x02, 0x01, 0x03, 0x16, 0x00, 0x08, 0x0B, 0x10, 0x8F, 0x01, 0x72,
+        0x0F, 0x8A, 0x04, 0x0C, 0x08, 0x0F, 0x12, 0x08, 0x0A, 0x06, 0x08, 0x0B, 0x10, 0x00, 0x18,
+        0x00,
+    ];
+    const LIST_HEART_RATE_AS_FRAME_3: [u8; 23] = [
+        0x66, 0x66, 0x48, 0x5A, 0x03, 0x01, 0x03, 0x0E, 0x00, 0x08, 0x0B, 0x10, 0x8A, 0x01, 0x72,
+        0x07, 0xD2, 0x03, 0x04, 0x08, 0x0F, 0x10, 0x02,
+    ];
+    const HEART_RATE_LISTED: [u8; 49] = [
+        0x66, 0x66, 0x48, 0x5A, 0x03, 0x01, 0x03, 0x28, 0x00, 0x08, 0x0B, 0x10, 0x8A, 0x01, 0x72,
+        0x21, 0xDA, 0x03, 0x1E, 0x0A, 0x1C, 0x0A, 0x1A, 0x0A, 0x0D, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
+        0x18, 0x1D, 0x20, 0x00, 0x28, 0x00, 0x30, 0x00, 0x10, 0x02, 0x18, 0xDE, 0x02, 0x20, 0x01,
+        0x28, 0xC4, 0x88, 0x01,
+    ];
+    const EMPTY_HEART_RATE_LIST: [u8; 19] = [
+        0x66, 0x66, 0x48, 0x5A, 0x03, 0x01, 0x03, 0x0A, 0x00, 0x08, 0x0B, 0x10, 0x8A, 0x01, 0x72,
+        0x03, 0xDA, 0x03, 0x00,
+    ];
+    const HEART_RATE_SENT: [u8; 26] = [
+        0x88, 0x88, 0x48, 0x5A, 0x21, 0x01, 0x03, 0x11, 0x00, 0x08, 0x0B, 0x10, 0x89, 0x01, 0x72,
+        0x0A, 0xCA, 0x03, 0x07, 0x08, 0x0F, 0x10, 0x01, 0x18, 0xDE, 0x02,
+    ];
+    const DELETE_HEART_RATE_AS_FRAME_5: [u8; 51] = [
+        0x66, 0x66, 0x48, 0x5A, 0x05, 0x01, 0x03, 0x2A, 0x00, 0x08, 0x0B, 0x10, 0x8B, 0x01, 0x72,
+        0x23, 0xE2, 0x03, 0x20, 0x08, 0x0F, 0x12, 0x1C, 0x0A, 0x1A, 0x0A, 0x0D, 0x08, 0xEA, 0x0F,
+        0x10, 0x0B, 0x18, 0x1D, 0x20, 0x00, 0x28, 0x00, 0x30, 0x00, 0x10, 0x02, 0x18, 0xDE, 0x02,
+        0x20, 0x01, 0x28, 0xC4, 0x88, 0x01,
+    ];
+    const LIST_STRESS_AS_FRAME_6: [u8; 23] = [
+        0x66, 0x66, 0x48, 0x5A, 0x06, 0x01, 0x03, 0x0E, 0x00, 0x08, 0x0B, 0x10, 0x8A, 0x01, 0x72,
+        0x07, 0xD2, 0x03, 0x04, 0x08, 0x0F, 0x10, 0x06,
+    ];
+    const LIST_STRESS_AS_FRAME_4: [u8; 23] = [
+        0x66, 0x66, 0x48, 0x5A, 0x04, 0x01, 0x03, 0x0E, 0x00, 0x08, 0x0B, 0x10, 0x8A, 0x01, 0x72,
+        0x07, 0xD2, 0x03, 0x04, 0x08, 0x0F, 0x10, 0x06,
+    ];
+    const STRESS_LISTED: [u8; 49] = [
+        0x66, 0x66, 0x48, 0x5A, 0x06, 0x01, 0x03, 0x28, 0x00, 0x08, 0x0B, 0x10, 0x8A, 0x01, 0x72,
+        0x21, 0xDA, 0x03, 0x1E, 0x0A, 0x1C, 0x0A, 0x1A, 0x0A, 0x0D, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
+        0x18, 0x1D, 0x20, 0x00, 0x28, 0x00, 0x30, 0x00, 0x10, 0x06, 0x18, 0x9C, 0x01, 0x20, 0x01,
+        0x28, 0xE6, 0xCC, 0x01,
+    ];
+    const REQUEST_STRESS_AS_FRAME_7: [u8; 56] = [
+        0x66, 0x66, 0x48, 0x5A, 0x07, 0x01, 0x03, 0x2F, 0x00, 0x08, 0x0B, 0x10, 0x88, 0x01, 0x72,
+        0x28, 0xC2, 0x03, 0x25, 0x08, 0x0F, 0x10, 0x01, 0x18, 0x9C, 0x01, 0x22, 0x1C, 0x0A, 0x1A,
+        0x0A, 0x0D, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x20, 0x00, 0x28, 0x00, 0x30, 0x00,
+        0x10, 0x06, 0x18, 0x9C, 0x01, 0x20, 0x01, 0x28, 0xE6, 0xCC, 0x01,
+    ];
+    const STRESS_SENT: [u8; 26] = [
+        0x88, 0x88, 0x48, 0x5A, 0x23, 0x01, 0x03, 0x11, 0x00, 0x08, 0x0B, 0x10, 0x89, 0x01, 0x72,
+        0x0A, 0xCA, 0x03, 0x07, 0x08, 0x0F, 0x10, 0x01, 0x18, 0x9C, 0x01,
+    ];
+    const DELETE_STRESS_AS_FRAME_8: [u8; 51] = [
+        0x66, 0x66, 0x48, 0x5A, 0x08, 0x01, 0x03, 0x2A, 0x00, 0x08, 0x0B, 0x10, 0x8B, 0x01, 0x72,
+        0x23, 0xE2, 0x03, 0x20, 0x08, 0x0F, 0x12, 0x1C, 0x0A, 0x1A, 0x0A, 0x0D, 0x08, 0xEA, 0x0F,
+        0x10, 0x0B, 0x18, 0x1D, 0x20, 0x00, 0x28, 0x00, 0x30, 0x00, 0x10, 0x06, 0x18, 0x9C, 0x01,
+        0x20, 0x01, 0x28, 0xE6, 0xCC, 0x01,
+    ];
+
+    const RING_NOTIFICATION_LENGTH: usize = 514;
+    const RING_CHARACTERISTICS_FOUND: [Characteristic; 3] =
+        [RING_PROTOCOL, RING_NOTIFY, RING_WRITE];
+
+    fn ring_config() -> SessionConfig {
+        SessionConfig {
+            transport: Transport::Ring,
+            ..config()
+        }
+    }
+
+    fn ring_write(value: &[u8]) -> Request {
+        Request::Write {
+            characteristic: RING_WRITE,
+            value: value.to_vec(),
+            with_response: false,
+        }
+    }
+
+    fn ring_ask(serial: u8) -> Request {
+        ring_write(&[0x99, 0x99, 0x48, 0x5A, serial, 0x00, 0x00, 0x00])
+    }
+
+    fn ring_notified(value: &[u8]) -> Event {
+        Event::Notified {
+            characteristic: RING_NOTIFY,
+            value: value.to_vec(),
+        }
+    }
+
+    fn protocol_read(version: [u8; 3]) -> Event {
+        Event::Read {
+            characteristic: RING_PROTOCOL,
+            value: [&[0x01, 0x00, 0x0D, 0x00, 0x34, 0x12][..], &version].concat(),
+        }
+    }
+
+    fn ring_connected() -> Event {
+        Event::Connected {
+            characteristics: RING_CHARACTERISTICS_FOUND.to_vec(),
+        }
+    }
+
+    /// A ring session past the 517 MTU that has heard each reply in turn.
+    fn ring_after(replies: &[&[u8]]) -> ZhBerrySession {
+        let mut session = ZhBerrySession::new(ring_config());
+        let _ = session.handle(ring_connected());
+        let _ = session.handle(protocol_read(PROTOCOL_1_0_0_ON_THE_WIRE));
+        let _ = session.handle(Event::MtuChanged { mtu: RING_MTU });
+        for reply in replies {
+            let _ = session.handle(ring_notified(reply));
+        }
+        session
+    }
+
+    const PROTOCOL_1_0_0_ON_THE_WIRE: [u8; 3] = [0x00, 0x00, 0x01];
+
+    #[test]
+    fn rejects_a_ring_without_its_write_characteristic() {
+        let mut session = ZhBerrySession::new(ring_config());
+        let result = session.handle(Event::Connected {
+            characteristics: vec![RING_PROTOCOL, RING_NOTIFY],
+        });
+
+        assert_eq!(
+            error(result),
+            Some(Error::MissingCharacteristic { uuid: 0x005F })
+        );
+    }
+
+    #[test]
+    fn reads_the_ring_protocol_characteristic_once_connected() {
+        let mut session = ZhBerrySession::new(ring_config());
+
+        assert_eq!(
+            requests(session.handle(ring_connected())),
+            Some(vec![Request::Read(RING_PROTOCOL)])
+        );
+    }
+
+    #[test]
+    fn subscribes_and_asks_for_the_mtu_once_the_ring_speaks_1_0_0() {
+        let mut session = ZhBerrySession::new(ring_config());
+        let _ = session.handle(ring_connected());
+
+        assert_eq!(
+            requests(session.handle(protocol_read(PROTOCOL_1_0_0_ON_THE_WIRE))),
+            Some(vec![
+                Request::Subscribe(RING_NOTIFY),
+                Request::RequestMtu { mtu: 517 }
+            ])
+        );
+    }
+
+    #[test]
+    fn rejects_a_ring_on_another_protocol() {
+        let mut session = ZhBerrySession::new(ring_config());
+        let _ = session.handle(ring_connected());
+
+        assert_eq!(
+            error(session.handle(protocol_read([0x00, 0x01, 0x01]))),
+            Some(Error::UnsupportedProtocol {
+                version: crate::zh_berry::Version {
+                    major: 1,
+                    minor: 1,
+                    patch: 0
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn sends_the_token_alone_in_20_byte_writes_at_the_default_mtu() {
+        let mut session = ZhBerrySession::new(ring_config());
+        let _ = session.handle(ring_connected());
+        let _ = session.handle(protocol_read(PROTOCOL_1_0_0_ON_THE_WIRE));
+
+        assert_eq!(
+            requests(session.handle(Event::MtuChanged { mtu: 23 })),
+            Some(vec![
+                ring_write(&RING_SET_USER_ID[..20]),
+                ring_write(&RING_SET_USER_ID[20..])
+            ])
+        );
+    }
+
+    #[test]
+    fn sets_the_clock_then_counts_the_ring_records_of_each_kind() {
+        let mut session = ring_after(&[]);
+
+        assert_eq!(
+            requests(session.handle(ring_notified(&BOUND_TO_THIS_PHONE))),
+            Some(vec![
+                ring_ask(0x01),
+                ring_write(&RING_SET_TIME_AS_FRAME_1),
+                ring_write(&RING_COUNT_KINDS_AS_FRAME_2)
+            ])
+        );
+    }
+
+    #[test]
+    fn finishes_when_the_ring_counts_no_records() {
+        let mut session = ring_after(&[&BOUND_TO_THIS_PHONE]);
+
+        assert_eq!(
+            session.handle(ring_notified(&NO_KIND_COUNTED)).ok(),
+            Some(Progress {
+                requests: vec![ring_ask(0x02)],
+                ..finished()
+            })
+        );
+    }
+
+    #[test]
+    fn lists_the_next_kind_when_one_lists_no_records() {
+        let mut session = ring_after(&[&BOUND_TO_THIS_PHONE, &KINDS_COUNTED]);
+
+        assert_eq!(
+            requests(session.handle(ring_notified(&EMPTY_HEART_RATE_LIST))),
+            Some(vec![ring_ask(0x03), ring_write(&LIST_STRESS_AS_FRAME_4)])
+        );
+    }
+
+    /// The listed record, the large-file header carrying it whole, then the watch's upload status.
+    fn single_record_upload(
+        key: [u8; 9],
+        length: usize,
+        fields: &[(usize, &[u8])],
+        sent: &[u8],
+    ) -> Vec<u8> {
+        [
+            daily_file_packets(&record(key, length, fields)),
+            sent.to_vec(),
+        ]
+        .concat()
+    }
+
+    fn ring_conversation_events() -> Vec<(String, Event)> {
+        let event = |label: &str, event| vec![(label.to_owned(), event)];
+        let notifications = |label: &str, stream: Vec<u8>| -> Vec<(String, Event)> {
+            stream
+                .chunks(RING_NOTIFICATION_LENGTH)
+                .map(|value| (label.to_owned(), ring_notified(value)))
+                .collect()
+        };
+        let heart_rate = single_record_upload(
+            [0xEA, 0x07, 0x0B, 0x1D, 0x00, 0x00, 0x00, 0x02, 0x01],
+            350,
+            &[(9, &[0x48, 0x4B]), (299, &[0x05, 0x00])],
+            &HEART_RATE_SENT,
+        );
+        let stress = single_record_upload(
+            [0xEA, 0x07, 0x0B, 0x1D, 0x00, 0x00, 0x00, 0x06, 0x01],
+            156,
+            &[(9, &[0x28]), (155, &[0x0A])],
+            &STRESS_SENT,
+        );
+        [
+            event("connected", ring_connected()),
+            event("protocol", protocol_read(PROTOCOL_1_0_0_ON_THE_WIRE)),
+            event("subscribed", Event::Subscribed(RING_NOTIFY)),
+            event("mtu", Event::MtuChanged { mtu: RING_MTU }),
+            event("written", Event::Written(RING_WRITE)),
+            event("bound", ring_notified(&BOUND_TO_THIS_PHONE)),
+            event("time set", ring_notified(&SET_TIME_REPLY)),
+            event("counted", ring_notified(&KINDS_COUNTED)),
+            event("heart rate listed", ring_notified(&HEART_RATE_LISTED)),
+            notifications("heart rate file", heart_rate),
+            event("stress listed", ring_notified(&STRESS_LISTED)),
+            notifications("stress file", stress),
+        ]
+        .concat()
+    }
+
+    fn ring_converse() -> Result<Vec<(String, Progress)>, String> {
+        let mut session = ZhBerrySession::new(ring_config());
+        ring_conversation_events()
+            .into_iter()
+            .map(|(label, event)| {
+                session
+                    .handle(event)
+                    .map(|progress| (label.clone(), progress))
+                    .map_err(|error| format!("{label}: {error}"))
+            })
+            .collect()
+    }
+
+    fn ring_progress_of(label: &str) -> Vec<Progress> {
+        ring_converse()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(event, _)| event == label)
+            .map(|(_, progress)| progress)
+            .collect()
+    }
+
+    #[test]
+    fn ring_conversation_sends_the_token_whole_once_the_mtu_is_517() {
+        assert_eq!(
+            ring_progress_of("mtu"),
+            vec![requesting(vec![ring_write(&RING_SET_USER_ID)])]
+        );
+    }
+
+    #[test]
+    fn ring_conversation_lists_the_first_kind_with_records() {
+        assert_eq!(
+            ring_progress_of("counted"),
+            vec![requesting(vec![
+                ring_ask(0x02),
+                ring_write(&LIST_HEART_RATE_AS_FRAME_3)
+            ])]
+        );
+    }
+
+    #[test]
+    fn ring_conversation_deletes_a_kind_then_lists_the_next() {
+        assert_eq!(
+            ring_progress_of("heart rate file")
+                .pop()
+                .map(|progress| progress.requests),
+            Some(vec![
+                ring_ask(0x21),
+                ring_write(&DELETE_HEART_RATE_AS_FRAME_5),
+                ring_write(&LIST_STRESS_AS_FRAME_6)
+            ])
+        );
+    }
+
+    #[test]
+    fn ring_conversation_deletes_the_last_kind_and_finishes() {
+        assert_eq!(
+            ring_progress_of("stress file")
+                .pop()
+                .map(|progress| (progress.requests, progress.finished)),
+            Some((
+                vec![ring_ask(0x23), ring_write(&DELETE_STRESS_AS_FRAME_8)],
+                true
+            ))
+        );
+    }
+
+    #[test]
+    fn ring_conversation_asks_for_the_next_kind_by_its_own_listing() {
+        assert_eq!(
+            ring_progress_of("stress listed"),
+            vec![requesting(vec![
+                ring_ask(0x06),
+                ring_write(&REQUEST_STRESS_AS_FRAME_7)
+            ])]
+        );
+    }
+
+    #[test]
+    fn ring_conversation_turns_heart_rate_and_stress_into_samples() {
+        let samples = ring_converse().map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.samples)
+                .collect::<Vec<_>>()
+        });
+
+        assert_eq!(
+            samples,
+            Ok(vec![
+                sample(
+                    1_795_890_600,
+                    1_795_890_900,
+                    Measurement::HeartRate { bpm: 72 }
+                ),
+                sample(
+                    1_795_890_900,
+                    1_795_891_200,
+                    Measurement::HeartRate { bpm: 75 }
+                ),
+                sample(
+                    1_795_890_600,
+                    1_795_891_200,
+                    Measurement::Stress { score: 40 }
                 ),
             ])
         );

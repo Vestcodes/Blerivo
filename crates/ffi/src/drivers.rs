@@ -508,8 +508,10 @@ impl WatchSession {
             now: settings.local_now(),
             offset: settings.offset(),
             token,
-            phone_name,
-            system_version,
+            transport: zh_berry::Transport::SerialPort {
+                phone_name,
+                system_version,
+            },
         };
         Ok(Self::driving(zh_berry::ZhBerrySession::new(config)))
     }

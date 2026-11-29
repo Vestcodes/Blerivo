@@ -17,6 +17,8 @@ const PLATFORM_TYPE_OFFSET: usize = 13;
 const ALBUM_RADIUS_OFFSET: usize = 14;
 const PROTOCOL_FLAGS_OFFSET: usize = 16;
 const PROTOCOL_INFO_LENGTH: usize = 17;
+const VERSION_LENGTH: usize = 3;
+const PROTOCOL_CHARACTERISTIC_LENGTH: usize = VERSION_OFFSET + VERSION_LENGTH;
 const CLOUD_WATCH_FACE_STYLE_BIT: u8 = 0b1000_0000;
 const TWENTY_FOUR_BIT_COLOUR_BIT: u8 = 0b0100_0000;
 const DEVICE_MAC_OFFSET: usize = 9;
@@ -195,6 +197,16 @@ pub fn decode_protocol_info(command: &[u8]) -> Result<ProtocolInfo, Error> {
     })
 }
 
+/// Berry-Ring's protocol characteristic 0050 carries the version at bytes 6 to 8; the vendor reads nothing else.
+pub fn decode_protocol_characteristic(value: &[u8]) -> Result<Version, Error> {
+    require_length(
+        value,
+        "protocol characteristic",
+        PROTOCOL_CHARACTERISTIC_LENGTH,
+    )?;
+    Ok(version_at(value))
+}
+
 /// The bind flags follow the serial number, whose length comes first.
 pub fn decode_device_identity(command: &[u8]) -> Result<DeviceIdentity, Error> {
     let reply = private_reply(command, SET_USER_ID)?;
@@ -307,6 +319,30 @@ mod tests {
                 vec![0x03, 0x00, 0x00, 0x00],
                 vec![0x04, 0x00, 0x01, 0x00, 0x01]
             )
+        );
+    }
+
+    #[test]
+    fn reads_the_ring_protocol_version_patch_first_from_byte_6() {
+        assert_eq!(
+            decode_protocol_characteristic(&[0, 0, 0, 0, 0, 0, 0x03, 0x02, 0x01]),
+            Ok(Version {
+                major: 1,
+                minor: 2,
+                patch: 3
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_a_ring_protocol_value_that_ends_before_the_version() {
+        assert_eq!(
+            decode_protocol_characteristic(&[0; 8]),
+            Err(Error::TooShort {
+                what: "protocol characteristic",
+                length: 8,
+                minimum: 9
+            })
         );
     }
 

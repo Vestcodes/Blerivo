@@ -14,15 +14,22 @@ const REQUEST_UPLOAD: CommandId = CommandId::new(SETTING_MENU, 136);
 const UPLOAD_STATUS: CommandId = CommandId::new(SETTING_MENU, 137);
 const GET_ID_LIST: CommandId = CommandId::new(SETTING_MENU, 138);
 const DELETE_IDS: CommandId = CommandId::new(SETTING_MENU, 139);
+const GET_TYPE_LIST: CommandId = CommandId::new(SETTING_MENU, 143);
 const SETTING_MENU_FIELD: u32 = 14;
 const APP_SEND_STATUS_FIELD: u32 = 56;
 const DEVICE_SEND_STATUS_FIELD: u32 = 57;
 const GET_ID_LIST_FIELD: u32 = 58;
 const RETURN_ID_LIST_FIELD: u32 = 59;
 const DELETE_IDS_FIELD: u32 = 60;
+const RETURN_TYPE_LIST_FIELD: u32 = 65;
 const FILE_TYPE_FIELD: u32 = 1;
 const STATUS_FIELD: u32 = 2;
 const FILE_SIZE_FIELD: u32 = 3;
+const DAILY_DATA_TYPE_FIELD: u32 = 2;
+const DAILY_TYPES_FIELD: u32 = 2;
+const RECORD_TYPE_FIELD: u32 = 1;
+const ID_COUNT_FIELD: u32 = 2;
+const DATA_LENGTH_FIELD: u32 = 3;
 const UPLOAD_FITNESS_LIST_FIELD: u32 = 4;
 const UPLOAD_SPORT_IDS_FIELD: u32 = 5;
 const FITNESS_LIST_FIELD: u32 = 1;
@@ -87,6 +94,14 @@ impl FitnessRecordId {
     }
 }
 
+/// How many records of one kind Berry-Ring holds, and their bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordCount {
+    pub kind: FitnessKind,
+    pub records: u32,
+    pub bytes: u32,
+}
+
 /// One workout in the sport file and its byte length there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SportRecordId {
@@ -130,10 +145,53 @@ pub fn sport_id_list_command() -> Vec<u8> {
     id_list_command(SPORT_FILE)
 }
 
+/// Starts a Berry-Ring daily sync: the reply counts the records of each kind.
+pub fn daily_type_list_command() -> Vec<u8> {
+    setting_menu_command(GET_TYPE_LIST, GET_ID_LIST_FIELD, &get_id_list(DAILY_FILE))
+}
+
+/// Lists Berry-Ring's records of one kind; the reply is the daily id list, and kind 0 is written too.
+pub fn daily_id_list_of_kind_command(kind: FitnessKind) -> Vec<u8> {
+    let mut get_id_list = get_id_list(DAILY_FILE);
+    encode_varint_field(DAILY_DATA_TYPE_FIELD, u64::from(kind.0), &mut get_id_list);
+    setting_menu_command(GET_ID_LIST, GET_ID_LIST_FIELD, &get_id_list)
+}
+
 fn id_list_command(file_type: u8) -> Vec<u8> {
+    setting_menu_command(GET_ID_LIST, GET_ID_LIST_FIELD, &get_id_list(file_type))
+}
+
+fn get_id_list(file_type: u8) -> Vec<u8> {
     let mut get_id_list = Vec::new();
     encode_varint_field(FILE_TYPE_FIELD, u64::from(file_type), &mut get_id_list);
-    setting_menu_command(GET_ID_LIST, GET_ID_LIST_FIELD, &get_id_list)
+    get_id_list
+}
+
+/// A ring with nothing stored may omit the counts, which reads as no kinds.
+pub fn decode_daily_type_list(sewear: &[u8]) -> Result<Vec<RecordCount>, Error> {
+    let fields = reply_fields(sewear, GET_TYPE_LIST)?;
+    let setting_menu = nested(&fields, SETTING_MENU_FIELD, "setting_menu")?;
+    let type_list = nested(
+        &setting_menu,
+        RETURN_TYPE_LIST_FIELD,
+        "device_response_type_list",
+    )?;
+    let Some(list) = find_bytes(&type_list, DAILY_TYPES_FIELD) else {
+        return Ok(Vec::new());
+    };
+    find_all_bytes(&decode_fields(list)?, LIST_ENTRY_FIELD)
+        .into_iter()
+        .map(record_count)
+        .collect()
+}
+
+fn record_count(encoded: &[u8]) -> Result<RecordCount, Error> {
+    let fields = decode_fields(encoded)?;
+    Ok(RecordCount {
+        kind: FitnessKind(number(&fields, RECORD_TYPE_FIELD, "daily_data_type")?),
+        records: number(&fields, ID_COUNT_FIELD, "id_count")?,
+        bytes: number(&fields, DATA_LENGTH_FIELD, "data_len")?,
+    })
 }
 
 /// A watch with nothing stored may omit the list, which reads as no records.
@@ -337,6 +395,56 @@ mod tests {
                 ]
             )
         );
+    }
+
+    #[test]
+    fn encodes_the_documented_ring_type_list_request() {
+        assert_eq!(
+            daily_type_list_command(),
+            vec![
+                0x08, 0x0B, 0x10, 0x8F, 0x01, 0x72, 0x05, 0xD2, 0x03, 0x02, 0x08, 0x0F
+            ]
+        );
+    }
+
+    #[test]
+    fn lists_the_records_of_one_kind_even_kind_0() {
+        assert_eq!(
+            daily_id_list_of_kind_command(FitnessKind::DAILY),
+            vec![
+                0x08, 0x0B, 0x10, 0x8A, 0x01, 0x72, 0x07, 0xD2, 0x03, 0x04, 0x08, 0x0F, 0x10, 0x00
+            ]
+        );
+    }
+
+    #[test]
+    fn decodes_the_record_count_and_bytes_of_each_kind() {
+        let reply = [
+            0x08, 0x0B, 0x10, 0x8F, 0x01, 0x72, 0x21, 0x8A, 0x04, 0x1E, 0x08, 0x0F, 0x12, 0x1A,
+            0x0A, 0x07, 0x08, 0x02, 0x10, 0x01, 0x18, 0xDE, 0x02, 0x0A, 0x06, 0x08, 0x0B, 0x10,
+            0x00, 0x18, 0x00, 0x0A, 0x07, 0x08, 0x06, 0x10, 0x02, 0x18, 0xB8, 0x02,
+        ];
+        let count = |kind, records, bytes| RecordCount {
+            kind,
+            records,
+            bytes,
+        };
+
+        assert_eq!(
+            decode_daily_type_list(&reply),
+            Ok(vec![
+                count(FitnessKind::CONTINUOUS_HEART_RATE, 1, 350),
+                count(FitnessKind::EFFECTIVE_STANDING, 0, 0),
+                count(FitnessKind::CONTINUOUS_STRESS, 2, 312),
+            ])
+        );
+    }
+
+    #[test]
+    fn reads_a_type_list_without_counts_as_no_kinds() {
+        let reply = setting_menu_command(GET_TYPE_LIST, RETURN_TYPE_LIST_FIELD, &[0x08, 0x0F]);
+
+        assert_eq!(decode_daily_type_list(&reply), Ok(vec![]));
     }
 
     #[test]
