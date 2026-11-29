@@ -67,32 +67,47 @@ impl fmt::Display for InstantOutOfRange {
 
 impl std::error::Error for InstantOutOfRange {}
 
-/// Anchors heart-rate slots of `slot_minutes` on a local day.
-pub fn heart_rate_samples(
-    day: LocalDay,
-    readings: &[HeartRateSample],
-    slot_minutes: u16,
-) -> Result<Vec<Sample>, InstantOutOfRange> {
-    readings
-        .iter()
-        .map(|reading| {
-            let measurement = Measurement::HeartRate { bpm: reading.bpm };
-            slot_sample(day, reading.starts_at, slot_minutes, measurement)
-        })
-        .collect()
+/// A reading that covers one fixed-length slot starting at a minute of the local day.
+pub trait SlotReading {
+    fn starts_at(&self) -> MinuteOfDay;
+    fn measurement(&self) -> Measurement;
 }
 
-/// Anchors step-count slots of `slot_minutes` on a local day.
-pub fn step_samples(
+impl SlotReading for HeartRateSample {
+    fn starts_at(&self) -> MinuteOfDay {
+        self.starts_at
+    }
+
+    fn measurement(&self) -> Measurement {
+        Measurement::HeartRate { bpm: self.bpm }
+    }
+}
+
+impl SlotReading for StepSample {
+    fn starts_at(&self) -> MinuteOfDay {
+        self.starts_at
+    }
+
+    fn measurement(&self) -> Measurement {
+        Measurement::StepCount(u32::from(self.steps))
+    }
+}
+
+/// Anchors slots of `slot_minutes` on a local day.
+pub fn slot_samples<R: SlotReading>(
     day: LocalDay,
-    readings: &[StepSample],
+    readings: &[R],
     slot_minutes: u16,
 ) -> Result<Vec<Sample>, InstantOutOfRange> {
     readings
         .iter()
         .map(|reading| {
-            let measurement = Measurement::StepCount(u32::from(reading.steps));
-            slot_sample(day, reading.starts_at, slot_minutes, measurement)
+            slot_sample(
+                day,
+                reading.starts_at(),
+                slot_minutes,
+                reading.measurement(),
+            )
         })
         .collect()
 }
@@ -139,7 +154,7 @@ mod tests {
         }];
 
         assert_eq!(
-            heart_rate_samples(NOVEMBER_29_2026_IN_INDIA, &readings, 5),
+            slot_samples(NOVEMBER_29_2026_IN_INDIA, &readings, 5),
             Ok(vec![Sample {
                 start: UnixSeconds(1_795_919_400),
                 end: UnixSeconds(1_795_919_700),
@@ -156,7 +171,7 @@ mod tests {
         }];
 
         assert_eq!(
-            step_samples(NOVEMBER_29_2026_IN_INDIA, &readings, 5),
+            slot_samples(NOVEMBER_29_2026_IN_INDIA, &readings, 5),
             Ok(vec![Sample {
                 start: UnixSeconds(1_795_912_200),
                 end: UnixSeconds(1_795_912_500),
@@ -180,7 +195,7 @@ mod tests {
             steps: 1,
         }];
 
-        assert_eq!(step_samples(day, &readings, 5), Err(InstantOutOfRange));
+        assert_eq!(slot_samples(day, &readings, 5), Err(InstantOutOfRange));
     }
 
     #[test]
