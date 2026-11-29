@@ -5,6 +5,7 @@
 //! when no event arrives within its own timeout.
 
 use std::error::Error;
+use std::fmt;
 
 use crate::readings::Sample;
 
@@ -77,8 +78,23 @@ pub struct Progress {
 
 pub type SessionError = Box<dyn Error + Send + Sync>;
 
+/// Bytes the app stores per watch and hands to the next session, such as a completed bind.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SavedState(pub Vec<u8>);
+
+impl fmt::Debug for SavedState {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "SavedState({} bytes)", self.0.len())
+    }
+}
+
 pub trait Session {
     fn handle(&mut self, event: Event) -> Result<Progress, SessionError>;
+
+    /// What the app must keep for the next sync; store it whenever it changes, even if the sync later fails.
+    fn saved_state(&self) -> Option<SavedState> {
+        None
+    }
 }
 
 #[cfg(test)]
