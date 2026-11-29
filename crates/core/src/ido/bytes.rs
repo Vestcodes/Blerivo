@@ -48,6 +48,26 @@ pub(super) fn date_time_at(bytes: &[u8], offset: usize) -> Result<LocalDateTime,
     })
 }
 
+/// `length` bytes from `offset`, cut into whole items of `ITEM_LENGTH` bytes.
+pub(super) fn items_at<const ITEM_LENGTH: usize>(
+    bytes: &[u8],
+    offset: usize,
+    length: usize,
+) -> Result<&[[u8; ITEM_LENGTH]], Error> {
+    if !length.is_multiple_of(ITEM_LENGTH) {
+        return Err(Error::InvalidRecordLength {
+            length,
+            record_length: ITEM_LENGTH,
+        });
+    }
+    let end = offset.saturating_add(length);
+    let items = bytes.get(offset..end).ok_or(Error::PayloadTooShort {
+        length: bytes.len(),
+        needed: end,
+    })?;
+    Ok(items.as_chunks::<ITEM_LENGTH>().0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,6 +89,36 @@ mod tests {
             Err(Error::PayloadTooShort {
                 length: 5,
                 needed: 6
+            })
+        );
+    }
+
+    #[test]
+    fn cuts_items_from_an_offset() {
+        assert_eq!(
+            items_at::<2>(&[9, 1, 2, 3, 4], 1, 4),
+            Ok(&[[1, 2], [3, 4]][..])
+        );
+    }
+
+    #[test]
+    fn rejects_a_length_that_splits_an_item() {
+        assert_eq!(
+            items_at::<2>(&[0; 5], 0, 3),
+            Err(Error::InvalidRecordLength {
+                length: 3,
+                record_length: 2
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_items_beyond_the_bytes() {
+        assert_eq!(
+            items_at::<2>(&[0; 5], 1, 6),
+            Err(Error::PayloadTooShort {
+                length: 5,
+                needed: 7
             })
         );
     }

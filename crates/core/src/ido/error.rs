@@ -4,6 +4,7 @@ use std::fmt;
 pub enum Error {
     PayloadTooLong { length: usize },
     PayloadTooShort { length: usize, needed: usize },
+    InvalidRecordLength { length: usize, record_length: usize },
     UnknownBindResult { code: u8 },
     AuthRejected { code: u8 },
     HealthSizeFailed { error_code: u8 },
@@ -25,6 +26,13 @@ impl fmt::Display for Error {
                     "payload of {length} bytes is shorter than {needed}"
                 )
             }
+            Error::InvalidRecordLength {
+                length,
+                record_length,
+            } => write!(
+                formatter,
+                "{length} bytes are not whole {record_length}-byte items"
+            ),
             Error::UnknownBindResult { code } => {
                 write!(formatter, "bind result {code} is not documented")
             }
