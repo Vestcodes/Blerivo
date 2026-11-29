@@ -1,4 +1,4 @@
-export type Coverage = 'several' | 'fewer' | 'pairing';
+export type Coverage = 'several' | 'fewer';
 
 export interface Platform {
   name: string;
@@ -26,7 +26,7 @@ export const platforms: Platform[] = [
   {
     name: 'SMA',
     foundIn: 'boAt Wave, Lunar, Ultima and other lines',
-    syncs: ['Steps', 'Heart rate', 'Blood pressure', 'Temperature', 'SpO2'],
+    syncs: ['Steps', 'Sleep', 'Heart rate', 'Blood pressure', 'Temperature', 'SpO2'],
     coverage: 'several',
   },
   {
@@ -57,8 +57,8 @@ export const platforms: Platform[] = [
   {
     name: 'IDO V3',
     foundIn: 'Noise ColorFit Pro watches, NoiseFit Assist and boAt ProGear',
-    syncs: ['Sleep'],
-    coverage: 'fewer',
+    syncs: ['SpO2', 'Sleep', 'Steps', 'Blood pressure', 'Heart rate'],
+    coverage: 'several',
   },
   {
     name: 'TouchGui',
@@ -82,14 +82,14 @@ export const platforms: Platform[] = [
   {
     name: 'YC/UTE',
     foundIn: 'boAt GloryFit and Crossbeats SmartFit watches',
-    syncs: ['Steps', 'Heart rate', 'SpO2'],
-    coverage: 'fewer',
+    syncs: ['Steps', 'Sleep', 'Heart rate', 'SpO2'],
+    coverage: 'several',
   },
   {
     name: 'J-Style 1860',
     foundIn: 'the boAt Wanderer',
-    syncs: ['Steps', 'Spot heart rate', 'SpO2'],
-    coverage: 'fewer',
+    syncs: ['Steps', 'Sleep', 'Spot heart rate', 'SpO2'],
+    coverage: 'several',
   },
   {
     name: 'ZH Berry',
@@ -120,19 +120,18 @@ export const platforms: Platform[] = [
   {
     name: 'Appscomm',
     foundIn: 'NoiseFit’s Hybrid, ColorFit Nav and ColorFit Vision watches',
-    syncs: ['Pairing', 'Clock'],
-    coverage: 'pairing',
+    syncs: ['Steps', 'Sleep', 'Heart rate', 'SpO2', 'Stress'],
+    coverage: 'several',
   },
   {
     name: 'Creek',
     foundIn: 'NoiseFit’s “creek” watches',
-    syncs: ['Pairing', 'Clock'],
-    coverage: 'pairing',
+    syncs: ['Heart rate', 'Stress', 'Steps'],
+    coverage: 'fewer',
   },
 ];
 
 export const coverageGroups: { coverage: Coverage; title: string }[] = [
   { coverage: 'several', title: 'Several readings' },
   { coverage: 'fewer', title: 'Fewer readings' },
-  { coverage: 'pairing', title: 'Pairing and clock only, for now' },
 ];

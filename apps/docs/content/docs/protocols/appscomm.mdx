@@ -8,12 +8,16 @@ Found in NoiseFit's Hybrid, ColorFit Nav and ColorFit Vision watches. Brand name
 
 ## What it syncs
 
-- Pairing
-- Clock
+- Steps
+- Sleep
+- Heart rate
+- SpO2
+- Stress
 
 ## How a sync runs
 
-Subscribe, bind or check the bind, then set the clock.
+Subscribe, bind or check the bind, set the clock, then read each history. ColorFit Vision watches have their
+heart-rate and stress records deleted once read.
 
 ## Constructor
 
@@ -25,4 +29,4 @@ It takes only `settings` and `saved_state`.
 
 ## Limits
 
-- It reads no history yet: the available facts leave open whether record times count UTC or local seconds.
+- An activity record gives only its end time, so its steps arrive as one reading at that time.
