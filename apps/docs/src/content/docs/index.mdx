@@ -1,0 +1,25 @@
+---
+title: Blerivo docs
+description: Sync the watches India wears through one open-source Rust core.
+template: splash
+hero:
+  title: Blerivo docs
+  tagline: One open-source Rust core that speaks the Bluetooth protocols of the watches India wears and turns them into one set of readings.
+  actions:
+    - text: Get started
+      link: /getting-started/
+      icon: right-arrow
+    - text: View on GitHub
+      link: https://github.com/Vestcodes/Blerivo
+      icon: github
+      variant: minimal
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+<CardGrid>
+  <LinkCard title="Introduction" href="/introduction/" description="What Blerivo is and what it does today." />
+  <LinkCard title="Sessions" href="/concepts/sessions/" description="Requests and events: how a sans-IO sync runs." />
+  <LinkCard title="SDK guides" href="/sdks/kotlin/" description="Kotlin, Swift, Flutter and React Native." />
+  <LinkCard title="Protocols" href="/protocols/" description="What each of the 19 watch sessions syncs, and its limits." />
+</CardGrid>
