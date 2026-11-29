@@ -93,16 +93,16 @@ export const platforms: Platform[] = [
   },
   {
     name: 'ZH Berry',
-    foundIn: 'ZH Berry watches',
-    syncs: ['Steps', 'Sleep', 'Spot SpO2'],
-    coverage: 'fewer',
-    note: 'Android only, over classic Bluetooth.',
+    foundIn: 'ZH Berry watches and rings',
+    syncs: ['Steps', 'Sleep', 'Heart rate', 'SpO2', 'Stress'],
+    coverage: 'several',
+    note: 'Watches are Android only, over classic Bluetooth; rings use BLE.',
   },
   {
     name: 'ZH Apricot',
     foundIn: 'many Noise watches',
-    syncs: ['Sleep', 'Spot heart rate', 'Spot SpO2'],
-    coverage: 'fewer',
+    syncs: ['Steps', 'Sleep', 'Heart rate', 'SpO2', 'Stress', 'Temperature'],
+    coverage: 'several',
   },
   {
     name: 'Noise_Wear',
