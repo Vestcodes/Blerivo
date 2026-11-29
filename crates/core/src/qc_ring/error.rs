@@ -15,6 +15,8 @@ pub enum Error {
     FrameOutOfOrder { expected: usize, actual: usize },
     MissingDataFrame,
     InvalidTimeIndex { index: u8 },
+    MeasurementFailed { kind: u8, status: u8 },
+    UnknownMeasurement { kind: u8 },
 }
 
 impl fmt::Display for Error {
@@ -60,6 +62,15 @@ impl fmt::Display for Error {
             }
             Error::InvalidTimeIndex { index } => {
                 write!(formatter, "quarter-hour index {index} is not 0 to 95")
+            }
+            Error::MeasurementFailed { kind, status } => {
+                write!(
+                    formatter,
+                    "measurement type {kind:#04x} failed with status {status:#04x}"
+                )
+            }
+            Error::UnknownMeasurement { kind } => {
+                write!(formatter, "measurement type {kind:#04x} is not decoded")
             }
         }
     }
