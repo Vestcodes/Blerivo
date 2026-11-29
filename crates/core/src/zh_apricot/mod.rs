@@ -11,5 +11,5 @@ pub use packet::{
 };
 pub use sewear::{
     BatteryStatus, ChargeState, decode_battery, decode_binding_status, get_battery_command,
-    inquiry_binding_status_command,
+    inquiry_binding_status_command, set_time_command,
 };
