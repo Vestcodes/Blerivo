@@ -14,6 +14,7 @@ pub enum Error {
     InvalidDayOffset { day_offset: u8 },
     InvalidHourRange { start_hour: u8, end_hour: u8 },
     InvalidRecordLength { length: usize, record_length: usize },
+    InvalidInterval { interval_minutes: u16 },
     MissingCharacteristic { uuid: Uuid },
     CommandRefused { command: u8, status: u8 },
 }
@@ -73,6 +74,12 @@ impl fmt::Display for Error {
                 write!(
                     formatter,
                     "{length} bytes are not whole {record_length}-byte records"
+                )
+            }
+            Error::InvalidInterval { interval_minutes } => {
+                write!(
+                    formatter,
+                    "{interval_minutes} minutes is not an interval length"
                 )
             }
             Error::MissingCharacteristic { uuid } => {
