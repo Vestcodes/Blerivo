@@ -28,6 +28,18 @@ pub struct Spo2Record {
     pub percent: u8,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StressRecord {
+    pub at: RecordTime,
+    pub score: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RespirationRecord {
+    pub at: RecordTime,
+    pub breaths_per_minute: u8,
+}
+
 /// Heart-rate history (type 3); a zero byte is an interval without a reading.
 pub fn decode_heart_rate_history(stream: &[u8]) -> Result<Vec<HeartRateRecord>, Error> {
     Ok(byte_readings(stream)?
@@ -39,6 +51,23 @@ pub fn decode_heart_rate_history(stream: &[u8]) -> Result<Vec<HeartRateRecord>, 
 pub fn decode_spo2_history(stream: &[u8]) -> Result<Vec<Spo2Record>, Error> {
     Ok(byte_readings(stream)?
         .map(|(at, percent)| Spo2Record { at, percent })
+        .collect())
+}
+
+/// Stress history (type 18, feature 13); a zero byte is an interval without a reading.
+pub fn decode_stress_history(stream: &[u8]) -> Result<Vec<StressRecord>, Error> {
+    Ok(byte_readings(stream)?
+        .map(|(at, score)| StressRecord { at, score })
+        .collect())
+}
+
+/// Respiratory-rate history (type 6, feature 3); a zero byte is an interval without a reading.
+pub fn decode_respiration_history(stream: &[u8]) -> Result<Vec<RespirationRecord>, Error> {
+    Ok(byte_readings(stream)?
+        .map(|(at, breaths_per_minute)| RespirationRecord {
+            at,
+            breaths_per_minute,
+        })
         .collect())
 }
 
@@ -347,6 +376,44 @@ mod tests {
                 at: at(NOVEMBER_29_2026, 0),
                 percent: 98
             }])
+        );
+    }
+
+    #[test]
+    fn reads_stress_history_as_scores_and_drops_a_zero() {
+        assert_eq!(
+            decode_stress_history(&hex("0004357d01e0000f23002465")),
+            Ok(vec![
+                StressRecord {
+                    at: at(NOVEMBER_29_2026, 480),
+                    score: 35
+                },
+                StressRecord {
+                    at: at(NOVEMBER_29_2026, 510),
+                    score: 36
+                },
+                StressRecord {
+                    at: at(NOVEMBER_29_2026, 525),
+                    score: 101
+                },
+            ])
+        );
+    }
+
+    #[test]
+    fn reads_respiration_history_as_breaths_per_minute() {
+        assert_eq!(
+            decode_respiration_history(&hex("0002357d01e00005100f")),
+            Ok(vec![
+                RespirationRecord {
+                    at: at(NOVEMBER_29_2026, 480),
+                    breaths_per_minute: 16
+                },
+                RespirationRecord {
+                    at: at(NOVEMBER_29_2026, 485),
+                    breaths_per_minute: 15
+                },
+            ])
         );
     }
 

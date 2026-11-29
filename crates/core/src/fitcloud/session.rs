@@ -283,8 +283,8 @@ mod tests {
         "00000000000000000000000000000000000000000006000000000001",
     );
     const CONFIG_WITH_HISTORY: &str = concat!(
-        "ab000032857c0002020021002d112b0000000000000040000300000000000000",
-        "0000000000000000000000000000000000000000000400000010",
+        "ab000032e0de0002020021002d112b0000000000000040200b00000000000000",
+        "0000000000000000000000000000000000000000080400000010",
     );
     const EXTRA_FIRMWARE_REPLY: &str = "ab000008e24600030200e8000301010a";
     const SET_TIME: &str = "ab000009dde7000502000100046afa878f";
@@ -554,10 +554,13 @@ mod tests {
             ack("size query taken", 6),
             watch("size", "ab00000900a90003050006000400000100"),
             ack("steps query taken", 7),
-            watch("steps start", "ab00000955b8000405000700040000000c"),
-            watch("steps data begins", "ab000011105d0005050030"),
-            watch("steps data ends", "000c0002357d01e0001e006400fa"),
-            watch("steps end", "ab0000095547000605000800040000000c"),
+            watch("steps start", "ab0000095fb80004050007000400000014"),
+            watch(
+                "steps data begins",
+                "ab000019a21a000505003000140002357d01e0001e006400fa05dc",
+            ),
+            watch("steps data ends", "00fa009501f3"),
+            watch("steps end", "ab0000095f470006050008000400000014"),
             ack("steps accepted", 8),
             ack("sleep query taken", 9),
             watch("sleep start", "ab00000997f9000705000700040000000b"),
@@ -602,8 +605,24 @@ mod tests {
             watch("measured spo2 start", "ab00000950b80011050007000400000000"),
             watch("measured spo2 end", "ab00000950470012050008000400000000"),
             ack("measured spo2 accepted", 18),
-            ack("heart rate list query taken", 19),
-            watch("heart rate list", "ab00000ac9d600130200e200056afa88c050"),
+            ack("respiration query taken", 19),
+            watch("respiration start", "ab00000997f9001305000700040000000b"),
+            watch(
+                "respiration data",
+                "ab000010fe8c0014050030000b0003357d01e00005100011",
+            ),
+            watch("respiration end", "ab0000099706001505000800040000000b"),
+            ack("respiration accepted", 20),
+            ack("stress query taken", 21),
+            watch("stress start", "ab00000955b8001605000700040000000c"),
+            watch(
+                "stress data",
+                "ab000011385f0017050030000c0004357d01e0000f23006564",
+            ),
+            watch("stress end", "ab0000095547001805000800040000000c"),
+            ack("stress accepted", 22),
+            ack("heart rate list query taken", 23),
+            watch("heart rate list", "ab00000ac9d600190200e200056afa88c050"),
             ("last write done", Event::Written(COMMANDS)),
         ]
     }
@@ -704,11 +723,35 @@ mod tests {
     }
 
     #[test]
+    fn conversation_asks_for_respiration_once_the_measured_spo2_is_accepted() {
+        assert_eq!(
+            requests_at("measured spo2 accepted"),
+            Some(vec![write("ab0000063b800013050001000106")])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_stress_once_the_respiration_is_accepted() {
+        assert_eq!(
+            requests_at("respiration accepted"),
+            Some(vec![write("ab00000634800015050001000112")])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_the_heart_rate_list_once_the_stress_is_accepted() {
+        assert_eq!(
+            requests_at("stress accepted"),
+            Some(vec![write("ab000005f62900170200e10000")])
+        );
+    }
+
+    #[test]
     fn conversation_acknowledges_the_heart_rate_list_before_finishing() {
         assert_eq!(
             progress_after("heart rate list")
                 .map(|progress| (progress.requests, progress.finished)),
-            Some((vec![write("ab10000000000013")], false))
+            Some((vec![write("ab10000000000019")], false))
         );
     }
 
@@ -730,19 +773,30 @@ mod tests {
         });
         let heart_rate = |bpm| Measurement::HeartRate { bpm };
         let spo2 = |percent| Measurement::OxygenSaturation { percent };
+        let respiratory_rate =
+            |breaths_per_minute| Measurement::RespiratoryRate { breaths_per_minute };
+        let stress = |score| Measurement::Stress { score };
         let sleep = Measurement::Sleep;
 
         assert_eq!(
             samples,
             Ok(vec![
                 at(1_795_919_400, Measurement::StepCount(100)),
+                at(1_795_919_400, Measurement::Distance { meters: 3 }),
+                at(1_795_919_400, Measurement::ActiveEnergy { kilocalories: 2 }),
                 at(1_795_921_200, Measurement::StepCount(250)),
+                at(1_795_921_200, Measurement::Distance { meters: 1 }),
+                at(1_795_921_200, Measurement::ActiveEnergy { kilocalories: 0 }),
                 sample(1_795_893_900, 1_795_894_200, sleep(SleepStage::Light)),
                 sample(1_795_894_200, 1_795_894_500, sleep(SleepStage::Deep)),
                 sample(1_795_894_500, 1_795_894_800, sleep(SleepStage::Awake)),
                 at(1_795_919_400, heart_rate(72)),
                 at(1_795_921_215, heart_rate(75)),
                 at(1_795_919_400, spo2(98)),
+                at(1_795_919_400, respiratory_rate(16)),
+                at(1_795_920_000, respiratory_rate(17)),
+                at(1_795_919_400, stress(35)),
+                at(1_795_922_100, stress(100)),
                 at(1_795_921_500, heart_rate(80)),
             ])
         );

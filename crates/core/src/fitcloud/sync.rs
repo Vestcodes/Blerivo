@@ -1,10 +1,11 @@
 use super::packet::answer;
 use super::{
     DeviceInfo, Feature, HistoryReceiver, Packet, StepLayout, SyncType, decode_heart_rate_history,
-    decode_heart_rate_list, decode_measured_history, decode_sleep_history, decode_spo2_history,
-    decode_step_history, decode_sync_check, decode_sync_size, decode_timed_sleep_history,
-    heart_rate_list_request, heart_rate_samples, measured_heart_rate_samples,
-    measured_spo2_samples, sleep_change_samples, sleep_slot_samples, spo2_samples, step_samples,
+    decode_heart_rate_list, decode_measured_history, decode_respiration_history,
+    decode_sleep_history, decode_spo2_history, decode_step_history, decode_stress_history,
+    decode_sync_check, decode_sync_size, decode_timed_sleep_history, heart_rate_list_request,
+    heart_rate_samples, measured_heart_rate_samples, measured_spo2_samples, respiration_samples,
+    sleep_change_samples, sleep_slot_samples, spo2_samples, step_samples, stress_samples,
     sync_accepted_request, sync_check_request, sync_request, sync_size_request,
 };
 use crate::readings::Sample;
@@ -23,7 +24,7 @@ struct HistoryType {
 }
 
 /// The vendor order of the types with documented units; the facts give steps and sleep no feature.
-const HISTORY_TYPES: [HistoryType; 6] = [
+const HISTORY_TYPES: [HistoryType; 8] = [
     HistoryType {
         sync_type: SyncType::Steps,
         feature: None,
@@ -53,6 +54,16 @@ const HISTORY_TYPES: [HistoryType; 6] = [
         sync_type: SyncType::MeasuredSpo2,
         feature: Some(Feature::MEASURED_HISTORY),
         samples: measured_spo2,
+    },
+    HistoryType {
+        sync_type: SyncType::Respiration,
+        feature: Some(Feature::RESPIRATION_HISTORY),
+        samples: respiration,
+    },
+    HistoryType {
+        sync_type: SyncType::Stress,
+        feature: Some(Feature::STRESS_HISTORY),
+        samples: stress,
     },
 ];
 
@@ -320,6 +331,25 @@ fn measured_spo2(
     )?)
 }
 
+fn respiration(
+    stream: &[u8],
+    _device: &DeviceInfo,
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, SessionError> {
+    Ok(respiration_samples(
+        &decode_respiration_history(stream)?,
+        offset,
+    )?)
+}
+
+fn stress(
+    stream: &[u8],
+    _device: &DeviceInfo,
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, SessionError> {
+    Ok(stress_samples(&decode_stress_history(stream)?, offset)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -383,17 +413,19 @@ mod tests {
             Feature::HEART_RATE_HISTORY,
             Feature::SPO2_HISTORY,
             Feature::MEASURED_HISTORY,
+            Feature::RESPIRATION_HISTORY,
+            Feature::STRESS_HISTORY,
         ]);
         let _ = sync.take(&size(PENDING));
         let mut asked = vec![sync.queries()];
-        for _ in 0..6 {
+        for _ in 0..8 {
             let _ = answer_all(&mut sync, &transfer(&[]));
             asked.push(sync.queries());
         }
 
         assert_eq!(
             asked,
-            [1, 2, 3, 131, 4, 132]
+            [1, 2, 3, 131, 4, 132, 6, 18]
                 .map(|sync_type| hex(&format!("0500010001{sync_type:02x}")))
                 .into_iter()
                 .map(|query| vec![query])
