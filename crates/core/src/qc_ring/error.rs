@@ -11,6 +11,10 @@ pub enum Error {
     ContinuationWithoutStart,
     YearOutOfRange { year: u16 },
     BcdOutOfRange { value: u8 },
+    InvalidBcd { byte: u8 },
+    FrameOutOfOrder { expected: usize, actual: usize },
+    MissingDataFrame,
+    InvalidTimeIndex { index: u8 },
 }
 
 impl fmt::Display for Error {
@@ -46,6 +50,16 @@ impl fmt::Display for Error {
             }
             Error::BcdOutOfRange { value } => {
                 write!(formatter, "{value} does not fit two BCD digits")
+            }
+            Error::InvalidBcd { byte } => write!(formatter, "{byte:#04x} is not BCD"),
+            Error::FrameOutOfOrder { expected, actual } => {
+                write!(formatter, "expected frame {expected} but received {actual}")
+            }
+            Error::MissingDataFrame => {
+                write!(formatter, "history reply has no first data frame")
+            }
+            Error::InvalidTimeIndex { index } => {
+                write!(formatter, "quarter-hour index {index} is not 0 to 95")
             }
         }
     }

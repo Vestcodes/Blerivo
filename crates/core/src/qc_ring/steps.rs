@@ -1,0 +1,181 @@
+use super::bcd::from_bcd;
+use super::{Error, Payload, encode_command_frame};
+use crate::time::{LocalDate, MinuteOfDay};
+
+const GET_STEPS: u8 = 0x43;
+/// Always sent as 0f; that it means 15 minutes per slot is a guess.
+const STEPS_REQUEST_CONSTANT: u8 = 0x0F;
+const FIRST_SLOT: u8 = 0x00;
+const LAST_SLOT: u8 = 0x5F;
+const NO_DATA: u8 = 0xFF;
+const HEADER: u8 = 0xF0;
+const SLOTS_PER_DAY: u8 = 96;
+const SLOT_MINUTES: u16 = 15;
+const YEAR_EPOCH: u16 = 2000;
+
+/// One quarter hour of activity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StepRecord {
+    pub date: LocalDate,
+    pub starts_at: MinuteOfDay,
+    pub steps: u16,
+    /// Thousandths of a kilocalorie.
+    pub calories: u16,
+    /// Unit not stated for history; metres inferred from the live layout.
+    pub distance: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepFrame {
+    NoData,
+    Header,
+    Record { record: StepRecord, is_last: bool },
+}
+
+/// Every quarter hour of the day `day_offset` days back (0 is today).
+pub fn steps_request(day_offset: u8) -> Vec<u8> {
+    encode_command_frame(
+        GET_STEPS,
+        &[day_offset, STEPS_REQUEST_CONSTANT, FIRST_SLOT, LAST_SLOT],
+    )
+    .expect("a four-byte payload always fits a frame")
+}
+
+/// The first frame is FF (no data) or F0 (a header); records follow until one's index is its count minus one.
+pub fn decode_step_frame(payload: &Payload) -> Result<StepFrame, Error> {
+    match payload[0] {
+        NO_DATA => Ok(StepFrame::NoData),
+        HEADER => Ok(StepFrame::Header),
+        _ => decode_step_record(payload),
+    }
+}
+
+/// BCD date, quarter-hour index, record index and count, then calories, steps and distance as u16 LE.
+fn decode_step_record(payload: &Payload) -> Result<StepFrame, Error> {
+    let [
+        year,
+        month,
+        day,
+        time_index,
+        index,
+        count,
+        calories_0,
+        calories_1,
+        steps_0,
+        steps_1,
+        distance_0,
+        distance_1,
+        ..,
+    ] = *payload;
+    if time_index >= SLOTS_PER_DAY {
+        return Err(Error::InvalidTimeIndex { index: time_index });
+    }
+    let record = StepRecord {
+        date: LocalDate {
+            year: YEAR_EPOCH + u16::from(from_bcd(year)?),
+            month: from_bcd(month)?,
+            day: from_bcd(day)?,
+        },
+        starts_at: MinuteOfDay(u16::from(time_index) * SLOT_MINUTES),
+        steps: u16::from_le_bytes([steps_0, steps_1]),
+        calories: u16::from_le_bytes([calories_0, calories_1]),
+        distance: u16::from_le_bytes([distance_0, distance_1]),
+    };
+    Ok(StepFrame::Record {
+        record,
+        is_last: index >= count.saturating_sub(1),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::qc_ring::frame::padded_payload;
+
+    const EIGHT_AM_RECORD: [u8; 12] = [
+        0x26, 0x11, 0x29, 32, 1, 3, 0xE8, 0x03, 0x64, 0x00, 0x46, 0x00,
+    ];
+
+    fn record_frame(index: u8, count: u8) -> Payload {
+        let mut payload = padded_payload(&EIGHT_AM_RECORD);
+        payload[4] = index;
+        payload[5] = count;
+        payload
+    }
+
+    #[test]
+    fn builds_the_documented_request_for_today() {
+        assert_eq!(
+            steps_request(0),
+            vec![
+                0x43, 0x00, 0x0F, 0x00, 0x5F, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xB1
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_ff_as_no_data() {
+        assert_eq!(
+            decode_step_frame(&padded_payload(&[0xFF])),
+            Ok(StepFrame::NoData)
+        );
+    }
+
+    #[test]
+    fn reads_f0_as_the_header() {
+        assert_eq!(
+            decode_step_frame(&padded_payload(&[0xF0, 0x26])),
+            Ok(StepFrame::Header)
+        );
+    }
+
+    #[test]
+    fn decodes_a_quarter_hour_record() {
+        assert_eq!(
+            decode_step_frame(&record_frame(1, 3)),
+            Ok(StepFrame::Record {
+                record: StepRecord {
+                    date: LocalDate {
+                        year: 2026,
+                        month: 11,
+                        day: 29
+                    },
+                    starts_at: MinuteOfDay(480),
+                    steps: 100,
+                    calories: 1_000,
+                    distance: 70,
+                },
+                is_last: false
+            })
+        );
+    }
+
+    #[test]
+    fn marks_the_record_whose_index_is_count_minus_one_as_last() {
+        let frame = decode_step_frame(&record_frame(2, 3));
+
+        assert!(matches!(frame, Ok(StepFrame::Record { is_last: true, .. })));
+    }
+
+    #[test]
+    fn rejects_a_quarter_hour_index_past_95() {
+        let mut payload = record_frame(1, 3);
+        payload[3] = 96;
+
+        assert_eq!(
+            decode_step_frame(&payload),
+            Err(Error::InvalidTimeIndex { index: 96 })
+        );
+    }
+
+    #[test]
+    fn rejects_a_date_that_is_not_bcd() {
+        let mut payload = record_frame(1, 3);
+        payload[1] = 0x1A;
+
+        assert_eq!(
+            decode_step_frame(&payload),
+            Err(Error::InvalidBcd { byte: 0x1A })
+        );
+    }
+}
