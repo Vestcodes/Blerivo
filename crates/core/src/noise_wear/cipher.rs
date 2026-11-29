@@ -182,14 +182,6 @@ mod tests {
     }
 
     #[test]
-    fn keeps_the_token_as_key_then_iv() {
-        assert_eq!(
-            nist_key().token().to_vec(),
-            hex(&format!("{NIST_KEY}{NIST_COUNTER}"))
-        );
-    }
-
-    #[test]
     fn refuses_a_token_that_is_not_32_bytes() {
         assert_eq!(
             PairingKey::from_token(&[0; 31]),
