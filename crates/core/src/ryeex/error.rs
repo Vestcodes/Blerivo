@@ -18,6 +18,10 @@ pub enum Error {
     TransferRefused { code: AckCode },
     PayloadTooShort { length: usize },
     ChecksumMismatch { declared: u16, computed: u16 },
+    TokenLength { length: usize },
+    RegisterAnswerMismatch,
+    TickTooShort { length: usize },
+    LoginRejected,
     Protobuf(protobuf::Error),
     ValueOutOfRange { field: &'static str, value: u64 },
 }
@@ -65,6 +69,16 @@ impl fmt::Display for Error {
                 formatter,
                 "payload checksum {declared:#06x} does not match {computed:#06x}"
             ),
+            Error::TokenLength { length } => {
+                write!(formatter, "token has {length} bytes instead of 12")
+            }
+            Error::RegisterAnswerMismatch => {
+                write!(formatter, "register answer does not open to the token")
+            }
+            Error::TickTooShort { length } => {
+                write!(formatter, "login tick has {length} bytes, fewer than 4")
+            }
+            Error::LoginRejected => write!(formatter, "login ack does not open to the ack word"),
             Error::Protobuf(error) => write!(formatter, "malformed message: {error}"),
             Error::ValueOutOfRange { field, value } => {
                 write!(formatter, "{field} {value} is out of range")
