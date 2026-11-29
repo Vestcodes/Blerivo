@@ -70,7 +70,7 @@ pub fn get_battery_command() -> Vec<u8> {
     command(GET_BATTERY)
 }
 
-/// The current time and the UTC offset in quarter hours; the unexplained 12/24-hour flag is left out.
+/// The time and the UTC offset in quarter hours; the unexplained 12/24-hour flag is left out.
 pub fn set_time_command(now: UnixSeconds, offset: UtcOffset) -> Vec<u8> {
     let mut sewear = command(SET_SYSTEM_TIME);
     encode_bytes_field(

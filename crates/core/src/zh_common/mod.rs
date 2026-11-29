@@ -1,4 +1,4 @@
-//! What ZH Apricot and ZH Berry share: SEWear sub-messages with the same field numbers, and the sleep session.
+//! What ZH Apricot and ZH Berry share: SEWear sub-messages and the sleep session.
 
 mod error;
 mod sewear;
