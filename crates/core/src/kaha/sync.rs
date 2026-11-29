@@ -2,7 +2,9 @@ use std::collections::VecDeque;
 
 use super::Error;
 use super::frame::Frame;
-use super::heart_rate::{decode_heart_rate_history, heart_rate_history_request};
+use super::heart_rate::{
+    decode_blood_pressure_history, decode_heart_rate_history, heart_rate_history_request,
+};
 use super::history::{LAST_HOUR, OLDEST_DAY_OFFSET};
 use super::sleep::{decode_sleep_window, sleep_window_request, sleep_window_samples};
 use super::steps::{decode_five_minute_steps, five_minute_steps_request};
@@ -172,11 +174,7 @@ impl History {
                 SLOT_MINUTES,
             ),
             History::Sleep => sleep_window_samples(day, &decode_sleep_window(payload)?),
-            History::HeartRate => slot_samples(
-                day,
-                &decode_heart_rate_history(payload, FIRST_HOUR)?,
-                SLOT_MINUTES,
-            ),
+            History::HeartRate => Ok(heart_rate_and_blood_pressure(payload, day)?),
             History::SkinTemperature => slot_samples(
                 day,
                 &decode_skin_temperature_history(payload, FIRST_HOUR)?,
@@ -189,6 +187,24 @@ impl History {
         };
         Ok(samples?)
     }
+}
+
+/// One reply carries both; the vendor app cuts its blood pressure history from the heart-rate reply.
+fn heart_rate_and_blood_pressure(
+    payload: &[u8],
+    day: LocalDay,
+) -> Result<Vec<Sample>, SessionError> {
+    let mut samples = slot_samples(
+        day,
+        &decode_heart_rate_history(payload, FIRST_HOUR)?,
+        SLOT_MINUTES,
+    )?;
+    samples.extend(slot_samples(
+        day,
+        &decode_blood_pressure_history(payload, FIRST_HOUR)?,
+        SLOT_MINUTES,
+    )?);
+    Ok(samples)
 }
 
 /// A whole day from midnight, `days_ago` days back.

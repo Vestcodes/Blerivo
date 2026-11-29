@@ -13,7 +13,9 @@ mod vitals;
 
 pub use error::Error;
 pub use frame::{Frame, FrameReceiver, decode_frame, encode_frame};
-pub use heart_rate::{decode_heart_rate_history, heart_rate_history_request};
+pub use heart_rate::{
+    decode_blood_pressure_history, decode_heart_rate_history, heart_rate_history_request,
+};
 pub use session::{KahaSession, PhoneTypeCommand, SessionConfig};
 pub use sleep::{SleepSpan, decode_sleep_window, sleep_window_request, sleep_window_samples};
 pub use steps::{
