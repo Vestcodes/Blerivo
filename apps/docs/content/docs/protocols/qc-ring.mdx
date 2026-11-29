@@ -31,5 +31,6 @@ It takes only `settings` and `saved_state`.
 
 - Active energy comes from the same quarter-hour records as steps, converted from thousandths of a kilocalorie to joules, rounded once to the nearest joule.
 - Distance is not synced: the history does not state its unit.
+- Stress history is not synced: the ring's reply gives its interval as "named range, default 30; minutes inferred from the 48-a-day formatter" and never says where the first sample falls in the day, so the sample times are not settled. Stress is only read live.
 
 No platform limits are documented yet.
