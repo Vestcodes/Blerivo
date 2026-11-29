@@ -21,6 +21,7 @@ pub enum Error {
     MissingCharacteristic { contains: &'static str },
     BindRefused { outcome: BindOutcome },
     TransferSizeTooSmall { transfer_size: u32 },
+    ClockRejected { code: u8 },
 }
 
 impl fmt::Display for Error {
@@ -95,6 +96,12 @@ impl fmt::Display for Error {
                 formatter,
                 "transfer size {transfer_size} leaves no room for the packet header"
             ),
+            Error::ClockRejected { code } => {
+                write!(
+                    formatter,
+                    "the watch rejected the clock with result code {code}"
+                )
+            }
         }
     }
 }
