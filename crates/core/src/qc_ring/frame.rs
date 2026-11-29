@@ -15,6 +15,13 @@ pub struct CommandFrame {
     pub payload: Payload,
 }
 
+impl CommandFrame {
+    /// Replies are matched to the pending request by command byte.
+    pub fn answers(&self, request: &[u8]) -> bool {
+        request.first() == Some(&self.command)
+    }
+}
+
 /// `[command][payload, zero-padded to 14 bytes][8-bit sum of bytes 0 to 14]`.
 pub fn encode_command_frame(command: u8, payload: &[u8]) -> Result<Vec<u8>, Error> {
     if payload.len() > PAYLOAD_LENGTH {
@@ -119,6 +126,20 @@ mod tests {
             decode_command_frame(&reply).map(|frame| (frame.command, frame.is_error)),
             Ok((0x43, true))
         );
+    }
+
+    #[test]
+    fn answers_a_request_with_the_same_command_byte() {
+        let reply = decode_command_frame(&STEPS_TODAY).unwrap();
+
+        assert!(reply.answers(&[0x43, 0x01]));
+    }
+
+    #[test]
+    fn does_not_answer_a_request_with_another_command_byte() {
+        let reply = decode_command_frame(&STEPS_TODAY).unwrap();
+
+        assert!(!reply.answers(&[0x15]));
     }
 
     #[test]

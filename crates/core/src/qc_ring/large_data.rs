@@ -1,6 +1,7 @@
 use super::Error;
 
 const HEADER: u8 = 0xBC;
+const COMMAND_INDEX: usize = 1;
 const HEADER_LENGTH: usize = 6;
 const CRC_MODBUS_POLYNOMIAL: u16 = 0xA001;
 const CRC_MODBUS_INITIAL: u16 = 0xFFFF;
@@ -12,6 +13,13 @@ pub struct LargeDataFrame {
     pub command: u8,
     pub payload: Vec<u8>,
     pub checksum_matches: bool,
+}
+
+impl LargeDataFrame {
+    /// Replies are matched to the pending request by command byte.
+    pub fn answers(&self, request: &[u8]) -> bool {
+        request.get(COMMAND_INDEX) == Some(&self.command)
+    }
 }
 
 /// `[BC][command][payload length u16 LE][CRC-16/MODBUS of the payload u16 LE][payload]`.
@@ -38,7 +46,7 @@ pub fn decode_large_data_frame(bytes: &[u8]) -> Result<LargeDataFrame, Error> {
     let payload = &bytes[HEADER_LENGTH..];
     let declared_crc = u16::from_le_bytes([bytes[4], bytes[5]]);
     Ok(LargeDataFrame {
-        command: bytes[1],
+        command: bytes[COMMAND_INDEX],
         payload: payload.to_vec(),
         checksum_matches: declared_crc == crc_modbus(payload),
     })
@@ -137,6 +145,13 @@ mod tests {
                 checksum_matches: true
             })
         );
+    }
+
+    #[test]
+    fn answers_a_request_with_the_same_command_byte_after_the_header() {
+        let reply = decode_large_data_frame(&SEVEN_DAY_TEMPERATURE_REQUEST).unwrap();
+
+        assert!(reply.answers(&[0xBC, 0x25]));
     }
 
     #[test]
