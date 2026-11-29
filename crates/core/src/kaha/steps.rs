@@ -1,7 +1,6 @@
 use super::history::{FITNESS_CLASS, day_history_request, u16_slots};
 use super::{Error, encode_frame};
 use crate::readings::StepSample;
-use crate::time::MinuteOfDay;
 
 const GET_TODAY_STEPS: u8 = 0x00;
 const GET_FIVE_MINUTE_STEPS: u8 = 0x06;
@@ -50,6 +49,7 @@ pub fn decode_five_minute_steps(payload: &[u8], start_hour: u8) -> Result<Vec<St
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::MinuteOfDay;
 
     #[test]
     fn requests_todays_steps_with_class_01_command_00() {

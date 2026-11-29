@@ -7,6 +7,7 @@ mod history;
 mod session;
 mod sleep;
 mod steps;
+mod vitals;
 
 pub use error::Error;
 pub use frame::{Frame, FrameReceiver, decode_frame, encode_frame};
@@ -18,4 +19,8 @@ pub use sleep::{SleepSpan, decode_sleep_window, sleep_window_request, sleep_wind
 pub use steps::{
     TodaySteps, decode_five_minute_steps, decode_today_steps, five_minute_steps_request,
     today_steps_request,
+};
+pub use vitals::{
+    StressRecord, decode_skin_temperature_history, decode_spo2_history, decode_stress_history,
+    skin_temperature_history_request, spo2_history_request, stress_history_request,
 };
