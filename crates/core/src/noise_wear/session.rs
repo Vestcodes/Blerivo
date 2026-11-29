@@ -8,7 +8,9 @@ use super::{
     decode_device_status, decode_message, exchange_public_key, get_device_status, request_bind,
     sync_runtime, verify_token,
 };
-use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError, Uuid};
+use crate::session::{
+    Characteristic, Event, Progress, Request, SavedState, Session, SessionError, Uuid,
+};
 use crate::time::{LocalDateTime, UtcOffset};
 
 const PACKETS_UUID: u16 = 0xB901;
@@ -158,11 +160,6 @@ impl NoiseWearSession {
         }
     }
 
-    /// The key a first bind agreed, once the watch accepts the bind; store its `token()` for `Pairing::Reconnect`.
-    pub fn agreed_key(&self) -> Option<&PairingKey> {
-        self.agreed_key.as_ref()
-    }
-
     fn advance(&mut self, step: Step, event: Event) -> Advance {
         match (step, event) {
             (Step::Finished, _) => Ok((Step::Finished, finished())),
@@ -254,6 +251,10 @@ impl Session for NoiseWearSession {
         let (step, progress) = self.advance(step, event)?;
         self.step = step;
         Ok(progress)
+    }
+
+    fn saved_state(&self) -> Option<SavedState> {
+        self.agreed_key.as_ref().map(PairingKey::to_saved_state)
     }
 }
 
@@ -879,7 +880,10 @@ mod tests {
         let _ = converse(&mut session);
 
         assert_eq!(
-            session.agreed_key().map(|key| key.token().to_vec()),
+            session
+                .saved_state()
+                .and_then(|state| PairingKey::from_saved_state(&state).ok())
+                .map(|key| key.token().to_vec()),
             Some(hex(RFC_5903_SHARED_X))
         );
     }
