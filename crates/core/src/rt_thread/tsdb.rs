@@ -10,6 +10,9 @@ const QUERY: &str = "tsdb_query";
 const FOUND: i64 = 0;
 const ALL_RECORDS: i64 = -1;
 const SECONDS_PER_MINUTE: u32 = 60;
+const CALORIES_PER_KILOCALORIE: u32 = 1_000;
+const LOWEST_STRESS_SCORE: u8 = 1;
+const HIGHEST_STRESS_SCORE: u8 = 100;
 
 /// A time-series file the watch keeps under /data/share/system.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,7 +64,7 @@ pub struct TsdbPage {
     pub has_more: bool,
 }
 
-/// Steps, calories (small calories, 1000 to the kcal) and distance (metres, inferred) per minute.
+/// Steps, calories (small calories, 1000 to the kcal) and distance (metres) per minute.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MotionMinutes {
     pub first_minute: UnixSeconds,
@@ -275,17 +278,56 @@ pub fn decode_workout(record: &TsdbRecord) -> Result<WorkoutSummary, Error> {
     })
 }
 
-/// One step-count sample per minute.
+/// Per-minute steps, then distance in metres, then active energy in kilocalories (rounded half up).
 pub fn motion_samples(motion: &MotionMinutes) -> Vec<Sample> {
+    let steps = minute_samples(motion, &motion.steps, Measurement::StepCount);
+    let distance = minute_samples(motion, &motion.distance, |meters| Measurement::Distance {
+        meters,
+    });
+    let energy = minute_samples(motion, &motion.calories, |calories| {
+        Measurement::ActiveEnergy {
+            kilocalories: kilocalories_from(calories),
+        }
+    });
+    steps.chain(distance).chain(energy).collect()
+}
+
+fn minute_samples<'a>(
+    motion: &'a MotionMinutes,
+    values: &'a [u32],
+    measurement: impl Fn(u32) -> Measurement + 'a,
+) -> impl Iterator<Item = Sample> + 'a {
     (motion.first_minute.0..)
         .step_by(SECONDS_PER_MINUTE as usize)
-        .zip(&motion.steps)
-        .map(|(start, steps)| Sample {
+        .zip(values)
+        .map(move |(start, value)| Sample {
             start: UnixSeconds(start),
             end: UnixSeconds(start + SECONDS_PER_MINUTE),
-            measurement: Measurement::StepCount(*steps),
+            measurement: measurement(*value),
         })
-        .collect()
+}
+
+fn kilocalories_from(calories: u32) -> u32 {
+    let half = CALORIES_PER_KILOCALORIE / 2;
+    calories.saturating_add(half) / CALORIES_PER_KILOCALORIE
+}
+
+/// Scores 1 to 100 as instant samples; 0 means no reading and larger scores are not a score.
+pub fn stress_samples(records: &[TsdbRecord]) -> Result<Vec<Sample>, Error> {
+    let mut samples = Vec::new();
+    for record in records {
+        let reading = decode_stress(record)?;
+        if let Some(score) = scored(reading.score) {
+            samples.push(instant(reading.at, Measurement::Stress { score }));
+        }
+    }
+    Ok(samples)
+}
+
+fn scored(score: i64) -> Option<u8> {
+    u8::try_from(score)
+        .ok()
+        .filter(|score| (LOWEST_STRESS_SCORE..=HIGHEST_STRESS_SCORE).contains(score))
 }
 
 /// Heart-rate records as instant samples.
@@ -628,6 +670,100 @@ mod tests {
                 end: UnixSeconds(1_795_939_320),
                 measurement: Measurement::StepCount(12)
             }
+        );
+    }
+
+    fn motion_of(calories: Vec<u32>, distance: Vec<u32>) -> MotionMinutes {
+        MotionMinutes {
+            first_minute: AT_08_00,
+            steps: vec![10],
+            calories,
+            distance,
+        }
+    }
+
+    fn measurements(samples: Vec<Sample>) -> Vec<Measurement> {
+        samples
+            .into_iter()
+            .map(|sample| sample.measurement)
+            .collect()
+    }
+
+    #[test]
+    fn turns_motion_distance_into_meter_samples() {
+        let samples = motion_samples(&motion_of(vec![], vec![8, 0]));
+
+        assert_eq!(
+            samples[1],
+            Sample {
+                start: AT_08_00,
+                end: UnixSeconds(AT_08_00.0 + 60),
+                measurement: Measurement::Distance { meters: 8 }
+            }
+        );
+    }
+
+    #[test]
+    fn turns_motion_calories_into_kilocalories_rounded_half_up() {
+        let samples = motion_samples(&motion_of(vec![499, 500, 1_499, 1_500], vec![]));
+
+        assert_eq!(
+            measurements(samples)[1..],
+            [
+                Measurement::ActiveEnergy { kilocalories: 0 },
+                Measurement::ActiveEnergy { kilocalories: 1 },
+                Measurement::ActiveEnergy { kilocalories: 1 },
+                Measurement::ActiveEnergy { kilocalories: 2 },
+            ]
+        );
+    }
+
+    #[test]
+    fn keeps_the_largest_calorie_count_from_overflowing() {
+        let samples = motion_samples(&motion_of(vec![u32::MAX], vec![]));
+
+        assert_eq!(
+            samples[1].measurement,
+            Measurement::ActiveEnergy {
+                kilocalories: 4_294_967
+            }
+        );
+    }
+
+    fn stress_record(score: i64) -> TsdbRecord {
+        TsdbRecord {
+            at: AT_08_00,
+            value: json!({"score": score, "measureType": 1}),
+        }
+    }
+
+    #[test]
+    fn turns_stress_scores_into_instant_samples() {
+        assert_eq!(
+            stress_samples(&[stress_record(40)]),
+            Ok(vec![Sample {
+                start: AT_08_00,
+                end: AT_08_00,
+                measurement: Measurement::Stress { score: 40 }
+            }])
+        );
+    }
+
+    #[test]
+    fn skips_a_stress_score_of_zero_which_means_no_reading() {
+        assert_eq!(stress_samples(&[stress_record(0)]), Ok(vec![]));
+    }
+
+    #[test]
+    fn skips_a_stress_score_above_one_hundred() {
+        assert_eq!(stress_samples(&[stress_record(101)]), Ok(vec![]));
+    }
+
+    #[test]
+    fn keeps_a_stress_score_of_exactly_one_hundred() {
+        assert_eq!(
+            measurements(stress_samples(&[stress_record(100)]).unwrap_or_default()),
+            vec![Measurement::Stress { score: 100 }]
         );
     }
 

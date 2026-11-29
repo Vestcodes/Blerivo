@@ -4,7 +4,7 @@ use super::state::SyncCheckpoint;
 use super::{
     Error, TimeSeries, TsdbQuery, TsdbRecord, decode_motion, decode_sleep, decode_tsdb_count,
     decode_tsdb_page, heart_rate_samples, motion_samples, sleep_samples, spo2_samples,
-    tsdb_count_request, tsdb_query_request,
+    stress_samples, tsdb_count_request, tsdb_query_request,
 };
 use crate::readings::{InstantOutOfRange, Sample};
 use crate::time::{LocalDateTime, LocalDay, UnixSeconds, UtcOffset};
@@ -13,6 +13,7 @@ const MIDNIGHT: u32 = 0;
 const DAY_BEFORE: u16 = 1;
 const FIRST_INDEX: u32 = 0;
 const SLEEP_PAGE_SIZE: u32 = 5;
+const STRESS_PAGE_SIZE: u32 = 30;
 const KEPT_SLEEP_TYPE: i64 = 0;
 const EVENT_ID: &str = "00000000-0000-4000-8000-000000000000";
 
@@ -66,12 +67,20 @@ enum Fetch {
         series: DaySeries,
         index: u32,
     },
-    CountingSleep,
-    /// Pages of five sleep sessions until the counted ones are read.
-    SleepPage {
+    Counting(PagedSeries),
+    /// Pages of the series' size until the counted records are read.
+    Page {
+        series: PagedSeries,
         index: u32,
         count: u64,
     },
+}
+
+/// The series read page by page after a count, in the vendor's order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PagedSeries {
+    Stress,
+    Sleep,
 }
 
 /// The all-day series read whole, in the vendor's order.
@@ -95,14 +104,11 @@ impl HistorySync {
             Fetch::AllRecords { series, index } => {
                 self.records_query(packet_id, series.file(), index, None)
             }
-            Fetch::CountingSleep => tsdb_count_request(
-                packet_id,
-                TimeSeries::Sleep,
-                self.window.from,
-                self.window.to,
-            ),
-            Fetch::SleepPage { index, .. } => {
-                self.records_query(packet_id, TimeSeries::Sleep, index, Some(SLEEP_PAGE_SIZE))
+            Fetch::Counting(series) => {
+                tsdb_count_request(packet_id, series.file(), self.window.from, self.window.to)
+            }
+            Fetch::Page { series, index, .. } => {
+                self.records_query(packet_id, series.file(), index, Some(series.page_size()))
             }
         }
     }
@@ -111,8 +117,12 @@ impl HistorySync {
     pub(super) fn take(self, reply: &[u8]) -> Result<(Vec<Sample>, Option<HistorySync>), Error> {
         let (samples, next) = match self.fetch {
             Fetch::AllRecords { series, index } => take_records(series, index, reply)?,
-            Fetch::CountingSleep => (Vec::new(), first_sleep_page(reply)?),
-            Fetch::SleepPage { index, count } => take_sleep_page(index, count, reply)?,
+            Fetch::Counting(series) => (Vec::new(), first_page(series, reply)?),
+            Fetch::Page {
+                series,
+                index,
+                count,
+            } => take_page(series, index, count, reply)?,
         };
         Ok((samples, next.map(|fetch| HistorySync { fetch, ..self })))
     }
@@ -159,12 +169,43 @@ impl DaySeries {
         }
     }
 
-    /// Sleep follows the all-day series.
+    /// Stress follows the all-day series.
     fn next_fetch(self) -> Fetch {
         match self {
             DaySeries::Motion => DaySeries::HeartRate.first_fetch(),
             DaySeries::HeartRate => DaySeries::Spo2.first_fetch(),
-            DaySeries::Spo2 => Fetch::CountingSleep,
+            DaySeries::Spo2 => Fetch::Counting(PagedSeries::Stress),
+        }
+    }
+}
+
+impl PagedSeries {
+    fn file(self) -> TimeSeries {
+        match self {
+            PagedSeries::Stress => TimeSeries::Stress,
+            PagedSeries::Sleep => TimeSeries::Sleep,
+        }
+    }
+
+    fn page_size(self) -> u32 {
+        match self {
+            PagedSeries::Stress => STRESS_PAGE_SIZE,
+            PagedSeries::Sleep => SLEEP_PAGE_SIZE,
+        }
+    }
+
+    fn samples(self, records: &[TsdbRecord]) -> Result<Vec<Sample>, Error> {
+        match self {
+            PagedSeries::Stress => stress_samples(records),
+            PagedSeries::Sleep => kept_sleep_samples(records),
+        }
+    }
+
+    /// Sleep follows stress and ends the sync.
+    fn next_fetch(self) -> Option<Fetch> {
+        match self {
+            PagedSeries::Stress => Some(Fetch::Counting(PagedSeries::Sleep)),
+            PagedSeries::Sleep => None,
         }
     }
 }
@@ -198,17 +239,22 @@ fn step_samples(records: &[TsdbRecord]) -> Result<Vec<Sample>, Error> {
     Ok(samples)
 }
 
-/// No file and no sessions both end the sync.
-fn first_sleep_page(reply: &[u8]) -> Result<Option<Fetch>, Error> {
+/// No file and no records move on to the next series.
+fn first_page(series: PagedSeries, reply: &[u8]) -> Result<Option<Fetch>, Error> {
     let count = decode_tsdb_count(reply)?.unwrap_or_default();
-    Ok(sleep_page(FIRST_INDEX, count))
+    Ok(page(series, FIRST_INDEX, count).or_else(|| series.next_fetch()))
 }
 
-fn sleep_page(index: u32, count: u64) -> Option<Fetch> {
-    (u64::from(index) < count).then_some(Fetch::SleepPage { index, count })
+fn page(series: PagedSeries, index: u32, count: u64) -> Option<Fetch> {
+    (u64::from(index) < count).then_some(Fetch::Page {
+        series,
+        index,
+        count,
+    })
 }
 
-fn take_sleep_page(
+fn take_page(
+    series: PagedSeries,
     index: u32,
     count: u64,
     reply: &[u8],
@@ -217,9 +263,10 @@ fn take_sleep_page(
         .map(|page| page.records)
         .unwrap_or_default();
     let next = index
-        .checked_add(SLEEP_PAGE_SIZE)
-        .and_then(|next_index| sleep_page(next_index, count));
-    Ok((kept_sleep_samples(&records)?, next))
+        .checked_add(series.page_size())
+        .and_then(|next_index| page(series, next_index, count))
+        .or_else(|| series.next_fetch());
+    Ok((series.samples(&records)?, next))
 }
 
 /// The vendor keeps type 0 sessions only and never reads the others.
@@ -279,7 +326,7 @@ mod tests {
         ])
     }
 
-    fn sleep_count(count: i64) -> Vec<u8> {
+    fn record_count(count: i64) -> Vec<u8> {
         encode_ubjson(&Ubjson::object(vec![
             ("result", Ubjson::Integer(0)),
             ("count", Ubjson::Integer(count)),
@@ -338,18 +385,115 @@ mod tests {
     }
 
     #[test]
+    fn counts_stress_after_the_last_spo2_page() {
+        assert_eq!(
+            next_fetch(DaySeries::Spo2.first_fetch(), &page(Vec::new(), false)),
+            Ok(Some(Fetch::Counting(PagedSeries::Stress)))
+        );
+    }
+
+    #[test]
+    fn pages_stress_thirty_records_at_a_time() {
+        let fetch = Fetch::Counting(PagedSeries::Stress);
+
+        assert_eq!(
+            next_fetch(fetch, &record_count(31)),
+            Ok(Some(Fetch::Page {
+                series: PagedSeries::Stress,
+                index: 0,
+                count: 31
+            }))
+        );
+    }
+
+    #[test]
+    fn asks_the_next_stress_page_from_index_thirty() {
+        let fetch = Fetch::Page {
+            series: PagedSeries::Stress,
+            index: 0,
+            count: 31,
+        };
+
+        assert_eq!(
+            next_fetch(fetch, &page(Vec::new(), false)),
+            Ok(Some(Fetch::Page {
+                series: PagedSeries::Stress,
+                index: 30,
+                count: 31
+            }))
+        );
+    }
+
+    #[test]
+    fn counts_sleep_after_the_last_stress_page() {
+        let fetch = Fetch::Page {
+            series: PagedSeries::Stress,
+            index: 30,
+            count: 31,
+        };
+
+        assert_eq!(
+            next_fetch(fetch, &page(Vec::new(), false)),
+            Ok(Some(Fetch::Counting(PagedSeries::Sleep)))
+        );
+    }
+
+    #[test]
+    fn counts_sleep_when_no_stress_is_counted() {
+        assert_eq!(
+            next_fetch(Fetch::Counting(PagedSeries::Stress), &record_count(0)),
+            Ok(Some(Fetch::Counting(PagedSeries::Sleep)))
+        );
+    }
+
+    #[test]
+    fn counts_sleep_when_the_stress_file_is_missing() {
+        assert_eq!(
+            next_fetch(Fetch::Counting(PagedSeries::Stress), &missing_file()),
+            Ok(Some(Fetch::Counting(PagedSeries::Sleep)))
+        );
+    }
+
+    #[test]
+    fn keeps_the_stress_scores_of_a_page() {
+        let records = vec![
+            record(1_795_924_800, r#"{"score": 40, "measureType": 1}"#),
+            record(1_795_925_700, r#"{"score": 0, "measureType": 1}"#),
+        ];
+        let page_fetch = Fetch::Page {
+            series: PagedSeries::Stress,
+            index: 0,
+            count: 2,
+        };
+
+        assert_eq!(
+            sync(page_fetch)
+                .take(&page(records, false))
+                .map(|(samples, _)| samples.len()),
+            Ok(1)
+        );
+    }
+
+    #[test]
     fn ends_when_no_sleep_is_counted() {
-        assert_eq!(next_fetch(Fetch::CountingSleep, &sleep_count(0)), Ok(None));
+        assert_eq!(
+            next_fetch(Fetch::Counting(PagedSeries::Sleep), &record_count(0)),
+            Ok(None)
+        );
     }
 
     #[test]
     fn ends_when_the_sleep_file_is_missing() {
-        assert_eq!(next_fetch(Fetch::CountingSleep, &missing_file()), Ok(None));
+        assert_eq!(
+            next_fetch(Fetch::Counting(PagedSeries::Sleep), &missing_file()),
+            Ok(None)
+        );
     }
 
     #[test]
     fn ends_after_the_page_that_reaches_the_count() {
-        let fetch = Fetch::SleepPage {
+        let fetch = Fetch::Page {
+            series: PagedSeries::Sleep,
             index: 5,
             count: 10,
         };
@@ -360,7 +504,12 @@ mod tests {
     #[test]
     fn rejects_a_kept_sleep_session_without_its_start() {
         let records = vec![record(1_795_897_200, r#"{"type": 0}"#)];
-        let taken = sync(Fetch::SleepPage { index: 0, count: 1 }).take(&page(records, false));
+        let taken = sync(Fetch::Page {
+            series: PagedSeries::Sleep,
+            index: 0,
+            count: 1,
+        })
+        .take(&page(records, false));
 
         assert_eq!(
             taken.err(),
