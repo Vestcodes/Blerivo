@@ -1,8 +1,18 @@
 use super::Error;
-use super::frame::{Frame, REPORT_COMMAND};
+use super::daily::{
+    DailySteps, HeartRateDay, SleepNight, decode_daily_steps, decode_heart_rate_day,
+    decode_sleep_night,
+};
+use super::frame::{
+    BLOOD_PRESSURE_KEY, Frame, HEART_RATE_KEY, REPORT_COMMAND, SLEEP_KEY, STEPS_KEY,
+};
 use super::session::{
     BasicParameters, BindAnswer, DeviceAnswer, SettingResult, decode_basic_parameters,
     decode_bind_answer, decode_device_answer, decode_setting_result, decode_sync_status,
+};
+use super::stored::{
+    BloodPressureReading, Spo2Reading, StressReading, TemperatureReading, decode_blood_pressure,
+    decode_spo2, decode_stress, decode_temperature,
 };
 
 const SYNC_COMPLETE_KEY: u8 = 0x04;
@@ -10,6 +20,9 @@ const SYNC_STATUS_KEY: u8 = 0x0F;
 const BASIC_PARAMETERS_KEY: u8 = 0x31;
 const UNBIND_KEY: u8 = 0x33;
 const BIND_ANSWER_KEY: u8 = 0x34;
+const SPO2_KEY: u8 = 0x27;
+const TEMPERATURE_KEY: u8 = 0x28;
+const STRESS_KEY: u8 = 0x38;
 const SETTING_RESULT_KEY: u8 = 0x42;
 const DEVICE_ANSWER_KEY: u8 = 0xAC;
 
@@ -23,6 +36,13 @@ pub enum Report {
     SettingResult(SettingResult),
     SyncStatus { succeeded: bool },
     SyncComplete,
+    Steps(DailySteps),
+    Sleep(SleepNight),
+    HeartRate(HeartRateDay),
+    BloodPressure(Vec<BloodPressureReading>),
+    Spo2(Vec<Spo2Reading>),
+    Temperature(Vec<TemperatureReading>),
+    Stress(Vec<StressReading>),
 }
 
 pub fn decode_report(frame: &Frame) -> Result<Report, Error> {
@@ -40,6 +60,13 @@ pub fn decode_report(frame: &Frame) -> Result<Report, Error> {
             decode_sync_status(value).map(|succeeded| Report::SyncStatus { succeeded })
         }
         SYNC_COMPLETE_KEY => Ok(Report::SyncComplete),
+        STEPS_KEY => decode_daily_steps(value).map(Report::Steps),
+        SLEEP_KEY => decode_sleep_night(value).map(Report::Sleep),
+        HEART_RATE_KEY => decode_heart_rate_day(value).map(Report::HeartRate),
+        BLOOD_PRESSURE_KEY => decode_blood_pressure(value).map(Report::BloodPressure),
+        SPO2_KEY => decode_spo2(value).map(Report::Spo2),
+        TEMPERATURE_KEY => decode_temperature(value).map(Report::Temperature),
+        STRESS_KEY => decode_stress(value).map(Report::Stress),
         _ => Err(unsupported(frame)),
     }
 }
@@ -49,6 +76,16 @@ fn unsupported(frame: &Frame) -> Error {
         command: frame.command,
         key: frame.key,
     }
+}
+
+/// `length` bytes from `start`, which the value must hold.
+pub(super) fn value_range(value: &[u8], start: usize, length: usize) -> Result<&[u8], Error> {
+    value
+        .get(start..start + length)
+        .ok_or(Error::ValueTooShort {
+            length: value.len(),
+            minimum: start + length,
+        })
 }
 
 /// The first `LENGTH` bytes of a value, which must have at least that many.
@@ -109,6 +146,59 @@ mod tests {
             decode_report(&report(0x0F, &[0x01])),
             Ok(Report::SyncStatus { succeeded: true })
         );
+    }
+
+    #[test]
+    fn routes_daily_steps_by_their_key() {
+        let decoded = decode_report(&report(0x02, &[0x35, 0x7C, 0x00, 0x00]));
+
+        assert!(matches!(decoded, Ok(Report::Steps(_))));
+    }
+
+    #[test]
+    fn routes_a_sleep_night_by_its_key() {
+        let decoded = decode_report(&report(0x03, &[0x35, 0x7C, 0x00]));
+
+        assert!(matches!(decoded, Ok(Report::Sleep(_))));
+    }
+
+    #[test]
+    fn routes_a_heart_rate_day_by_its_key() {
+        let mut value = vec![0x35, 0x7C, 0x00, 0x00];
+        value.extend([0; 288]);
+
+        assert!(matches!(
+            decode_report(&report(0x0D, &value)),
+            Ok(Report::HeartRate(_))
+        ));
+    }
+
+    #[test]
+    fn routes_stored_blood_pressure_by_its_key() {
+        let decoded = decode_report(&report(0x10, &[0x00, 0x00, 0x00]));
+
+        assert!(matches!(decoded, Ok(Report::BloodPressure(_))));
+    }
+
+    #[test]
+    fn routes_stored_spo2_by_its_key() {
+        let decoded = decode_report(&report(0x27, &[0x00, 0x00, 0x00]));
+
+        assert!(matches!(decoded, Ok(Report::Spo2(_))));
+    }
+
+    #[test]
+    fn routes_stored_temperature_by_its_key() {
+        let decoded = decode_report(&report(0x28, &[0x00, 0x00, 0x00]));
+
+        assert!(matches!(decoded, Ok(Report::Temperature(_))));
+    }
+
+    #[test]
+    fn routes_stored_stress_by_its_key() {
+        let decoded = decode_report(&report(0x38, &[0x00, 0x00, 0x00]));
+
+        assert!(matches!(decoded, Ok(Report::Stress(_))));
     }
 
     #[test]

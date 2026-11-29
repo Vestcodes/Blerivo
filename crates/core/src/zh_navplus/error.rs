@@ -14,6 +14,7 @@ pub enum Error {
     ValueTooShort { length: usize, minimum: usize },
     UnknownBindAnswer { kind: u8, result: u8 },
     UnsupportedReport { command: u8, key: u8 },
+    InvalidDate { year: u16, month: u8, day: u8 },
 }
 
 impl fmt::Display for Error {
@@ -68,6 +69,9 @@ impl fmt::Display for Error {
             }
             Error::UnsupportedReport { command, key } => {
                 write!(formatter, "report {command:#04x}/{key:#04x} is not decoded")
+            }
+            Error::InvalidDate { year, month, day } => {
+                write!(formatter, "{year}-{month:02}-{day:02} is not a report date")
             }
         }
     }
