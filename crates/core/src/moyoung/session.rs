@@ -7,7 +7,7 @@ use super::device::{
 use super::frame::{Frame, FrameAssembler};
 use super::link::Link;
 use super::sync::{HistoryDays, HistorySync, PhoneClock};
-use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError};
+use crate::session::{Characteristic, Event, Progress, Request, SavedState, Session, SessionError};
 use crate::time::{LocalDateTime, UtcOffset};
 
 const SHORT_UUID_SHIFT: u32 = 96;
@@ -30,6 +30,7 @@ const SETTLE_AFTER_SUBSCRIBING_MS: u32 = 300;
 const REQUESTED_MTU: u16 = 512;
 const BIND_FUNCTION_BIT: u16 = 0x0800;
 const UTC: UtcOffset = UtcOffset { minutes: 0 };
+const MILLISECONDS_PER_SECOND: u64 = 1_000;
 
 /// What the phone knows before it connects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,7 +39,7 @@ pub struct SessionConfig {
     pub now: LocalDateTime,
     /// The offset in force now; the vendor app sends its offset without daylight saving as the time zone.
     pub offset: UtcOffset,
-    /// The id saved when the watch was first bound.
+    /// The id saved when the watch was first bound, read back with `BindId::from_saved_state`.
     pub bind_id: Option<BindId>,
     /// The function bits of the watch's FEEA advertisement, as `identify::parse_moyoung` reads them.
     pub function_bits: Option<u16>,
@@ -46,12 +47,26 @@ pub struct SessionConfig {
 }
 
 impl SessionConfig {
-    /// The vendor app binds only when the watch advertises function bit 0x0800 and it holds a bind id.
-    fn bind_id_to_send(&self) -> Option<BindId> {
+    /// The vendor app binds only when the watch advertises function bit 0x0800; a first bind takes the current time.
+    fn bind_id_to_send(&self) -> Result<Option<BindId>, Error> {
         let watch_asks = self
             .function_bits
             .is_some_and(|bits| bits & BIND_FUNCTION_BIT != 0);
-        self.bind_id.filter(|_| watch_asks)
+        match (watch_asks, self.bind_id) {
+            (false, _) => Ok(None),
+            (true, Some(id)) => Ok(Some(id)),
+            (true, None) => self.first_bind_id().map(Some),
+        }
+    }
+
+    fn first_bind_id(&self) -> Result<BindId, Error> {
+        let seconds = self
+            .now
+            .instant(self.offset)
+            .ok_or(Error::ClockOutOfRange)?;
+        Ok(BindId::from_bind_time(
+            u64::from(seconds.0) * MILLISECONDS_PER_SECOND,
+        ))
     }
 
     fn wall_clock(&self) -> Result<WallClockSeconds, Error> {
@@ -72,13 +87,14 @@ pub struct MoyoungSession {
     config: SessionConfig,
     replies: FrameAssembler,
     step: Step,
+    bound_id: Option<BindId>,
 }
 
 enum Step {
     AwaitingServices,
     IdentifyingProtocol(Link),
     ExchangingMtu(Link),
-    Binding(Link),
+    Binding(Link, BindId),
     Syncing(Link, HistorySync),
     Finished,
 }
@@ -91,6 +107,7 @@ impl MoyoungSession {
             config,
             replies: FrameAssembler::default(),
             step: Step::AwaitingServices,
+            bound_id: None,
         }
     }
 
@@ -156,8 +173,11 @@ impl MoyoungSession {
     }
 
     fn bind_or_set_clock(&self, link: Link) -> Advance {
-        match self.config.bind_id_to_send() {
-            Some(id) => Ok((Step::Binding(link), requesting(link.send(bind_command(id))))),
+        match self.config.bind_id_to_send()? {
+            Some(id) => Ok((
+                Step::Binding(link, id),
+                requesting(link.send(bind_command(id))),
+            )),
             None => self.set_clock_then_sync(link),
         }
     }
@@ -183,8 +203,8 @@ impl MoyoungSession {
             Step::IdentifyingProtocol(link) if frame.answers(&protocol_version_request()) => {
                 self.identified_by_reply(link, frame)
             }
-            Step::Binding(link) if is_bind_state(frame) => {
-                self.bound(link, decode_bind_state(&frame.payload)?)
+            Step::Binding(link, id) if is_bind_state(frame) => {
+                self.bound(link, id, decode_bind_state(&frame.payload)?)
             }
             Step::Syncing(link, history) => take_history_reply(link, history, frame),
             step => unchanged(step),
@@ -199,11 +219,14 @@ impl MoyoungSession {
     }
 
     /// The vendor app takes no action on a bind state it does not know.
-    fn bound(&self, link: Link, state: BindState) -> Advance {
+    fn bound(&mut self, link: Link, id: BindId, state: BindState) -> Advance {
         match state {
-            BindState::Bound => self.set_clock_then_sync(link),
+            BindState::Bound => {
+                self.bound_id = Some(id);
+                self.set_clock_then_sync(link)
+            }
             BindState::Refused => Err(Error::BindRefused.into()),
-            BindState::Unknown(_) => unchanged(Step::Binding(link)),
+            BindState::Unknown(_) => unchanged(Step::Binding(link, id)),
         }
     }
 }
@@ -214,6 +237,10 @@ impl Session for MoyoungSession {
         let (step, progress) = self.advance(step, event)?;
         self.step = step;
         Ok(progress)
+    }
+
+    fn saved_state(&self) -> Option<SavedState> {
+        self.bound_id.map(BindId::to_saved_state)
     }
 }
 
@@ -464,10 +491,31 @@ mod tests {
     }
 
     #[test]
-    fn sets_the_clock_without_binding_when_no_id_is_stored() {
+    fn binds_with_the_current_time_when_no_id_is_stored() {
         let (_, progress) = session_after_mtu(BINDING_WATCH);
 
-        assert_eq!(first_write(&progress), Some(SET_TIME_AFTER_MTU.as_slice()));
+        assert_eq!(
+            first_write(&progress).map(|frame| frame[frame.len() - 6..].to_vec()),
+            Some(vec![0x01, 0xA2, 0x25, 0x91, 0x29, 0x40])
+        );
+    }
+
+    #[test]
+    fn keeps_no_state_before_the_watch_accepts_the_bind() {
+        let (session, _) = session_after_mtu(BINDING_WATCH);
+
+        assert_eq!(session.saved_state(), None);
+    }
+
+    #[test]
+    fn saves_the_bind_id_once_the_watch_accepts_it() {
+        let (mut session, _) = session_after_mtu(BINDING_WATCH);
+        let _ = session.handle(notified(&[0xFE, 0xEA, 0x10, 0x07, 0x87, 0x04, 0x01]));
+
+        assert_eq!(
+            session.saved_state(),
+            Some(SavedState(vec![0x01, 0x01, 0xA2, 0x25, 0x91, 0x29, 0x40]))
+        );
     }
 
     #[test]
