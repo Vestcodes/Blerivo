@@ -3,6 +3,7 @@
 mod error;
 mod history;
 mod packet;
+mod records;
 mod sewear;
 
 pub use error::Error;
@@ -13,6 +14,9 @@ pub use history::{
 pub use packet::{
     ControlFrame, DEFAULT_PACKET_SIZE, READY_FRAME, RECEIVED_FRAME, TransferEvent,
     TransferReceiver, command_writes, decode_control_frame,
+};
+pub use records::{
+    DailyActivity, FitnessRecord, HeartRateDay, SleepSession, SleepSpan, decode_fitness_record,
 };
 pub use sewear::{
     BatteryStatus, ChargeState, decode_battery, decode_binding_status, get_battery_command,
