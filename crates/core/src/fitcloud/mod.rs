@@ -5,12 +5,14 @@ mod clock;
 mod device;
 mod error;
 mod frame;
+mod history;
 mod live;
 mod packet;
+mod records;
 mod session;
 
 pub use cipher::{MacAddress, SequenceId, SessionKey, UserId};
-pub use clock::set_time_request;
+pub use clock::{RecordTime, set_time_request};
 pub use device::{
     BatteryStatus, DeviceInfo, Feature, battery_request, config_request, decode_battery,
     decode_battery_message, decode_device_info, extra_firmware_request,
@@ -20,11 +22,21 @@ pub use frame::{
     BatchSize, DataFrame, FrameReceiver, Plain, Protection, Received, ack_frame, decode_frame,
     error_ack_frame, frame_writes,
 };
+pub use history::{
+    HistoryReceiver, SyncType, TodayTotals, decode_heart_rate_list, decode_sync_size,
+    decode_today_totals, exit_sleep_request, heart_rate_list_request, sync_accepted_request,
+    sync_rejected_request, sync_request, sync_size_request, today_totals_request,
+};
 pub use live::{
     HealthTypes, LiveReading, decode_live_reading, live_measurement_request,
     stop_live_measurement_request,
 };
 pub use packet::{Packet, decode_packets, encode_packet};
+pub use records::{
+    HeartRateRecord, MeasuredValue, SleepChange, SleepSlot, Spo2Record, StepLayout, StepRecord,
+    decode_heart_rate_history, decode_measured_history, decode_sleep_history, decode_spo2_history,
+    decode_step_history, decode_timed_sleep_history,
+};
 pub use session::{
     Sex, UserProfile, bind_request, decode_bind_result, decode_login_result, decode_unbind_result,
     login_request, sdk_functions_request, unbind_request, user_profile_request,

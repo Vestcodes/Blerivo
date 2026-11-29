@@ -44,6 +44,15 @@ pub enum Error {
     NotDeviceInfo {
         sub_type: u8,
     },
+    InvalidRecordLength {
+        length: usize,
+        record_length: usize,
+    },
+    TransferNotStarted,
+    TransferLengthMismatch {
+        declared: u32,
+        received: usize,
+    },
 }
 
 impl fmt::Display for Error {
@@ -99,6 +108,20 @@ impl fmt::Display for Error {
             Error::NotDeviceInfo { sub_type } => write!(
                 formatter,
                 "config reply starts with {sub_type:#04x}, not device info"
+            ),
+            Error::InvalidRecordLength {
+                length,
+                record_length,
+            } => write!(
+                formatter,
+                "{length} bytes are not whole {record_length}-byte records"
+            ),
+            Error::TransferNotStarted => {
+                write!(formatter, "history data arrived before the transfer start")
+            }
+            Error::TransferLengthMismatch { declared, received } => write!(
+                formatter,
+                "transfer declares {declared} bytes but {received} arrived"
             ),
         }
     }
