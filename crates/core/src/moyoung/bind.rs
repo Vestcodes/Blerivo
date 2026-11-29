@@ -1,7 +1,8 @@
-use super::{Error, encode_frame};
+use super::{Error, Frame, encode_frame};
 
 const BIND_COMMAND: u8 = 0x77;
 const BIND_SUBCOMMAND: u8 = 0x04;
+const BIND_STATE_COMMAND: u8 = 0x87;
 const BOUND_VIBRATION_COMMAND: u8 = 0x53;
 const BOUND_VIBRATION: u8 = 0x0C;
 const REMOVE_BOND_COMMAND: u8 = 0xF8;
@@ -37,6 +38,11 @@ pub fn bind_command(id: BindId) -> Vec<u8> {
     let mut payload = vec![BIND_SUBCOMMAND];
     payload.extend_from_slice(&id.0);
     encode_frame(BIND_COMMAND, &payload).expect("a bind payload always fits a frame")
+}
+
+/// 0x87 also carries drink-water, max-heart-rate and hand-wash settings; only sub-code 4 is the bind state.
+pub fn is_bind_state(frame: &Frame) -> bool {
+    frame.command == BIND_STATE_COMMAND && frame.payload.first() == Some(&BIND_SUBCOMMAND)
 }
 
 /// Decodes a 0x87 04 reply; on a refusal the vendor app forgets the watch.
@@ -89,6 +95,36 @@ mod tests {
         let id = BindId::from_bind_time(0x0123_4567_89AB_CDEF);
 
         assert_eq!(id, BindId([0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF]));
+    }
+
+    #[test]
+    fn recognises_a_0x87_04_frame_as_the_bind_state() {
+        let frame = Frame {
+            command: 0x87,
+            payload: vec![0x04, 0x01],
+        };
+
+        assert!(is_bind_state(&frame));
+    }
+
+    #[test]
+    fn does_not_take_a_0x87_setting_for_the_bind_state() {
+        let drink_water_setting = Frame {
+            command: 0x87,
+            payload: vec![0x01, 0x01],
+        };
+
+        assert!(!is_bind_state(&drink_water_setting));
+    }
+
+    #[test]
+    fn does_not_take_the_0x77_pending_reply_for_the_bind_state() {
+        let pending = Frame {
+            command: 0x77,
+            payload: vec![0x04, 0xFF],
+        };
+
+        assert!(!is_bind_state(&pending));
     }
 
     #[test]

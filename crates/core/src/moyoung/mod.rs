@@ -25,7 +25,7 @@ mod vitals;
 mod workouts;
 
 pub use bind::{
-    BindId, BindState, bind_command, bound_vibration_command, decode_bind_state,
+    BindId, BindState, bind_command, bound_vibration_command, decode_bind_state, is_bind_state,
     remove_bond_command,
 };
 pub use blood_pressure::{
@@ -55,7 +55,7 @@ pub use ecg::{
     ecg_start_command, ecg_stop_command, stored_ecg_request,
 };
 pub use error::Error;
-pub use frame::{Frame, FrameAssembler, decode_frame, encode_frame};
+pub use frame::{Frame, FrameAssembler, decode_frame, encode_frame, mark_after_mtu_exchange};
 pub use heart_rate::{
     day_heart_rate_samples, day_heart_rates, decode_timed_heart_rate,
     decode_timing_heart_rate_setting, heart_rate_ring_request, ring_heart_rates,
