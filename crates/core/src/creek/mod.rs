@@ -8,7 +8,9 @@ mod health;
 mod link;
 mod live;
 mod records;
+mod samples;
 mod session;
+mod sync;
 
 pub use commands::{
     BINDING, Battery, BatteryStatus, BindOutcome, BindReply, CONNECT_STATUS, DEVICE, DeviceInfo,

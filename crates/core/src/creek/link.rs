@@ -8,12 +8,13 @@ const REPLIES_TEXT: &str = "0002";
 const UUID_HYPHEN_POSITIONS: [usize; 4] = [8, 13, 18, 23];
 const PACKET_SIZE_BEFORE_TRANSFER_SIZE: usize = 180;
 
-/// How messages reach the watch: the message counter and the packet size.
+/// How messages reach the watch: the message counter, the packet size, and the writes still running.
 pub(super) struct Link {
     commands: Characteristic,
     replies: Characteristic,
     sequence: Sequence,
     packet_size: usize,
+    unfinished_writes: usize,
 }
 
 impl Link {
@@ -24,6 +25,7 @@ impl Link {
             replies: find(characteristics, REPLIES_TEXT)?,
             sequence: Sequence::default(),
             packet_size: PACKET_SIZE_BEFORE_TRANSFER_SIZE,
+            unfinished_writes: 0,
         })
     }
 
@@ -33,6 +35,10 @@ impl Link {
 
     pub(super) fn carries_replies(&self, characteristic: Characteristic) -> bool {
         characteristic == self.replies
+    }
+
+    pub(super) fn writes_to(&self, characteristic: Characteristic) -> bool {
+        characteristic == self.commands
     }
 
     pub(super) fn with_transfer_size(self, transfer_size: u32) -> Result<Self, Error> {
@@ -50,7 +56,9 @@ impl Link {
     pub(super) fn send(&mut self, message: impl FnOnce(Sequence) -> Vec<u8>) -> Vec<Request> {
         let frame = message(self.sequence);
         self.sequence = self.sequence.next();
-        split_packets(&frame, self.packet_size)
+        let packets = split_packets(&frame, self.packet_size);
+        self.unfinished_writes += packets.len();
+        packets
             .into_iter()
             .map(|value| Request::Write {
                 characteristic: self.commands,
@@ -58,6 +66,14 @@ impl Link {
                 with_response: false,
             })
             .collect()
+    }
+
+    pub(super) fn written(&mut self) {
+        self.unfinished_writes = self.unfinished_writes.saturating_sub(1);
+    }
+
+    pub(super) fn is_idle(&self) -> bool {
+        self.unfinished_writes == 0
     }
 }
 

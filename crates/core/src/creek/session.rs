@@ -1,15 +1,20 @@
 use std::iter;
 
 use super::link::Link;
+use super::sync::{HealthSync, Taken};
 use super::{
-    BINDING, BindOutcome, CONNECT_STATUS, DEVICE, Error, Message, MessageAssembler, Sequence, TIME,
-    WatchTime, bind_request, decode_bind_reply, decode_transfer_size, device_info_request,
-    set_time_request, transfer_size_request,
+    BINDING, BindOutcome, CONNECT_STATUS, DEVICE, Error, HEALTH, HEALTH_SYNC, Message,
+    MessageAssembler, PendingSize, Sequence, SyncChunk, SyncType, TIME, WatchTime, bind_request,
+    decode_bind_reply, decode_health_support, decode_pending_size, decode_sync_chunk,
+    decode_transfer_size, device_info_request, health_support_request, pending_size_request,
+    set_time_request, sync_end_request, sync_start_request, transfer_size_request,
 };
+use crate::readings::Sample;
 use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError};
 use crate::time::{LocalDateTime, UtcOffset};
 
 const SUCCESS: u8 = 0;
+const NOTHING_PENDING: u32 = 0;
 
 /// The app's user id; the watch keeps the id it was bound with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,7 +31,8 @@ pub struct SessionConfig {
     pub user_id: UserId,
 }
 
-/// One Creek connect: bind, read the device info and transfer size, then set the clock.
+/// One Creek sync: bind, read the device info and transfer size, set the clock, then read heart rate, stress and
+/// activity history from its start.
 pub struct CreekSession {
     config: SessionConfig,
     replies: MessageAssembler,
@@ -44,6 +50,11 @@ enum Stage {
     ReadingDeviceInfo,
     ReadingTransferSize,
     SettingClock,
+    ReadingHealthSupport,
+    ReadingPendingSize(HealthSync),
+    Syncing(HealthSync),
+    /// The last END_SYNC has no documented reply, so the session ends once it is written.
+    Ending,
 }
 
 type Advance = Result<(Step, Progress), SessionError>;
@@ -77,12 +88,16 @@ impl CreekSession {
         Ok((Step::Linked(link, Stage::Binding), requesting(requests)))
     }
 
-    fn take_link_event(&mut self, link: Link, stage: Stage, event: Event) -> Advance {
+    fn take_link_event(&mut self, mut link: Link, stage: Stage, event: Event) -> Advance {
         match event {
             Event::Notified {
                 characteristic,
                 value,
             } if link.carries_replies(characteristic) => self.join_packet(link, stage, &value),
+            Event::Written(characteristic) if link.writes_to(characteristic) => {
+                link.written();
+                finish_once_ended(link, stage)
+            }
             _ => unchanged(Step::Linked(link, stage)),
         }
     }
@@ -108,7 +123,16 @@ impl CreekSession {
                 let transfer_size = decode_transfer_size(&message.payload)?;
                 self.set_clock(link.with_transfer_size(transfer_size)?)
             }
-            Stage::SettingClock if message.command == TIME => clock_set(message.code),
+            Stage::SettingClock if message.command == TIME => clock_set(link, message.code),
+            Stage::ReadingHealthSupport if message.command == HEALTH => {
+                self.read_pending_size(link, &decode_health_support(&message.payload)?)
+            }
+            Stage::ReadingPendingSize(history) if message.command == HEALTH => {
+                start_history(link, history, decode_pending_size(&message.payload)?)
+            }
+            Stage::Syncing(history) if message.command == HEALTH_SYNC => {
+                take_chunk(link, history, &decode_sync_chunk(&message.payload)?)
+            }
             stage => unchanged(Step::Linked(link, stage)),
         }
     }
@@ -121,6 +145,17 @@ impl CreekSession {
         };
         sending(link, Stage::SettingClock, |sequence| {
             set_time_request(sequence, time, self.config.offset)
+        })
+    }
+
+    /// Sends the offset of every history the session reads that the watch supports.
+    fn read_pending_size(&self, link: Link, supported: &[SyncType]) -> Advance {
+        let Some(history) = HealthSync::for_watch(supported, self.config.offset) else {
+            return Ok((Step::Finished, finished()));
+        };
+        let offsets = history.offsets();
+        sending(link, Stage::ReadingPendingSize(history), |sequence| {
+            pending_size_request(sequence, &offsets)
         })
     }
 }
@@ -151,11 +186,54 @@ fn bound(link: Link, outcome: BindOutcome) -> Advance {
 }
 
 /// The watch answers the clock with the header's result code alone; NoiseFit fails on anything but success.
-fn clock_set(code: u8) -> Advance {
+fn clock_set(link: Link, code: u8) -> Advance {
     if code == SUCCESS {
-        Ok((Step::Finished, finished()))
+        sending(link, Stage::ReadingHealthSupport, health_support_request)
     } else {
         Err(Error::ClockRejected { code }.into())
+    }
+}
+
+fn start_history(link: Link, history: HealthSync, pending: PendingSize) -> Advance {
+    if pending.total_bytes == NOTHING_PENDING {
+        return Ok((Step::Finished, finished()));
+    }
+    let start = history.current();
+    sending(link, Stage::Syncing(history), |sequence| {
+        sync_start_request(sequence, start)
+    })
+}
+
+/// A history ends with END_SYNC, which the next history's START_SYNC follows at once.
+fn take_chunk(mut link: Link, mut history: HealthSync, chunk: &SyncChunk) -> Advance {
+    match history.take(chunk)? {
+        None => unchanged(Step::Linked(link, Stage::Syncing(history))),
+        Some(Taken::Waiting(samples)) => Ok((
+            Step::Linked(link, Stage::Syncing(history)),
+            sampling(Vec::new(), samples),
+        )),
+        Some(Taken::Ended {
+            samples,
+            ended,
+            next,
+        }) => {
+            let mut requests = link.send(|sequence| sync_end_request(sequence, ended));
+            let stage = match next {
+                Some(next) => {
+                    requests.extend(link.send(|sequence| sync_start_request(sequence, next)));
+                    Stage::Syncing(history)
+                }
+                None => Stage::Ending,
+            };
+            Ok((Step::Linked(link, stage), sampling(requests, samples)))
+        }
+    }
+}
+
+fn finish_once_ended(link: Link, stage: Stage) -> Advance {
+    match stage {
+        Stage::Ending if link.is_idle() => Ok((Step::Finished, finished())),
+        stage => unchanged(Step::Linked(link, stage)),
     }
 }
 
@@ -175,6 +253,14 @@ fn requesting(requests: Vec<Request>) -> Progress {
     }
 }
 
+fn sampling(requests: Vec<Request>, samples: Vec<Sample>) -> Progress {
+    Progress {
+        requests,
+        samples,
+        ..Progress::default()
+    }
+}
+
 fn finished() -> Progress {
     Progress {
         finished: true,
@@ -185,7 +271,9 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::readings::Measurement;
     use crate::session::Uuid;
+    use crate::time::UnixSeconds;
 
     const CREEK_SERVICE: Uuid = Uuid::short(0x0FF0);
     const COMMANDS: Characteristic = Characteristic {
@@ -219,6 +307,83 @@ mod tests {
     const TRANSFER_SIZE: [u8; 17] = [
         0xC1, 0x02, 0x01, 0x01, 0x00, 0x22, 0x0F, 0x00, 0x00, 0x00, 0x00, 0x08, 0x01, 0x10, 0x17,
         0xAB, 0xCD,
+    ];
+    const SUPPORT_REQUEST: [u8; 13] = [
+        0xC1, 0x04, 0x01, 0x01, 0x00, 0x0E, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x08, 0x01,
+    ];
+    const PENDING_SIZE_REQUEST_START: [u8; 21] = [
+        0xC1, 0x05, 0x01, 0x01, 0x00, 0x0E, 0x1F, 0x00, 0x00, 0x00, 0x00, 0x08, 0x02, 0x12, 0x04,
+        0x08, 0x00, 0x10, 0x00, 0x12, 0x04,
+    ];
+    const PENDING_SIZE_REQUEST_END: [u8; 12] = [
+        0xC3, 0x05, 0x08, 0x01, 0x10, 0x00, 0x12, 0x04, 0x08, 0x05, 0x10, 0x00,
+    ];
+    const START_HEART_RATE: [u8; 17] = [
+        0xC1, 0x06, 0x01, 0x01, 0x01, 0x0E, 0x11, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x10, 0x00,
+        0x18, 0x00,
+    ];
+    const END_HEART_RATE: [u8; 17] = [
+        0xC1, 0x07, 0x01, 0x01, 0x01, 0x0E, 0x11, 0x00, 0x00, 0x00, 0x00, 0x08, 0x01, 0x10, 0x00,
+        0x18, 0x00,
+    ];
+    const START_STRESS: [u8; 17] = [
+        0xC1, 0x08, 0x01, 0x01, 0x01, 0x0E, 0x11, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x10, 0x01,
+        0x18, 0x00,
+    ];
+    const END_STRESS: [u8; 17] = [
+        0xC1, 0x09, 0x01, 0x01, 0x01, 0x0E, 0x11, 0x00, 0x00, 0x00, 0x00, 0x08, 0x01, 0x10, 0x01,
+        0x18, 0x00,
+    ];
+    const START_ACTIVITY: [u8; 17] = [
+        0xC1, 0x0A, 0x01, 0x01, 0x01, 0x0E, 0x11, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x10, 0x05,
+        0x18, 0x00,
+    ];
+    const END_ACTIVITY: [u8; 17] = [
+        0xC1, 0x0B, 0x01, 0x01, 0x01, 0x0E, 0x11, 0x00, 0x00, 0x00, 0x00, 0x08, 0x01, 0x10, 0x05,
+        0x18, 0x00,
+    ];
+    const HEART_RATE_STRESS_SPO2_SLEEP_ACTIVITY: [u8; 25] = [
+        0xC1, 0x04, 0x01, 0x01, 0x00, 0x0E, 0x17, 0x00, 0x00, 0x00, 0x00, 0x08, 0x01, 0x10, 0x01,
+        0x18, 0x01, 0x20, 0x01, 0x28, 0x01, 0x38, 0x01, 0xAB, 0xCD,
+    ];
+    const PENDING_128_BYTES: [u8; 18] = [
+        0xC1, 0x05, 0x01, 0x01, 0x00, 0x0E, 0x10, 0x00, 0x00, 0x00, 0x00, 0x08, 0x02, 0x10, 0x80,
+        0x01, 0xAB, 0xCD,
+    ];
+    const FIRST_HEART_RATE_CHUNK_START: [u8; 40] = [
+        0xC1, 0x06, 0x01, 0x01, 0x01, 0x0E, 0x45, 0x00, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x08, 0x00,
+        0x10, 0x00, 0x18, 0x00, 0x20, 0x2E, 0x28, 0x01, 0x01, 0x00, 0x1E, 0x00, 0x00, 0x00, 0xEA,
+        0x07, 0x0B, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x3C, 0x64, 0x0A,
+    ];
+    const FIRST_HEART_RATE_CHUNK_END: [u8; 33] = [
+        0xC3, 0x06, 0x00, 0x78, 0x14, 0x00, 0x8C, 0x05, 0x00, 0xA0, 0x01, 0x00, 0xB4, 0x00, 0x00,
+        0x08, 0x00, 0x00, 0x00, 0x48, 0x5A, 0x02, 0x00, 0x04, 0x00, 0x00, 0x00, 0x1E, 0x46, 0x3C,
+        0x48, 0xAB, 0xCD,
+    ];
+    const LAST_HEART_RATE_CHUNK: [u8; 45] = [
+        0xC1, 0x06, 0x01, 0x01, 0x01, 0x0E, 0x2B, 0x00, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x08, 0x00,
+        0x10, 0x00, 0x18, 0x00, 0x20, 0x14, 0x28, 0x00, 0x02, 0x01, 0x04, 0x00, 0x00, 0x00, 0xFF,
+        0x00, 0x2D, 0x50, 0x03, 0x00, 0x04, 0x00, 0x00, 0x00, 0x02, 0x1E, 0x01, 0x30, 0xAB, 0xCD,
+    ];
+    const LATE_HEART_RATE_CHUNK: [u8; 25] = [
+        0xC1, 0x07, 0x01, 0x01, 0x01, 0x0E, 0x17, 0x00, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x08, 0x00,
+        0x10, 0x00, 0x18, 0x00, 0x20, 0x00, 0x28, 0x00, 0xAB, 0xCD,
+    ];
+    const STRESS_CHUNK: [u8; 53] = [
+        0xC1, 0x08, 0x01, 0x01, 0x01, 0x0E, 0x33, 0x00, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x08, 0x00,
+        0x10, 0x01, 0x18, 0x00, 0x20, 0x1C, 0x28, 0x00, 0x01, 0x00, 0x0C, 0x00, 0x00, 0x00, 0xEA,
+        0x07, 0x0B, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x02, 0x00, 0x04, 0x00,
+        0x00, 0x00, 0x1E, 0x28, 0x0F, 0x37, 0xAB, 0xCD,
+    ];
+    const ACTIVITY_CHUNK: [u8; 119] = [
+        0xC1, 0x0A, 0x01, 0x01, 0x01, 0x0E, 0x75, 0x00, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x08, 0x00,
+        0x10, 0x05, 0x18, 0x00, 0x20, 0x58, 0x28, 0x00, 0x01, 0x00, 0x37, 0x00, 0x00, 0x00, 0xEA,
+        0x07, 0x0B, 0x1D, 0x00, 0x00, 0x5E, 0x01, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x14, 0x00,
+        0x00, 0x00, 0x1E, 0x00, 0x00, 0x00, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x01, 0x0F, 0x00, 0x02, 0x00, 0x1B, 0x00, 0x00, 0x00,
+        0x64, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x01, 0xFA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xAB, 0xCD,
     ];
     const DEVICE_INFO_REQUEST: [u8; 13] = [
         0xC1, 0x01, 0x01, 0x01, 0x00, 0x01, 0x0B, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -276,6 +441,12 @@ mod tests {
         ] {
             let _ = session.handle(notified(&reply));
         }
+        session
+    }
+
+    fn health_session() -> CreekSession {
+        let mut session = clock_setting_session();
+        let _ = session.handle(notified(&clock_reply(0)));
         session
     }
 
@@ -356,6 +527,35 @@ mod tests {
         assert_eq!(creek_error(result), Some(Error::ClockRejected { code: 3 }));
     }
 
+    #[test]
+    fn finishes_when_the_watch_supports_none_of_the_histories_read() {
+        let mut session = health_session();
+        let spo2_and_sleep_only = [
+            0xC1, 0x04, 0x01, 0x01, 0x00, 0x0E, 0x11, 0x00, 0x00, 0x00, 0x00, 0x08, 0x01, 0x20,
+            0x01, 0x28, 0x01, 0xAB, 0xCD,
+        ];
+
+        assert_eq!(
+            session.handle(notified(&spo2_and_sleep_only)).ok(),
+            Some(finished())
+        );
+    }
+
+    #[test]
+    fn finishes_when_no_history_is_pending() {
+        let mut session = health_session();
+        let _ = session.handle(notified(&HEART_RATE_STRESS_SPO2_SLEEP_ACTIVITY));
+        let nothing_pending = [
+            0xC1, 0x05, 0x01, 0x01, 0x00, 0x0E, 0x0F, 0x00, 0x00, 0x00, 0x00, 0x08, 0x02, 0x10,
+            0x00, 0xAB, 0xCD,
+        ];
+
+        assert_eq!(
+            session.handle(notified(&nothing_pending)).ok(),
+            Some(finished())
+        );
+    }
+
     fn conversation_events() -> Vec<(&'static str, Event)> {
         vec![
             (
@@ -399,6 +599,32 @@ mod tests {
             ("first clock packet written", Event::Written(COMMANDS)),
             ("last clock packet written", Event::Written(COMMANDS)),
             ("clock set", notified(&clock_reply(0))),
+            ("support inquiry written", Event::Written(COMMANDS)),
+            (
+                "supported histories",
+                notified(&HEART_RATE_STRESS_SPO2_SLEEP_ACTIVITY),
+            ),
+            ("pending size written", Event::Written(COMMANDS)),
+            ("pending size written", Event::Written(COMMANDS)),
+            ("pending size", notified(&PENDING_128_BYTES)),
+            ("heart rate start written", Event::Written(COMMANDS)),
+            (
+                "first heart rate chunk, first packet",
+                notified(&FIRST_HEART_RATE_CHUNK_START),
+            ),
+            (
+                "first heart rate chunk",
+                notified(&FIRST_HEART_RATE_CHUNK_END),
+            ),
+            ("last heart rate chunk", notified(&LAST_HEART_RATE_CHUNK)),
+            ("heart rate end written", Event::Written(COMMANDS)),
+            ("stress start written", Event::Written(COMMANDS)),
+            ("late heart rate chunk", notified(&LATE_HEART_RATE_CHUNK)),
+            ("stress chunk", notified(&STRESS_CHUNK)),
+            ("stress end written", Event::Written(COMMANDS)),
+            ("activity start written", Event::Written(COMMANDS)),
+            ("activity chunk", notified(&ACTIVITY_CHUNK)),
+            ("activity end written", Event::Written(COMMANDS)),
         ]
     }
 
@@ -486,6 +712,10 @@ mod tests {
             "late inquiry written",
             "first clock packet written",
             "last clock packet written",
+            "support inquiry written",
+            "first heart rate chunk, first packet",
+            "late heart rate chunk",
+            "stress end written",
         ];
 
         assert_eq!(
@@ -495,7 +725,82 @@ mod tests {
     }
 
     #[test]
-    fn conversation_finishes_without_samples_once_the_watch_acknowledges_the_clock() {
-        assert_eq!(progress_after("clock set"), Some(finished()));
+    fn conversation_asks_the_supported_histories_once_the_clock_is_set() {
+        assert_eq!(
+            progress_after("clock set").map(|progress| progress.requests),
+            Some(vec![write(&SUPPORT_REQUEST)])
+        );
+    }
+
+    #[test]
+    fn conversation_sends_the_start_offset_of_each_history_it_reads() {
+        assert_eq!(
+            progress_after("supported histories").map(|progress| progress.requests),
+            Some(vec![
+                write(&PENDING_SIZE_REQUEST_START),
+                write(&PENDING_SIZE_REQUEST_END),
+            ])
+        );
+    }
+
+    #[test]
+    fn conversation_ends_each_history_before_starting_the_next() {
+        let labels = [
+            "pending size",
+            "first heart rate chunk",
+            "last heart rate chunk",
+            "stress chunk",
+            "activity chunk",
+        ];
+
+        assert_eq!(
+            labels.map(|label| progress_after(label).map(|progress| progress.requests)),
+            [
+                Some(vec![write(&START_HEART_RATE)]),
+                Some(Vec::new()),
+                Some(vec![write(&END_HEART_RATE), write(&START_STRESS)]),
+                Some(vec![write(&END_STRESS), write(&START_ACTIVITY)]),
+                Some(vec![write(&END_ACTIVITY)]),
+            ]
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_once_the_last_end_sync_is_written() {
+        assert_eq!(progress_after("activity end written"), Some(finished()));
+    }
+
+    #[test]
+    fn conversation_turns_heart_rate_stress_and_activity_items_into_samples() {
+        let samples = converse().map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.samples)
+                .collect::<Vec<Sample>>()
+        });
+        let at = |seconds, measurement| Sample {
+            start: UnixSeconds(seconds),
+            end: UnixSeconds(seconds),
+            measurement,
+        };
+        let slot = |start: u32, steps| Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(start + 900),
+            measurement: Measurement::StepCount(steps),
+        };
+
+        assert_eq!(
+            samples,
+            Ok(vec![
+                at(1_795_890_630, Measurement::HeartRate { bpm: 70 }),
+                at(1_795_890_690, Measurement::HeartRate { bpm: 72 }),
+                at(1_795_890_990, Measurement::HeartRate { bpm: 80 }),
+                at(1_795_892_400, Measurement::Stress { score: 40 }),
+                at(1_795_893_300, Measurement::Stress { score: 55 }),
+                slot(1_795_890_600, 100),
+                slot(1_795_891_500, 0),
+                slot(1_795_892_400, 250),
+            ])
+        );
     }
 }
