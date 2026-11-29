@@ -15,6 +15,9 @@ pub enum Error {
     PayloadTooShort { length: usize, minimum: usize },
     UnexpectedSubcommand { subcommand: u8 },
     InvalidDay { day: u8 },
+    InvalidRecordIndex { index: u8 },
+    UnknownPacketType { code: u8 },
+    MissingStartPacket,
 }
 
 impl fmt::Display for Error {
@@ -64,6 +67,15 @@ impl fmt::Display for Error {
                 )
             }
             Error::InvalidDay { day } => write!(formatter, "day {day} is outside the stored days"),
+            Error::InvalidRecordIndex { index } => {
+                write!(formatter, "record {index} is not one of the stored records")
+            }
+            Error::UnknownPacketType { code } => {
+                write!(formatter, "packet type {code} is not documented")
+            }
+            Error::MissingStartPacket => {
+                write!(formatter, "packets do not begin with a start packet")
+            }
         }
     }
 }
