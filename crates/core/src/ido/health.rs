@@ -1,5 +1,5 @@
 use super::bytes::{byte_at, u16_at, u32_at};
-use super::{Error, LongFrame};
+use super::{Error, LongFrame, ShortFrame};
 
 /// Bytes per BLE write of a long frame: the vendor app never raises the default MTU.
 pub const LONG_FRAME_WRITE_LENGTH: usize = 20;
@@ -19,6 +19,9 @@ const ITEM_COUNT_OFFSET: usize = 5;
 const HAS_NEXT_OFFSET: usize = 13;
 const HEADER_LENGTH: usize = 14;
 const MORE_DAYS_PENDING: u8 = 1;
+const TRANSFER_ABORT_COMMAND: u8 = 0x34;
+const TRANSFER_ABORT_KEY: u8 = 0x02;
+const ABORT_STATUS_OFFSET: usize = 0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HealthDataType {
@@ -188,9 +191,20 @@ pub fn decode_health_reply(payload: &[u8]) -> Result<HealthReply, Error> {
     }
 }
 
+/// The status of a watch abort of the long-frame transfer, or `None` for any other short frame.
+pub fn transfer_abort_status(frame: &ShortFrame) -> Option<u8> {
+    let is_abort = frame.command == TRANSFER_ABORT_COMMAND && frame.key == TRANSFER_ABORT_KEY;
+    frame
+        .payload
+        .get(ABORT_STATUS_OFFSET)
+        .copied()
+        .filter(|_| is_abort)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ido::decode_short_frame;
 
     const SLEEP_TODAY: HealthQuery = HealthQuery {
         data_type: HealthDataType::Sleep,
@@ -308,6 +322,17 @@ mod tests {
                 length: 13,
                 needed: 14
             })
+        );
+    }
+
+    #[test]
+    fn reads_the_status_of_a_transfer_abort_only() {
+        let abort = decode_short_frame(&[0x34, 0x02, 0x05]);
+        let other = decode_short_frame(&[0x34, 0x01, 0x05]);
+
+        assert_eq!(
+            (transfer_abort_status(&abort), transfer_abort_status(&other)),
+            (Some(5), None)
         );
     }
 
