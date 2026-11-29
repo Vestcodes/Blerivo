@@ -18,6 +18,8 @@ pub enum Error {
     InvalidRecordIndex { index: u8 },
     UnknownPacketType { code: u8 },
     MissingStartPacket,
+    UnexpectedPayloadLength { length: usize, expected: usize },
+    UnknownVital { code: u8 },
 }
 
 impl fmt::Display for Error {
@@ -76,6 +78,10 @@ impl fmt::Display for Error {
             Error::MissingStartPacket => {
                 write!(formatter, "packets do not begin with a start packet")
             }
+            Error::UnexpectedPayloadLength { length, expected } => {
+                write!(formatter, "payload has {length} bytes, expected {expected}")
+            }
+            Error::UnknownVital { code } => write!(formatter, "vital {code} is not documented"),
         }
     }
 }

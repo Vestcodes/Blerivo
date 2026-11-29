@@ -1,6 +1,8 @@
 use std::ops::RangeInclusive;
 
-use super::parts::{DayPart, MinuteRing, decode_byte_part, join_day_parts, split_minute_ring};
+use super::parts::{
+    DayPart, MinuteRing, decode_byte_part, join_day_parts, part_request, split_minute_ring,
+};
 use super::{Error, encode_frame};
 use crate::readings::{HeartRateSample, InstantOutOfRange, Sample, slot_samples};
 use crate::time::{LocalDay, MinuteOfDay};
@@ -16,10 +18,7 @@ pub(super) const VALID_BPM: RangeInclusive<u8> = 40..=200;
 
 /// Parts 0 to 3 cover today and 4 to 7 yesterday.
 pub fn timed_heart_rate_request(index: u8) -> Result<Vec<u8>, Error> {
-    if index > LAST_PART_INDEX {
-        return Err(Error::InvalidPartIndex { index });
-    }
-    encode_frame(TIMED_HEART_RATE_COMMAND, &[index])
+    part_request(TIMED_HEART_RATE_COMMAND, index, LAST_PART_INDEX)
 }
 
 /// A part of the 0x35 scheduled or 0x36 24-hour heart rates; `None` marks a slot without a reading.
@@ -44,10 +43,7 @@ pub fn day_heart_rate_samples(
 
 /// Part 0 to 19 of the last 24 hours of 1-minute heart rates.
 pub fn heart_rate_ring_request(index: u8) -> Result<Vec<u8>, Error> {
-    if index > LAST_RING_PART_INDEX {
-        return Err(Error::InvalidPartIndex { index });
-    }
-    encode_frame(HEART_RATE_RING_COMMAND, &[index])
+    part_request(HEART_RATE_RING_COMMAND, index, LAST_RING_PART_INDEX)
 }
 
 /// Splits the joined ring at the current local minute `now`.

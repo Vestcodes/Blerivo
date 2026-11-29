@@ -1,8 +1,10 @@
 //! Moyoung V2, the white-label platform behind many Fire-Boltt, Noise, Boult and Zebronics watches.
 
 mod bind;
+mod blood_pressure;
 mod categories;
 mod clock;
+mod continuous;
 mod device;
 mod dynamic;
 mod error;
@@ -17,10 +19,15 @@ mod settings;
 mod sleep;
 mod spo2;
 mod steps;
+mod temperature;
 
 pub use bind::{
     BindId, BindState, bind_command, bound_vibration_command, decode_bind_state,
     remove_bond_command,
+};
+pub use blood_pressure::{
+    BloodPressureReading, blood_pressure_ring_request, blood_pressure_start, blood_pressure_stop,
+    decode_blood_pressure_result, decode_blood_pressure_ring,
 };
 pub use categories::{
     calories_category_request, decode_calories_category, decode_distance_category,
@@ -28,6 +35,10 @@ pub use categories::{
     steps_category_request,
 };
 pub use clock::{WallClockSeconds, WatchSeconds, set_time_command, set_time_zone_command};
+pub use continuous::{
+    ContinuousVital, MeasureState, continuous_measuring_off_command,
+    continuous_measuring_on_command, continuous_measuring_state_request, decode_measure_state,
+};
 pub use device::{
     DeviceInfo, ProtocolVersion, decode_device_info, dfu_status_request, firmware_version_request,
     protocol_version, protocol_version_request,
@@ -65,5 +76,16 @@ pub use settings::{
 pub use sleep::{
     SleepRecord, decode_sleep_records, past_sleep_samples, sleep_samples, sleep_today_request,
 };
-pub use spo2::{Spo2Reading, decode_spo2_result, spo2_measurement_start, spo2_measurement_stop};
+pub use spo2::{
+    Spo2Reading, day_spo2, day_spo2_samples, decode_spo2_part, decode_spo2_result, ring_spo2,
+    set_timing_spo2_command, spo2_measurement_start, spo2_measurement_stop, spo2_ring_request,
+    timed_spo2_request, timing_spo2_setting_request,
+};
 pub use steps::{ActivityTotals, decode_today_activity};
+pub use temperature::{
+    HalfDayTemperatures, TemperatureReply, TimingTemperatureState, decode_temperature_reply,
+    decode_temperature_ring, half_day_temperatures, ring_temperatures,
+    temperature_measurement_start, temperature_measurement_stop, temperature_ring_request,
+    timed_temperature_request, timing_temperature_off_command, timing_temperature_on_command,
+    timing_temperature_state_request,
+};
