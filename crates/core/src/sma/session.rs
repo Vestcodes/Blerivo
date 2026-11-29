@@ -302,7 +302,7 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::readings::{Measurement, Sample};
+    use crate::readings::{Measurement, Sample, SleepStage};
     use crate::sma::SleepAlgorithm;
     use crate::time::UnixSeconds;
 
@@ -350,6 +350,7 @@ mod tests {
     const BATTERY_ACK: [u8; 9] = [0xAB, 0x11, 0x00, 0x03, 0x30, 0xA1, 0x02, 0x03, 0x00];
     const ACTIVITY_READ: [u8; 9] = [0xAB, 0x01, 0x00, 0x03, 0xAD, 0x10, 0x05, 0x02, 0x10];
     const TEMPERATURE_READ: [u8; 9] = [0xAB, 0x01, 0x00, 0x03, 0x0D, 0x16, 0x05, 0x08, 0x10];
+    const SLEEP_READ: [u8; 9] = [0xAB, 0x01, 0x00, 0x03, 0x9D, 0x12, 0x05, 0x05, 0x10];
     const MIDNIGHT: u32 = 1_795_890_600;
     const SEVEN_AM: u32 = 1_795_915_800;
     const EIGHT_AM: u32 = 1_795_919_400;
@@ -590,13 +591,13 @@ mod tests {
     }
 
     #[test]
-    fn finishes_once_the_time_is_set_when_the_watch_lists_only_sleep() {
-        let sleep_only = BoundWatch {
-            data_keys: vec![0x0505],
+    fn finishes_once_the_time_is_set_when_the_watch_lists_only_workouts() {
+        let workouts_only = BoundWatch {
+            data_keys: vec![0x0506],
             ..bound_watch()
         };
         let mut session = session_after_mtu(SessionConfig {
-            pairing: Pairing::LogIn(sleep_only),
+            pairing: Pairing::LogIn(workouts_only),
             ..NEW_WATCH
         });
         let _ = session.handle(notified(&LOGIN_ACCEPTED));
@@ -651,6 +652,22 @@ mod tests {
             (
                 "last activity deleted",
                 notified(&[0xAB, 0x11, 0x00, 0x03, 0x75, 0x11, 0x05, 0x02, 0x30]),
+            ),
+            (
+                "sleep batch of three",
+                notified(&[
+                    0xAB, 0x11, 0x00, 0x18, 0xEB, 0x16, 0x05, 0x05, 0x10, 0x32, 0x9E, 0x19, 0x70,
+                    0x11, 0x00, 0x00, 0x32, 0x9E, 0x43, 0xA0, 0x02, 0x00, 0x00, 0x32, 0x9E, 0x6D,
+                    0xD0, 0x03, 0x00, 0x00,
+                ]),
+            ),
+            (
+                "sleep deleted",
+                notified(&[0xAB, 0x11, 0x00, 0x03, 0x45, 0x13, 0x05, 0x05, 0x30]),
+            ),
+            (
+                "no more sleep",
+                notified(&[0xAB, 0x11, 0x00, 0x03, 0x9D, 0x12, 0x05, 0x05, 0x10]),
             ),
             (
                 "heart rate nack",
@@ -747,7 +764,15 @@ mod tests {
     }
 
     #[test]
-    fn conversation_skips_sleep_after_blood_pressure() {
+    fn conversation_reads_sleep_after_activity() {
+        assert_eq!(
+            progress_after("last activity deleted").map(|progress| progress.requests),
+            Some(vec![write(&SLEEP_READ)])
+        );
+    }
+
+    #[test]
+    fn conversation_reads_temperature_after_blood_pressure() {
         assert_eq!(
             progress_after("no blood pressure").map(|progress| progress.requests),
             Some(vec![write(&TEMPERATURE_READ)])
@@ -785,6 +810,7 @@ mod tests {
                 .flat_map(|(_, progress)| progress.samples)
                 .collect::<Vec<_>>()
         });
+        let sleep = Measurement::Sleep;
 
         assert_eq!(
             samples,
@@ -792,6 +818,10 @@ mod tests {
                 sample(MIDNIGHT, SEVEN_AM, Measurement::StepCount(1_000)),
                 sample(SEVEN_AM, EIGHT_AM, Measurement::StepCount(200)),
                 sample(EIGHT_AM, NINE_AM, Measurement::StepCount(300)),
+                sample(1_795_887_000, 1_795_887_900, sleep(SleepStage::Light)),
+                sample(1_795_887_900, 1_795_897_800, sleep(SleepStage::Deep)),
+                sample(1_795_897_800, 1_795_908_600, sleep(SleepStage::Light)),
+                sample(1_795_908_600, 1_795_908_660, sleep(SleepStage::Awake)),
                 sample(EIGHT_AM, EIGHT_AM, Measurement::HeartRate { bpm: 72 }),
                 sample(
                     EIGHT_AM,
