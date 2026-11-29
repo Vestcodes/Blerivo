@@ -1,4 +1,4 @@
-use super::fields::require_length;
+use super::fields::{require_length, u16_le};
 use super::{Error, encode_frame};
 
 const SINGLE_HEART_RATE_COMMAND: u8 = 0x6D;
@@ -8,6 +8,8 @@ const STOP: u8 = 0xFF;
 const WORKOUT_UPDATE: u8 = 0x01;
 const MEASUREMENT_LENGTH: usize = 2;
 const MEASUREMENT_WITH_RR_LENGTH: usize = 4;
+const RATE_INDEX: usize = 1;
+const RR_INTERVAL_OFFSET: usize = 2;
 const NO_RR_INTERVAL: u16 = 1_024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,10 +72,10 @@ pub fn decode_dynamic_heart_rate(payload: &[u8]) -> Result<DynamicHeartRateReply
 pub fn decode_heart_rate_measurement(value: &[u8]) -> Result<LiveHeartRate, Error> {
     require_length(value, MEASUREMENT_LENGTH)?;
     let rr_interval = (value.len() == MEASUREMENT_WITH_RR_LENGTH)
-        .then(|| u16::from_le_bytes([value[2], value[3]]))
+        .then(|| u16_le(value, RR_INTERVAL_OFFSET))
         .filter(|interval| *interval != NO_RR_INTERVAL);
     Ok(LiveHeartRate {
-        bpm: value[1],
+        bpm: value[RATE_INDEX],
         rr_interval,
     })
 }
