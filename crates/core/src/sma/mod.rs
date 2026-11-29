@@ -19,9 +19,10 @@ pub use error::Error;
 pub use frame::{Frame, FrameAssembler, KeyFlag, ack_frame, decode_frame, request_frame};
 pub use records::{
     ActivityRecord, BloodOxygenRecord, BloodPressureRecord, DeviceTime, HeartRateRecord, History,
-    SleepMode, SleepPoint, TemperatureRecord, decode_activity_records, decode_blood_oxygen_records,
-    decode_blood_pressure_records, decode_heart_rate_records, decode_sleep_points,
-    decode_temperature_records, history_delete_request, history_read_request,
+    SleepMode, SleepPoint, StressRecord, TemperatureRecord, decode_activity_records,
+    decode_blood_oxygen_records, decode_blood_pressure_records, decode_heart_rate_records,
+    decode_sleep_points, decode_stress_records, decode_temperature_records, history_delete_request,
+    history_read_request,
 };
 pub use session::{Pairing, SessionConfig, SmaSession};
 pub use sleep::sleep_samples;
