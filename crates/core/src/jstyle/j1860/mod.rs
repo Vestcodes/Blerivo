@@ -7,6 +7,7 @@ mod samples;
 mod session;
 mod sleep;
 mod steps;
+mod sync;
 mod vitals;
 mod workouts;
 
