@@ -1,4 +1,5 @@
 use super::{Error, Frame, encode_frame};
+use crate::session::SavedState;
 
 const BIND_COMMAND: u8 = 0x77;
 const BIND_SUBCOMMAND: u8 = 0x04;
@@ -11,6 +12,7 @@ const BIND_ID_BITS: u64 = 48;
 const BIND_STATE_LENGTH: usize = 2;
 const REFUSED: u8 = 0;
 const BOUND: u8 = 1;
+const SAVED_STATE_VERSION: u8 = 1;
 
 /// The low 48 bits of the bind time in milliseconds, which the app keeps and sends on every bind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +25,22 @@ impl BindId {
         let mut id = [0; BIND_ID_LENGTH];
         id.copy_from_slice(&bytes[bytes.len() - BIND_ID_LENGTH..]);
         BindId(id)
+    }
+
+    pub fn to_saved_state(self) -> SavedState {
+        let mut bytes = vec![SAVED_STATE_VERSION];
+        bytes.extend_from_slice(&self.0);
+        SavedState(bytes)
+    }
+
+    pub fn from_saved_state(state: &SavedState) -> Result<Self, Error> {
+        match state.0.split_first() {
+            Some((&SAVED_STATE_VERSION, id)) => id
+                .try_into()
+                .map(BindId)
+                .map_err(|_| Error::InvalidSavedState),
+            _ => Err(Error::InvalidSavedState),
+        }
     }
 }
 
@@ -77,6 +95,23 @@ pub fn remove_bond_command() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_back_the_bind_id_it_saved() {
+        let id = BindId::from_bind_time(1_795_926_600_000);
+
+        assert_eq!(BindId::from_saved_state(&id.to_saved_state()), Ok(id));
+    }
+
+    #[test]
+    fn rejects_saved_state_of_another_version() {
+        let state = SavedState(vec![0x02, 0x01, 0xA2, 0x25, 0x91, 0x29, 0x40]);
+
+        assert_eq!(
+            BindId::from_saved_state(&state),
+            Err(Error::InvalidSavedState)
+        );
+    }
 
     #[test]
     fn sends_the_bind_id_big_endian_after_subcommand_4() {

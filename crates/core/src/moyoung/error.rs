@@ -22,6 +22,7 @@ pub enum Error {
     UnknownVital { code: u8 },
     MissingCharacteristic { uuid: u16 },
     BindRefused,
+    InvalidSavedState,
 }
 
 impl fmt::Display for Error {
@@ -88,6 +89,7 @@ impl fmt::Display for Error {
                 write!(formatter, "watch has no {uuid:04X} characteristic")
             }
             Error::BindRefused => write!(formatter, "watch refused the bind"),
+            Error::InvalidSavedState => write!(formatter, "saved state is not a moyoung bind id"),
         }
     }
 }
