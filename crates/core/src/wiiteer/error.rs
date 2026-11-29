@@ -7,6 +7,8 @@ pub enum Error {
     PayloadTooShort { length: usize, minimum: usize },
     TimeOutOfRange,
     TimeZoneNotAscii,
+    UnknownPage { page: u8 },
+    UnsupportedHistory { subtype: u8 },
 }
 
 impl fmt::Display for Error {
@@ -26,6 +28,12 @@ impl fmt::Display for Error {
             }
             Error::TimeOutOfRange => write!(formatter, "time does not fit unsigned 32-bit seconds"),
             Error::TimeZoneNotAscii => write!(formatter, "time-zone id is not ASCII"),
+            Error::UnknownPage { page } => {
+                write!(formatter, "history page {page} is neither half of the day")
+            }
+            Error::UnsupportedHistory { subtype } => {
+                write!(formatter, "history subtype {subtype:#04x} is not supported")
+            }
         }
     }
 }
