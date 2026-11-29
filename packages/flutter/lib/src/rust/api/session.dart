@@ -97,16 +97,19 @@ abstract class WatchSession implements RustOpaqueInterface {
     histories: histories,
   );
 
-  /// `function_bits` come from the watch's FEEA advertisement.
+  /// `function_bits` come from the watch's FEEA advertisement; with `ecg_front_end` from the vendor catalog, a
+  /// watch with FEE8 hands over its stored ECG.
   /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
   static WatchSession moyoung({
     required SyncSettings settings,
     Uint8List? savedState,
     int? functionBits,
+    MoyoungEcgFrontEnd? ecgFrontEnd,
   }) => RustLib.instance.api.crateApiSessionWatchSessionMoyoung(
     settings: settings,
     savedState: savedState,
     functionBits: functionBits,
+    ecgFrontEnd: ecgFrontEnd,
   );
 
   /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
@@ -349,6 +352,9 @@ class LocalDateTime {
           minute == other.minute &&
           second == other.second;
 }
+
+/// The ECG chip of a Moyoung watch, as the vendor catalog's `is_ecg` names it: 1 TYHX, 2 TI.
+enum MoyoungEcgFrontEnd { tyhx, ti }
 
 /// The phone's Java time zone, which a Noise_Wear watch takes with the clock.
 class NoiseWearTimeZone {

@@ -1,6 +1,6 @@
 ---
 title: Moyoung V2
-description: Syncs sleep, steps, distance, active energy, heart rate, SpO2, blood pressure, stress, respiratory rate and skin temperature.
+description: Syncs sleep, steps, distance, active energy, heart rate, SpO2, blood pressure, stress, respiratory rate, skin temperature and the stored ECG.
 type: reference
 ---
 
@@ -18,22 +18,26 @@ Found in many Fire-Boltt, Noise, Boult and Zebronics watches. Brand names descri
 - Stress
 - Respiratory rate
 - Skin temperature
+- Stored ECG
 
 ## How a sync runs
 
 Identify the protocol, bind when asked, set the clock, then pull the history. After the nights it reads each
-earlier day's totals, and it ends with the stress and breath-rate records.
+earlier day's totals, and it ends with the stress and breath-rate records. After the heart-rate ring, a watch with
+FEE8 hands over its last stored ECG when the session knows its ECG chip.
 If the watch reports scheduled temperature as switched on, the sync then reads today's 30-minute temperatures.
 
 ## Constructor
 
 ```rust
-WatchSession::moyoung(settings, saved_state, function_bits)
+WatchSession::moyoung(settings, saved_state, function_bits, ecg_front_end)
 ```
 
 Besides `settings` and `saved_state`:
 
 - `function_bits`: The function bits of the watch's FEEA advertisement, when it has them.
+- `ecg_front_end`: The watch's ECG chip, TYHX or TI, as the vendor's model catalog names it (`is_ecg` 1 or 2). It
+  sets the sample width. Without it, the stored ECG is not read.
 
 ## Limits
 
@@ -44,3 +48,7 @@ Besides `settings` and `saved_state`:
 - A stress score of 0 means no value and is skipped, as is a score above 100.
 - A breath rate is a signed byte, so a value above 127 is skipped.
 - Skin temperature comes from the watch's scheduled 30-minute readings of today. A watch that has the schedule off or unavailable is not asked for them, and a value outside 30 to 45 °C is skipped.
+- The stored ECG comes at 125 Hz with no scale, as an [ECG recording](/concepts/ecg-recordings). TI samples are
+  signed and centred on 0. TYHX samples carry a DC offset, and 0 or 20,000,000 and above mean the watch was not worn;
+  a TYHX value above 2,147,483,647 is kept as 2,147,483,647.
+- Every sync hands over the watch's last stored ECG again, so keep one recording per start time.

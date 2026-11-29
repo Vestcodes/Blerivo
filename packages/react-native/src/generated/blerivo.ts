@@ -2524,6 +2524,37 @@ const FfiConverterTypeMergeError = (() => {
     return new FFIConverter();
 })();
 
+/**
+ * The ECG chip of a Moyoung watch, as the vendor catalog's `is_ecg` names it: 1 TYHX, 2 TI.
+ */
+export enum MoyoungEcgFrontEnd {
+    Tyhx,
+    Ti
+}
+
+const FfiConverterTypeMoyoungEcgFrontEnd = (() => {
+    type TypeName = MoyoungEcgFrontEnd;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: Cursor): TypeName {
+            switch (c.readI32()) {
+                case 1: return MoyoungEcgFrontEnd.Tyhx;
+                case 2: return MoyoungEcgFrontEnd.Ti;
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        writeIntoCursor(value: TypeName, c: Cursor): void {
+            switch (value) {
+                case MoyoungEcgFrontEnd.Tyhx: return c.writeI32(1);
+                case MoyoungEcgFrontEnd.Ti: return c.writeI32(2);
+            }
+        }
+        allocationSize(value: TypeName): number {
+            return 4;
+        }
+    }
+    return new FFIConverter();
+})();
+
 export enum Protocol {
     MoyoungV2,
     ZhApricot,
@@ -3196,9 +3227,10 @@ private constructor(pointer: UniffiHandle) {
     }
     
 /**
- * `function_bits` come from the watch's FEEA advertisement.
+ * `function_bits` come from the watch's FEEA advertisement; with `ecg_front_end` from the vendor catalog, a
+ * watch with FEE8 hands over its stored ECG.
  */
-    static moyoung(settings: SyncSettings, savedState: ArrayBuffer | undefined, functionBits: number | undefined): WatchSessionLike /*throws*/ {
+    static moyoung(settings: SyncSettings, savedState: ArrayBuffer | undefined, functionBits: number | undefined, ecgFrontEnd: MoyoungEcgFrontEnd | undefined): WatchSessionLike /*throws*/ {
     return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCallWithError(
             /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
             /*caller:*/ (callStatus) => {
@@ -3206,6 +3238,7 @@ private constructor(pointer: UniffiHandle) {
         FfiConverterTypeSyncSettings.lower(settings, nativeModule().rustbuffer_alloc),
         FfiConverterOptionalBytes.lower(savedState, nativeModule().rustbuffer_alloc),
         FfiConverterOptionalUInt16.lower(functionBits, nativeModule().rustbuffer_alloc),
+        FfiConverterOptionalTypeMoyoungEcgFrontEnd.lower(ecgFrontEnd, nativeModule().rustbuffer_alloc),
                 callStatus);
             },
             /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
@@ -3541,6 +3574,9 @@ const FfiConverterSequenceTypeKahaHistory = new FfiConverterArray(FfiConverterTy
 // FfiConverter for number | undefined
 const FfiConverterOptionalUInt16 = new FfiConverterOptional(FfiConverterUInt16);
 
+// FfiConverter for MoyoungEcgFrontEnd | undefined
+const FfiConverterOptionalTypeMoyoungEcgFrontEnd = new FfiConverterOptional(FfiConverterTypeMoyoungEcgFrontEnd);
+
 
 /**
  * This should be called before anything else.
@@ -3587,7 +3623,7 @@ function uniffiEnsureInitialized() {
     if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_kaha() !== 56684) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_kaha");
     }
-    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_moyoung() !== 15617) {
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_moyoung() !== 52281) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_moyoung");
     }
     if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_noise_wear() !== 52043) {
@@ -3650,6 +3686,7 @@ export default Object.freeze({
     FfiConverterTypeMergeError,
     FfiConverterTypeMergedSample,
     FfiConverterTypeMicrovoltsPerUnit,
+    FfiConverterTypeMoyoungEcgFrontEnd,
     FfiConverterTypeNoiseWearTimeZone,
     FfiConverterTypeProgress,
     FfiConverterTypeProtocol,

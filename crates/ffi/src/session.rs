@@ -377,7 +377,8 @@ mod tests {
             utc_offset_minutes: 330,
             history_days: 1,
         };
-        WatchSession::moyoung(settings, None, None).expect("a moyoung session needs no saved state")
+        WatchSession::moyoung(settings, None, None, None)
+            .expect("a moyoung session needs no saved state")
     }
 
     #[test]

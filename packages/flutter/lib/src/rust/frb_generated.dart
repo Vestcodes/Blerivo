@@ -133,6 +133,7 @@ abstract class RustLibApi extends BaseApi {
     required SyncSettings settings,
     Uint8List? savedState,
     int? functionBits,
+    MoyoungEcgFrontEnd? ecgFrontEnd,
   });
 
   WatchSession crateApiSessionWatchSessionNoiseWear({
@@ -511,6 +512,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required SyncSettings settings,
     Uint8List? savedState,
     int? functionBits,
+    MoyoungEcgFrontEnd? ecgFrontEnd,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -519,6 +521,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_box_autoadd_sync_settings(settings, serializer);
           sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
           sse_encode_opt_box_autoadd_u_16(functionBits, serializer);
+          sse_encode_opt_box_autoadd_moyoung_ecg_front_end(
+            ecgFrontEnd,
+            serializer,
+          );
           return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 9)!;
         },
         codec: SseCodec(
@@ -527,7 +533,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_session_error,
         ),
         constMeta: kCrateApiSessionWatchSessionMoyoungConstMeta,
-        argValues: [settings, savedState, functionBits],
+        argValues: [settings, savedState, functionBits, ecgFrontEnd],
         apiImpl: this,
       ),
     );
@@ -536,7 +542,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiSessionWatchSessionMoyoungConstMeta =>
       const TaskConstMeta(
         debugName: "WatchSession_moyoung",
-        argNames: ["settings", "savedState", "functionBits"],
+        argNames: ["settings", "savedState", "functionBits", "ecgFrontEnd"],
       );
 
   @override
@@ -1114,6 +1120,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MoyoungEcgFrontEnd dco_decode_box_autoadd_moyoung_ecg_front_end(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_moyoung_ecg_front_end(raw);
+  }
+
+  @protected
   NoiseWearTimeZone dco_decode_box_autoadd_noise_wear_time_zone(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_noise_wear_time_zone(raw);
@@ -1418,6 +1430,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MoyoungEcgFrontEnd dco_decode_moyoung_ecg_front_end(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return MoyoungEcgFrontEnd.values[raw as int];
+  }
+
+  @protected
   NoiseWearTimeZone dco_decode_noise_wear_time_zone(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -1436,6 +1454,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_microvolts_per_unit(raw);
+  }
+
+  @protected
+  MoyoungEcgFrontEnd? dco_decode_opt_box_autoadd_moyoung_ecg_front_end(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_moyoung_ecg_front_end(raw);
   }
 
   @protected
@@ -1728,6 +1756,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_microvolts_per_unit(deserializer));
+  }
+
+  @protected
+  MoyoungEcgFrontEnd sse_decode_box_autoadd_moyoung_ecg_front_end(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_moyoung_ecg_front_end(deserializer));
   }
 
   @protected
@@ -2128,6 +2164,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MoyoungEcgFrontEnd sse_decode_moyoung_ecg_front_end(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return MoyoungEcgFrontEnd.values[inner];
+  }
+
+  @protected
   NoiseWearTimeZone sse_decode_noise_wear_time_zone(
     SseDeserializer deserializer,
   ) {
@@ -2150,6 +2195,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_microvolts_per_unit(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  MoyoungEcgFrontEnd? sse_decode_opt_box_autoadd_moyoung_ecg_front_end(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_moyoung_ecg_front_end(deserializer));
     } else {
       return null;
     }
@@ -2474,6 +2532,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_microvolts_per_unit(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_moyoung_ecg_front_end(
+    MoyoungEcgFrontEnd self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_moyoung_ecg_front_end(self, serializer);
   }
 
   @protected
@@ -2849,6 +2916,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_moyoung_ecg_front_end(
+    MoyoungEcgFrontEnd self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_noise_wear_time_zone(
     NoiseWearTimeZone self,
     SseSerializer serializer,
@@ -2869,6 +2945,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_microvolts_per_unit(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_moyoung_ecg_front_end(
+    MoyoungEcgFrontEnd? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_moyoung_ecg_front_end(self, serializer);
     }
   }
 

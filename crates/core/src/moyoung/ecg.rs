@@ -1,5 +1,7 @@
 use super::fields::{require_length, u32_le, whole_records};
-use super::{Error, encode_frame};
+use super::{Error, Frame, encode_frame};
+use crate::readings::EcgRecording;
+use crate::time::UnixSeconds;
 
 const ECG_COMMAND: u8 = 0x6F;
 const STOP: u8 = 0x00;
@@ -13,6 +15,35 @@ const STORED_TIME_OFFSET: usize = 1;
 const STORED_STATUS_LENGTH: usize = 5;
 const TI_SAMPLE_LENGTH: usize = 2;
 const TYHX_SAMPLE_LENGTH: usize = 4;
+const SAMPLE_RATE_HZ: u16 = 125;
+
+/// The ECG chip of a watch, as the vendor catalog's `is_ecg` names it: 1 TYHX, 2 TI. It sets the sample width.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EcgFrontEnd {
+    Tyhx,
+    Ti,
+}
+
+impl EcgFrontEnd {
+    /// One FEE7 or FEE8 notification, which holds whole samples and nothing else.
+    pub fn decode_samples(self, value: &[u8]) -> Result<Vec<i32>, Error> {
+        match self {
+            EcgFrontEnd::Ti => Ok(decode_ti_ecg_samples(value)?
+                .into_iter()
+                .map(i32::from)
+                .collect()),
+            EcgFrontEnd::Tyhx => Ok(decode_tyhx_ecg_samples(value)?
+                .into_iter()
+                .map(tyhx_sample)
+                .collect()),
+        }
+    }
+}
+
+/// TYHX reads 20 000 000 and above as not worn, so a sample past `i32::MAX` keeps that meaning at `i32::MAX`.
+fn tyhx_sample(raw: u32) -> i32 {
+    i32::try_from(raw).unwrap_or(i32::MAX)
+}
 
 /// A 0x6F status from watches with FEE8; older watches send any 0x6F reply when a measurement ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +75,21 @@ fn ecg_command(action: u8) -> Vec<u8> {
     encode_frame(ECG_COMMAND, &[action]).expect("a one-byte payload always fits a frame")
 }
 
+/// Any 0x6F reply ends a recording, whatever its status.
+pub fn is_ecg_status(frame: &Frame) -> bool {
+    frame.command == ECG_COMMAND
+}
+
+/// The last stored recording, at the 125 Hz both front ends sample at; its scale is not settled.
+pub fn stored_ecg_recording(stored_time: u32, raw_samples: Vec<i32>) -> EcgRecording {
+    EcgRecording {
+        start: UnixSeconds(stored_time),
+        sample_rate_hz: SAMPLE_RATE_HZ,
+        raw_samples,
+        microvolts_per_unit: None,
+    }
+}
+
 pub fn decode_ecg_status(payload: &[u8]) -> Result<EcgStatus, Error> {
     let &status = payload.first().ok_or(Error::EmptyPayload)?;
     Ok(match status {
@@ -60,7 +106,7 @@ pub fn decode_ecg_status(payload: &[u8]) -> Result<EcgStatus, Error> {
     })
 }
 
-/// A TI front end (catalog is_ecg 2) sends signed 16-bit LE samples; scale and rate are not stated.
+/// A TI front end (catalog is_ecg 2) sends signed 16-bit LE samples at 125 Hz; the scale is not settled.
 pub fn decode_ti_ecg_samples(value: &[u8]) -> Result<Vec<i16>, Error> {
     Ok(whole_records::<TI_SAMPLE_LENGTH>(value)?
         .iter()
@@ -68,7 +114,8 @@ pub fn decode_ti_ecg_samples(value: &[u8]) -> Result<Vec<i16>, Error> {
         .collect())
 }
 
-/// A TYHX front end (catalog is_ecg 1) sends unsigned 32-bit LE samples; scale and rate are not stated.
+/// A TYHX front end (catalog is_ecg 1) sends unsigned 32-bit LE samples at 125 Hz with a DC offset; the scale is
+/// not settled.
 pub fn decode_tyhx_ecg_samples(value: &[u8]) -> Result<Vec<u32>, Error> {
     Ok(whole_records::<TYHX_SAMPLE_LENGTH>(value)?
         .iter()
@@ -174,6 +221,74 @@ mod tests {
         assert_eq!(
             decode_tyhx_ecg_samples(&[0x45, 0x23, 0x01, 0x00]),
             Ok(vec![0x0001_2345])
+        );
+    }
+
+    #[test]
+    fn widens_ti_samples_keeping_their_sign() {
+        assert_eq!(
+            EcgFrontEnd::Ti.decode_samples(&[0xD4, 0xFE, 0x00, 0x02]),
+            Ok(vec![-300, 512])
+        );
+    }
+
+    #[test]
+    fn widens_tyhx_samples() {
+        assert_eq!(
+            EcgFrontEnd::Tyhx.decode_samples(&[0x45, 0x23, 0x01, 0x00]),
+            Ok(vec![74_565])
+        );
+    }
+
+    #[test]
+    fn keeps_a_tyhx_sample_past_the_signed_range_at_the_largest_one() {
+        assert_eq!(
+            EcgFrontEnd::Tyhx.decode_samples(&[0xFF, 0xFF, 0xFF, 0xFF]),
+            Ok(vec![i32::MAX])
+        );
+    }
+
+    #[test]
+    fn rejects_a_notification_that_splits_a_front_end_sample() {
+        assert_eq!(
+            EcgFrontEnd::Tyhx.decode_samples(&[0x45, 0x23]),
+            Err(Error::InvalidRecordLength {
+                length: 2,
+                record_length: 4
+            })
+        );
+    }
+
+    #[test]
+    fn takes_any_0x6f_reply_as_an_ecg_status() {
+        let measurement_complete = Frame {
+            command: 0x6F,
+            payload: vec![0x03],
+        };
+
+        assert!(is_ecg_status(&measurement_complete));
+    }
+
+    #[test]
+    fn takes_no_other_command_as_an_ecg_status() {
+        let bind_state = Frame {
+            command: 0x87,
+            payload: vec![0x04, 0x01],
+        };
+
+        assert!(!is_ecg_status(&bind_state));
+    }
+
+    #[test]
+    fn dates_a_stored_recording_by_its_unix_time_at_125_hz() {
+        assert_eq!(
+            stored_ecg_recording(1_795_910_400, vec![-300, 512]),
+            EcgRecording {
+                start: UnixSeconds(1_795_910_400),
+                sample_rate_hz: 125,
+                raw_samples: vec![-300, 512],
+                microvolts_per_unit: None,
+            }
         );
     }
 
