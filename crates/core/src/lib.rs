@@ -2,6 +2,7 @@
 
 pub mod crc;
 pub mod eastapex;
+pub mod fitcloud;
 pub mod identify;
 pub mod ido;
 pub mod kaha;
