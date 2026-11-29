@@ -18,8 +18,12 @@ const BASELINE_RECORD_TYPE: u8 = 0x02;
 const READINESS_RECORD_TYPE: u8 = 0x03;
 const HUNDREDTHS_PER_POINT: u16 = 100;
 const HIGHEST_STRESS_HUNDREDTHS: u16 = 10_000;
+const HRV_INDEX_MEAN: f64 = 3.464_679_7;
+const HRV_INDEX_STANDARD_DEVIATION: f64 = 2.612_865_9;
+const HRV_LOG_SCALE: f64 = 0.81;
+const HRV_LOG_MEAN: f64 = 2.95;
 
-/// One 15-minute stress record; HRV and stress are in hundredths of an undocumented unit.
+/// One 15-minute stress record; stress is in hundredths of a point, HRV in hundredths of the vendor's index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StressRecord {
     pub starts_at: MinuteOfDay,
@@ -131,6 +135,18 @@ impl StressRecord {
     }
 }
 
+impl StressRecord {
+    /// The vendor's conversion of the HRV index to whole milliseconds; an index of 0 or a result beyond u16 gives none.
+    fn hrv_milliseconds(&self) -> Option<u16> {
+        let index = f64::from(self.hrv_hundredths.filter(|&hundredths| hundredths > 0)?)
+            / f64::from(HUNDREDTHS_PER_POINT);
+        let z_score = (index - HRV_INDEX_MEAN) / HRV_INDEX_STANDARD_DEVIATION;
+        let milliseconds = (z_score * HRV_LOG_SCALE + HRV_LOG_MEAN).exp();
+        let rounded = (milliseconds + 0.5).floor();
+        (self.is_measurement() && rounded <= f64::from(u16::MAX)).then_some(rounded as u16)
+    }
+}
+
 struct StressScore {
     starts_at: MinuteOfDay,
     score: u8,
@@ -146,7 +162,7 @@ impl SlotReading for StressScore {
     }
 }
 
-/// The stress of each 15-minute slot on `day`; HRV is left out, as the facts state neither its method nor its unit.
+/// The stress of each 15-minute slot on `day`.
 pub fn stress_samples(
     day: LocalDay,
     records: &[StressRecord],
@@ -161,6 +177,40 @@ pub fn stress_samples(
         })
         .collect();
     slot_samples(day, &scores, STRESS_SLOT_MINUTES)
+}
+
+struct HrvReading {
+    starts_at: MinuteOfDay,
+    milliseconds: u16,
+}
+
+impl SlotReading for HrvReading {
+    fn starts_at(&self) -> MinuteOfDay {
+        self.starts_at
+    }
+
+    fn measurement(&self) -> Measurement {
+        Measurement::HeartRateVariability {
+            milliseconds: self.milliseconds,
+        }
+    }
+}
+
+/// The HRV of each 15-minute slot on `day`, in milliseconds as the vendor converts it; its method is not stated.
+pub fn hrv_samples(
+    day: LocalDay,
+    records: &[StressRecord],
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    let readings: Vec<HrvReading> = records
+        .iter()
+        .filter_map(|record| {
+            record.hrv_milliseconds().map(|milliseconds| HrvReading {
+                starts_at: record.starts_at,
+                milliseconds,
+            })
+        })
+        .collect();
+    slot_samples(day, &readings, STRESS_SLOT_MINUTES)
 }
 
 fn optional(value: u16) -> Option<u16> {
@@ -351,5 +401,74 @@ mod tests {
         let records = [0x02, 0x03, 0x00, 0xFF].map(|record_type| record(record_type, Some(3_000)));
 
         assert_eq!(stress_scores(&records), vec![]);
+    }
+
+    fn hrv_readings(records: &[StressRecord]) -> Vec<Measurement> {
+        hrv_samples(NOVEMBER_29_2026_IN_INDIA, records)
+            .unwrap()
+            .into_iter()
+            .map(|sample| sample.measurement)
+            .collect()
+    }
+
+    fn hrv_record(record_type: u8, hrv_hundredths: Option<u16>) -> StressRecord {
+        StressRecord {
+            hrv_hundredths,
+            ..record(record_type, None)
+        }
+    }
+
+    fn hrv(milliseconds: u16) -> Measurement {
+        Measurement::HeartRateVariability { milliseconds }
+    }
+
+    #[test]
+    fn anchors_an_hrv_on_a_fifteen_minute_slot() {
+        assert_eq!(
+            hrv_samples(NOVEMBER_29_2026_IN_INDIA, &[hrv_record(1, Some(657))]),
+            Ok(vec![Sample {
+                start: UnixSeconds(1_795_919_400),
+                end: UnixSeconds(1_795_920_300),
+                measurement: hrv(50),
+            }])
+        );
+    }
+
+    #[test]
+    fn converts_an_hrv_index_to_milliseconds_with_the_vendor_formula() {
+        let records = [657, 800, 1_000, 2_972].map(|index| hrv_record(1, Some(index)));
+
+        assert_eq!(
+            hrv_readings(&records),
+            vec![hrv(50), hrv(78), hrv(145), hrv(65_465)]
+        );
+    }
+
+    #[test]
+    fn rounds_an_hrv_up_from_a_fraction_above_a_half() {
+        assert_eq!(hrv_readings(&[hrv_record(1, Some(1))]), vec![hrv(7)]);
+    }
+
+    #[test]
+    fn skips_an_hrv_beyond_sixteen_bits() {
+        assert_eq!(hrv_readings(&[hrv_record(1, Some(2_973))]), vec![]);
+    }
+
+    #[test]
+    fn skips_an_hrv_index_of_zero() {
+        assert_eq!(hrv_readings(&[hrv_record(1, Some(0))]), vec![]);
+    }
+
+    #[test]
+    fn skips_a_record_without_an_hrv_value() {
+        assert_eq!(hrv_readings(&[hrv_record(1, None)]), vec![]);
+    }
+
+    #[test]
+    fn skips_the_hrv_of_baseline_readiness_and_no_data_records() {
+        let records =
+            [0x02, 0x03, 0x00, 0xFF].map(|record_type| hrv_record(record_type, Some(657)));
+
+        assert_eq!(hrv_readings(&records), vec![]);
     }
 }
