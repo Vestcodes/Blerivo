@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::session::Uuid;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     PayloadTooLong { length: usize },
@@ -12,6 +14,8 @@ pub enum Error {
     InvalidDayOffset { day_offset: u8 },
     InvalidHourRange { start_hour: u8, end_hour: u8 },
     InvalidRecordLength { length: usize, record_length: usize },
+    MissingCharacteristic { uuid: Uuid },
+    CommandRefused { command: u8, status: u8 },
 }
 
 impl fmt::Display for Error {
@@ -69,6 +73,15 @@ impl fmt::Display for Error {
                 write!(
                     formatter,
                     "{length} bytes are not whole {record_length}-byte records"
+                )
+            }
+            Error::MissingCharacteristic { uuid } => {
+                write!(formatter, "watch lacks characteristic {:032X}", uuid.0)
+            }
+            Error::CommandRefused { command, status } => {
+                write!(
+                    formatter,
+                    "watch refused command {command:02X} with status {status}"
                 )
             }
         }
