@@ -5,6 +5,7 @@ mod frame;
 mod history;
 mod private;
 mod records;
+mod samples;
 mod sewear;
 mod sport;
 mod transfer;
