@@ -4,7 +4,7 @@ use crate::jstyle::bcd::{decode_date_time, encode_date_time};
 use crate::jstyle::{Error, encode_command, reply_values};
 use crate::time::{LocalDateTime, UtcOffset};
 
-const SET_TIME: u8 = 0x01;
+pub(super) const SET_TIME: u8 = 0x01;
 const SET_USER: u8 = 0x02;
 const GET_BATTERY: u8 = 0x13;
 const GET_FIRMWARE_VERSION: u8 = 0x27;
