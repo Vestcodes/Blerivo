@@ -56,6 +56,14 @@ pub struct SkinTemperatureSample {
     pub deci_celsius: u16,
 }
 
+/// Blood pressure in mmHg over one slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BloodPressureSample {
+    pub starts_at: MinuteOfDay,
+    pub systolic_mmhg: u16,
+    pub diastolic_mmhg: u16,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Measurement {
     StepCount(u32),
@@ -169,6 +177,27 @@ impl SlotReading for SkinTemperatureSample {
     }
 }
 
+impl SlotReading for BloodPressureSample {
+    fn starts_at(&self) -> MinuteOfDay {
+        self.starts_at
+    }
+
+    fn measurement(&self) -> Measurement {
+        Measurement::BloodPressure {
+            systolic_mmhg: self.systolic_mmhg,
+            diastolic_mmhg: self.diastolic_mmhg,
+        }
+    }
+}
+
+/// A blood pressure from the two bytes a watch sends; a zero in either means no reading.
+pub fn blood_pressure_reading(systolic_mmhg: u8, diastolic_mmhg: u8) -> Option<Measurement> {
+    (systolic_mmhg != 0 && diastolic_mmhg != 0).then_some(Measurement::BloodPressure {
+        systolic_mmhg: u16::from(systolic_mmhg),
+        diastolic_mmhg: u16::from(diastolic_mmhg),
+    })
+}
+
 /// Joules in a count of calories (thousandths of a kilocalorie), halves rounded up.
 pub fn joules_from_calories(calories: u32) -> u32 {
     joules_from_kilocalorie_parts(calories, CALORIES_PER_KILOCALORIE)
@@ -267,6 +296,45 @@ fn slot_sample(
 mod tests {
     use super::*;
     use crate::time::{LocalDate, UtcOffset};
+
+    #[test]
+    fn reads_a_blood_pressure_pair() {
+        assert_eq!(
+            blood_pressure_reading(120, 80),
+            Some(Measurement::BloodPressure {
+                systolic_mmhg: 120,
+                diastolic_mmhg: 80
+            })
+        );
+    }
+
+    #[test]
+    fn skips_a_blood_pressure_with_a_zero_systolic() {
+        assert_eq!(blood_pressure_reading(0, 80), None);
+    }
+
+    #[test]
+    fn skips_a_blood_pressure_with_a_zero_diastolic() {
+        assert_eq!(blood_pressure_reading(120, 0), None);
+    }
+
+    #[test]
+    fn anchors_a_blood_pressure_slot_on_the_local_day() {
+        let readings = [BloodPressureSample {
+            starts_at: MinuteOfDay(480),
+            systolic_mmhg: 121,
+            diastolic_mmhg: 79,
+        }];
+
+        assert_eq!(
+            slot_samples(NOVEMBER_29_2026_IN_INDIA, &readings, 5)
+                .map(|samples| samples[0].measurement),
+            Ok(Measurement::BloodPressure {
+                systolic_mmhg: 121,
+                diastolic_mmhg: 79
+            })
+        );
+    }
 
     #[test]
     fn rounds_a_half_up() {
