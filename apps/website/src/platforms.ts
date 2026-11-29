@@ -11,7 +11,7 @@ export const platforms: Platform[] = [
   {
     name: 'Moyoung V2',
     foundIn: 'many Fire-Boltt, Noise, Boult and Zebronics watches',
-    syncs: ['Sleep', 'Steps', 'Distance', 'Active energy', 'Heart rate', 'SpO2', 'Blood pressure', 'Stress', 'Respiratory rate', 'Skin temperature'],
+    syncs: ['Sleep', 'Steps', 'Distance', 'Active energy', 'Heart rate', 'SpO2', 'Blood pressure', 'Stress', 'Respiratory rate', 'Skin temperature', 'Stored ECG'],
   },
   {
     name: 'KaHa',
@@ -57,7 +57,7 @@ export const platforms: Platform[] = [
   {
     name: 'FitCloud',
     foundIn: 'some Noise, boAt and Boult watches',
-    syncs: ['Heart rate', 'SpO2', 'Blood pressure', 'Skin temperature', 'Steps', 'Distance', 'Active energy', 'Respiratory rate', 'Stress', 'Sleep'],
+    syncs: ['Heart rate', 'SpO2', 'Blood pressure', 'Skin temperature', 'Steps', 'Distance', 'Active energy', 'Respiratory rate', 'Stress', 'Sleep', 'Stored ECG'],
     note: `The session ${iosCannotReadAddress}.`,
   },
   {
