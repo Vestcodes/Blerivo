@@ -17,8 +17,8 @@ pub use ffi::{
 };
 pub use intents::{
     AppMessage, ChargeState, WatchApp, WatchEvent, WatchMessage, WatchMessageAssembler,
-    app_message_requests, decode_slice_delivery, message_received_response, slice_kept_response,
-    watch_event,
+    app_message_request, app_message_slices, decode_slice_delivery, message_received_response,
+    slice_kept_response, watch_event,
 };
 pub use link::{LinkAssembler, LinkFrame, SPP_WRITE_SIZE, encode_link_frame};
 pub use packet::{
