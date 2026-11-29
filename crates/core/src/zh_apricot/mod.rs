@@ -3,8 +3,10 @@
 mod bind;
 mod error;
 mod history;
+mod link;
 mod packet;
 mod records;
+mod session;
 mod sewear;
 mod vitals;
 
@@ -23,6 +25,7 @@ pub use packet::{
     TransferReceiver, command_writes, decode_control_frame,
 };
 pub use records::{DailyActivity, FitnessRecord, HeartRateDay, decode_fitness_record};
+pub use session::{Pairing, SessionConfig, ZhApricotSession};
 pub use sewear::{
     decode_battery, decode_binding_status, decode_packet_size, get_battery_command,
     inquiry_binding_status_command, mtu_request_command, set_time_command,
