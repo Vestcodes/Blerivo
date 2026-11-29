@@ -1,4 +1,4 @@
-use crate::readings::{InstantOutOfRange, Measurement, Sample, SlotReading, slot_samples};
+use crate::readings::{InstantOutOfRange, Sample, SlotReading, slot_samples};
 use crate::time::{LocalDateTime, LocalDay, MinuteOfDay, UtcOffset};
 
 const MINUTES_PER_READING: u16 = 1;
@@ -19,17 +19,4 @@ pub(super) fn minute_samples<R: SlotReading>(
         offset,
     };
     slot_samples(day, readings, MINUTES_PER_READING)
-}
-
-pub(super) fn instant_sample(
-    at: LocalDateTime,
-    offset: UtcOffset,
-    measurement: Measurement,
-) -> Result<Sample, InstantOutOfRange> {
-    let instant = at.instant(offset).ok_or(InstantOutOfRange)?;
-    Ok(Sample {
-        start: instant,
-        end: instant,
-        measurement,
-    })
 }

@@ -1,6 +1,6 @@
 use super::history::History;
-use super::samples::instant_sample;
 use crate::jstyle::{Error, HistoryBatch, decode_history};
+use crate::readings::instant_sample;
 use crate::readings::{InstantOutOfRange, Measurement, Sample};
 use crate::time::{LocalDateTime, UtcOffset};
 
