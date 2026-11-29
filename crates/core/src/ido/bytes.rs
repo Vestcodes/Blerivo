@@ -13,6 +13,11 @@ pub(super) fn u32_at(bytes: &[u8], offset: usize) -> Result<u32, Error> {
     array_at(bytes, offset).map(u32::from_le_bytes)
 }
 
+/// A u32 byte count; one beyond `usize` saturates so the read that follows reports the shortfall.
+pub(super) fn size_at(bytes: &[u8], offset: usize) -> Result<usize, Error> {
+    u32_at(bytes, offset).map(|size| usize::try_from(size).unwrap_or(usize::MAX))
+}
+
 pub(super) fn array_at<const LENGTH: usize>(
     bytes: &[u8],
     offset: usize,
