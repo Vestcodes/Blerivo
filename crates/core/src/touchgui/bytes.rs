@@ -1,4 +1,5 @@
 use super::Error;
+use crate::time::LocalDate;
 
 pub(super) fn byte_at(bytes: &[u8], offset: usize) -> Result<u8, Error> {
     array_at::<1>(bytes, offset).map(|[byte]| byte)
@@ -25,6 +26,15 @@ pub(super) fn array_at<const LENGTH: usize>(
         })
 }
 
+/// Year (u16 LE), month and day.
+pub(super) fn date_at(bytes: &[u8], offset: usize) -> Result<LocalDate, Error> {
+    Ok(LocalDate {
+        year: u16_at(bytes, offset)?,
+        month: byte_at(bytes, offset + 2)?,
+        day: byte_at(bytes, offset + 3)?,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -46,6 +56,18 @@ mod tests {
             Err(Error::PayloadTooShort {
                 length: 5,
                 needed: 6
+            })
+        );
+    }
+
+    #[test]
+    fn reads_a_date_with_a_two_byte_year() {
+        assert_eq!(
+            date_at(&[0x00, 0xEA, 0x07, 0x0B, 0x1D], 1),
+            Ok(LocalDate {
+                year: 2026,
+                month: 11,
+                day: 29
             })
         );
     }

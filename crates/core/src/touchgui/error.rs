@@ -5,6 +5,8 @@ pub enum Error {
     PayloadTooLong { length: usize },
     FrameTooShort { length: usize },
     PayloadTooShort { length: usize, needed: usize },
+    MissingPacket { serial: u8 },
+    MissingItems { expected: usize, actual: usize },
 }
 
 impl fmt::Display for Error {
@@ -23,6 +25,15 @@ impl fmt::Display for Error {
                 write!(
                     formatter,
                     "payload of {length} bytes is shorter than {needed}"
+                )
+            }
+            Error::MissingPacket { serial } => {
+                write!(formatter, "health day has no packet {serial}")
+            }
+            Error::MissingItems { expected, actual } => {
+                write!(
+                    formatter,
+                    "health day declares {expected} items but its packets hold {actual}"
                 )
             }
         }
