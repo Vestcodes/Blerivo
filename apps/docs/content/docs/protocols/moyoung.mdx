@@ -1,6 +1,6 @@
 ---
 title: Moyoung V2
-description: Syncs sleep, steps, heart rate, SpO2 and blood pressure.
+description: Syncs sleep, steps, distance, heart rate, SpO2, blood pressure and respiratory rate.
 type: reference
 ---
 
@@ -10,13 +10,16 @@ Found in many Fire-Boltt, Noise, Boult and Zebronics watches. Brand names descri
 
 - Sleep
 - Steps
+- Distance
 - Heart rate
 - SpO2
 - Blood pressure
+- Respiratory rate
 
 ## How a sync runs
 
-Identify the protocol, bind when asked, set the clock, then pull the history.
+Identify the protocol, bind when asked, set the clock, then pull the history. After the nights it reads each
+earlier day's totals, and it ends with the breath-rate records.
 
 ## Constructor
 
@@ -30,4 +33,8 @@ Besides `settings` and `saved_state`:
 
 ## Limits
 
-No platform limits are documented yet.
+- Distance comes from the day totals of yesterday and earlier. Today's total is still growing, and a day with 0 m is
+  skipped because an unset total reads the same.
+- Active energy is not synced: the vendor labels the day's calories as kcal without saying whether they are active or
+  total, and gives no unit for the 30-minute distance and calories slots.
+- A breath rate is a signed byte, so a value above 127 is skipped.

@@ -34,5 +34,7 @@ Besides `settings` and `saved_state`:
 
 - Stress comes in 15-minute slots and is rounded to a whole point. Baseline, readiness and empty slots, and a stress
   above 100, are skipped.
+- Distance and active energy are not synced: the vendor's code does not state their units, and the 5-minute step
+  history carries neither.
 - Heart-rate variability is not synced, because the vendor states neither its method nor its unit.
 - Which watch types take the phone-type command is not documented, so the app chooses it per watch type.
