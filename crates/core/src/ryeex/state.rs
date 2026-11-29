@@ -1,14 +1,15 @@
 use super::{Error, Token};
+use crate::session::SavedState;
 
 const SAVED_STATE_VERSION: u8 = 1;
 
 /// What the app keeps after a bind: version 1, then the 12-byte token every later login needs.
-pub fn to_saved_state(token: &Token) -> Vec<u8> {
-    [&[SAVED_STATE_VERSION][..], &token.bytes()].concat()
+pub fn to_saved_state(token: &Token) -> SavedState {
+    SavedState([&[SAVED_STATE_VERSION][..], &token.bytes()].concat())
 }
 
-pub fn from_saved_state(state: &[u8]) -> Result<Token, Error> {
-    match state.split_first() {
+pub fn from_saved_state(state: &SavedState) -> Result<Token, Error> {
+    match state.0.split_first() {
         Some((&SAVED_STATE_VERSION, token)) => {
             Token::from_bytes(token).map_err(|_| Error::InvalidSavedState)
         }
@@ -33,7 +34,10 @@ mod tests {
 
     #[test]
     fn writes_version_1_then_the_token() {
-        assert_eq!(to_saved_state(&token()), hex("01000102030405060708090a0b"));
+        assert_eq!(
+            to_saved_state(&token()),
+            SavedState(hex("01000102030405060708090a0b"))
+        );
     }
 
     #[test]
@@ -44,7 +48,7 @@ mod tests {
     #[test]
     fn rejects_a_state_of_another_version() {
         assert_eq!(
-            from_saved_state(&hex("02000102030405060708090a0b")),
+            from_saved_state(&SavedState(hex("02000102030405060708090a0b"))),
             Err(Error::InvalidSavedState)
         );
     }
@@ -52,13 +56,16 @@ mod tests {
     #[test]
     fn rejects_a_state_cut_short_inside_the_token() {
         assert_eq!(
-            from_saved_state(&hex("01000102030405060708090a")),
+            from_saved_state(&SavedState(hex("01000102030405060708090a"))),
             Err(Error::InvalidSavedState)
         );
     }
 
     #[test]
     fn rejects_an_empty_state() {
-        assert_eq!(from_saved_state(&[]), Err(Error::InvalidSavedState));
+        assert_eq!(
+            from_saved_state(&SavedState(Vec::new())),
+            Err(Error::InvalidSavedState)
+        );
     }
 }
