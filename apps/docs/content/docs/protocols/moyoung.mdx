@@ -1,6 +1,6 @@
 ---
 title: Moyoung V2
-description: Syncs sleep, steps, distance, active energy, heart rate, SpO2, blood pressure, stress, respiratory rate, skin temperature and the stored ECG.
+description: Syncs sleep, steps, distance, active energy, heart rate, SpO2, blood pressure, stress, heart-rate variability, respiratory rate, skin temperature and the stored ECG.
 type: reference
 ---
 
@@ -16,6 +16,7 @@ Found in many Fire-Boltt, Noise, Boult and Zebronics watches. Brand names descri
 - SpO2
 - Blood pressure
 - Stress
+- Heart-rate variability
 - Respiratory rate
 - Skin temperature
 - Stored ECG
@@ -23,7 +24,7 @@ Found in many Fire-Boltt, Noise, Boult and Zebronics watches. Brand names descri
 ## How a sync runs
 
 Identify the protocol, bind when asked, set the clock, then pull the history. After the nights it reads each
-earlier day's totals, and it ends with the stress and breath-rate records. After the heart-rate ring, a watch with
+earlier day's totals, and it ends with the heart-rate variability, stress and breath-rate records. The heart-rate variability records are read only when the watch says it measures them. After the heart-rate ring, a watch with
 FEE8 hands over its last stored ECG when the session knows its ECG chip.
 If the watch reports scheduled temperature as switched on, the sync then reads today's 30-minute temperatures.
 
@@ -46,6 +47,9 @@ Besides `settings` and `saved_state`:
 - Active energy is the day's kcal, unscaled, which the vendor app treats as activity energy with no resting share.
   The 30-minute calorie slots are not synced: their unit is still open.
 - A stress score of 0 means no value and is skipped, as is a score above 100.
+- Heart-rate variability comes from the watch's time-stamped records, in milliseconds as sent. Only 1 to 249 is kept,
+  as the vendor app does. The single live value has no timestamp and is not synced. The vendor's screens describe it as
+  the standard deviation of the heartbeat intervals, but the reading carries no method.
 - A breath rate is a signed byte, so a value above 127 is skipped.
 - Skin temperature comes from the watch's scheduled 30-minute readings of today. A watch that has the schedule off or unavailable is not asked for them, and a value outside 30 to 45 °C is skipped.
 - The stored ECG comes at 125 Hz with no scale, as an [ECG recording](/concepts/ecg-recordings). TI samples are

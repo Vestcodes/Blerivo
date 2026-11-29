@@ -1,6 +1,6 @@
 ---
 title: KaHa
-description: Syncs steps, distance, active energy, sleep, heart rate, blood pressure, skin temperature, SpO2 and stress.
+description: Syncs steps, distance, active energy, sleep, heart rate, blood pressure, skin temperature, SpO2 stress and heart-rate variability.
 type: reference
 ---
 
@@ -17,10 +17,11 @@ Found in many boAt watches, over the Nordic UART service. Brand names describe c
 - Skin temperature
 - SpO2
 - Stress
+- Heart-rate variability
 
 ## How a sync runs
 
-Exchange the MTU, read and set the clock, announce the phone, then pull the history. Distance and then calories follow stress, one request per day.
+Exchange the MTU, read and set the clock, announce the phone, then pull the history. The stress reply also carries heart-rate variability. Distance and then calories follow stress, one request per day.
 
 ## Constructor
 
@@ -45,5 +46,9 @@ Besides `settings` and `saved_state`:
   hundredths and converted to joules. A zero interval is skipped, as the facts do not say whether it means no
   activity or no data.
 - Hourly calories (command 01 30) are not synced: the facts place it in no sync flow.
-- Heart-rate variability is not synced, because the vendor states neither its method nor its unit.
+- Heart-rate variability comes from the stress reply, in the same 15-minute slots, and the same baseline, readiness and
+  empty slots are skipped. The watch sends an index, not milliseconds, so the vendor's conversion formula is applied:
+  the index is the value divided by 100, and the milliseconds are exp(((index - 3.4646797) x 0.81) / 2.6128659 + 2.95),
+  rounded half up to a whole millisecond. An empty value, an index of 0 and a result beyond 65535 are skipped. The
+  vendor does not say whether it is RMSSD or SDNN.
 - Which watch types take the phone-type command is not documented, so the app chooses it per watch type.
