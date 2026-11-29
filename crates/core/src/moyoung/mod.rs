@@ -54,8 +54,8 @@ pub use dynamic::{
     decode_dynamic_heart_rate_packet, dynamic_heart_rate_request,
 };
 pub use ecg::{
-    EcgStatus, decode_ecg_status, decode_ti_ecg_samples, decode_tyhx_ecg_samples,
-    ecg_start_command, ecg_stop_command, stored_ecg_request,
+    EcgFrontEnd, EcgStatus, decode_ecg_status, decode_ti_ecg_samples, decode_tyhx_ecg_samples,
+    ecg_start_command, ecg_stop_command, is_ecg_status, stored_ecg_recording, stored_ecg_request,
 };
 pub use error::Error;
 pub use frame::{Frame, FrameAssembler, decode_frame, encode_frame, mark_after_mtu_exchange};

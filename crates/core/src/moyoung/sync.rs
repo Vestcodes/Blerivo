@@ -1,5 +1,9 @@
 use super::Error;
 use super::categories::{decode_steps_category, half_hour_step_samples, steps_category_request};
+use super::ecg::{
+    EcgFrontEnd, EcgStatus, decode_ecg_status, is_ecg_status, stored_ecg_recording,
+    stored_ecg_request,
+};
 use super::frame::Frame;
 use super::heart_rate::{
     day_heart_rate_samples, decode_timed_heart_rate, heart_rate_ring_request, ring_heart_rates,
@@ -26,8 +30,8 @@ use super::temperature::{
 use super::vitals::{
     Vital, VitalRecord, decode_breath_rate_records, decode_stress_records, vital_records_request,
 };
-use crate::readings::{InstantOutOfRange, Sample};
-use crate::session::SessionError;
+use crate::readings::{EcgRecording, InstantOutOfRange, Sample};
+use crate::session::{Progress, SessionError};
 use crate::time::{LocalDateTime, LocalDay, MinuteOfDay, UnixSeconds, UtcOffset};
 
 const TODAY: u8 = 0;
@@ -104,6 +108,7 @@ pub(super) struct HistorySync {
 struct Plan {
     clock: PhoneClock,
     history_days: HistoryDays,
+    stored_ecg: Option<EcgFrontEnd>,
 }
 
 enum Fetch {
@@ -115,6 +120,10 @@ enum Fetch {
         parts: Vec<HeartRatePart>,
     },
     HeartRateRing(Vec<HeartRatePart>),
+    StoredEcg {
+        front_end: EcgFrontEnd,
+        raw_samples: Vec<i32>,
+    },
     HalfHourSteps(Vec<DayPart<u16>>),
     Records(usize),
     Stress,
@@ -137,7 +146,14 @@ type TemperaturePart = DayPart<Option<u16>>;
 
 enum Taken {
     Unanswered(Fetch),
-    Answered { samples: Vec<Sample>, next: Fetch },
+    Answered {
+        samples: Vec<Sample>,
+        next: Fetch,
+    },
+    Recorded {
+        ecg_recordings: Vec<EcgRecording>,
+        next: Fetch,
+    },
 }
 
 /// A query frame and how to read the reply that answers it.
@@ -147,11 +163,17 @@ struct Query<T> {
 }
 
 impl HistorySync {
-    pub(super) fn new(clock: PhoneClock, history_days: HistoryDays) -> Self {
+    /// `stored_ecg` names the front end when the watch keeps a stored ECG to read.
+    pub(super) fn new(
+        clock: PhoneClock,
+        history_days: HistoryDays,
+        stored_ecg: Option<EcgFrontEnd>,
+    ) -> Self {
         HistorySync {
             plan: Plan {
                 clock,
                 history_days,
+                stored_ecg,
             },
             fetch: Fetch::LastNight,
         }
@@ -165,8 +187,8 @@ impl HistorySync {
         self.fetch.queries()
     }
 
-    /// The samples of a reply to the current queries, or `None` for a frame that answers none of them.
-    pub(super) fn take(&mut self, reply: &Frame) -> Result<Option<Vec<Sample>>, SessionError> {
+    /// The readings of a reply to the current queries, or `None` for a frame that answers none of them.
+    pub(super) fn take(&mut self, reply: &Frame) -> Result<Option<Progress>, SessionError> {
         let fetch = std::mem::replace(&mut self.fetch, Fetch::Done);
         match fetch.take(reply, self.plan)? {
             Taken::Unanswered(fetch) => {
@@ -175,9 +197,34 @@ impl HistorySync {
             }
             Taken::Answered { samples, next } => {
                 self.fetch = next;
-                Ok(Some(samples))
+                Ok(Some(Progress {
+                    samples,
+                    ..Progress::default()
+                }))
+            }
+            Taken::Recorded {
+                ecg_recordings,
+                next,
+            } => {
+                self.fetch = next;
+                Ok(Some(Progress {
+                    ecg_recordings,
+                    ..Progress::default()
+                }))
             }
         }
+    }
+
+    /// Keeps the samples of an FEE7 or FEE8 notification while the stored ECG is on its way; drops them otherwise.
+    pub(super) fn take_ecg_samples(&mut self, notification: &[u8]) -> Result<(), Error> {
+        if let Fetch::StoredEcg {
+            front_end,
+            raw_samples,
+        } = &mut self.fetch
+        {
+            raw_samples.extend(front_end.decode_samples(notification)?);
+        }
+        Ok(())
     }
 }
 
@@ -213,6 +260,17 @@ impl Plan {
             parts: Vec::new(),
         }
     }
+
+    /// Watches with FEE8 send their last stored ECG between the heart-rate ring and the 30-minute steps.
+    fn after_heart_rate_ring(&self) -> Fetch {
+        match self.stored_ecg {
+            Some(front_end) => Fetch::StoredEcg {
+                front_end,
+                raw_samples: Vec::new(),
+            },
+            None => Fetch::HalfHourSteps(Vec::new()),
+        }
+    }
 }
 
 impl Fetch {
@@ -225,6 +283,7 @@ impl Fetch {
                 frames(scheduled_heart_rate_queries(*form, next_index(parts)))
             }
             Fetch::HeartRateRing(parts) => frames(vec![heart_rate_ring_query(next_index(parts))]),
+            Fetch::StoredEcg { .. } => vec![stored_ecg_request()],
             Fetch::HalfHourSteps(parts) => frames(vec![half_hour_steps_query(next_index(parts))]),
             Fetch::Records(position) => frames(vec![records_query(*position)]),
             Fetch::Stress => frames(vec![stress_query()]),
@@ -246,6 +305,10 @@ impl Fetch {
                 take_scheduled_heart_rate(form, parts, reply, plan)
             }
             Fetch::HeartRateRing(parts) => take_heart_rate_ring(parts, reply, plan),
+            Fetch::StoredEcg {
+                front_end,
+                raw_samples,
+            } => take_stored_ecg(front_end, raw_samples, reply),
             Fetch::HalfHourSteps(parts) => take_half_hour_steps(parts, reply, plan),
             Fetch::Records(position) => take_records(position, reply, plan),
             Fetch::Stress => take_stress(reply, plan),
@@ -337,6 +400,30 @@ fn take_heart_rate_ring(
     let yesterday = plan.clock.day(YESTERDAY.into());
     Ok(Taken::Answered {
         samples: ring.samples(today, yesterday)?,
+        next: plan.after_heart_rate_ring(),
+    })
+}
+
+/// The samples come first on FEE7 or FEE8; the 0x6F reply that follows ends the recording and, with status 1, dates it.
+fn take_stored_ecg(
+    front_end: EcgFrontEnd,
+    raw_samples: Vec<i32>,
+    reply: &Frame,
+) -> Result<Taken, SessionError> {
+    if !is_ecg_status(reply) {
+        return Ok(Taken::Unanswered(Fetch::StoredEcg {
+            front_end,
+            raw_samples,
+        }));
+    }
+    let ecg_recordings = match decode_ecg_status(&reply.payload)? {
+        EcgStatus::StoredTransferComplete { stored_time } if !raw_samples.is_empty() => {
+            vec![stored_ecg_recording(stored_time, raw_samples)]
+        }
+        _ => Vec::new(),
+    };
+    Ok(Taken::Recorded {
+        ecg_recordings,
         next: Fetch::HalfHourSteps(Vec::new()),
     })
 }
@@ -652,7 +739,7 @@ mod tests {
     }
 
     fn sync_with_days(days: u8) -> HistorySync {
-        HistorySync::new(clock_at(10, 0), HistoryDays::new(days))
+        HistorySync::new(clock_at(10, 0), HistoryDays::new(days), None)
     }
 
     fn reply(command: u8, payload: &[u8]) -> Frame {
@@ -660,6 +747,12 @@ mod tests {
             command,
             payload: payload.to_vec(),
         }
+    }
+
+    /// What a reply brings as samples: `None` for an error, `Some(None)` for a reply to no current query.
+    fn take_samples(sync: &mut HistorySync, reply: &Frame) -> Option<Option<Vec<Sample>>> {
+        let readings = sync.take(reply).ok()?;
+        Some(readings.map(|readings| readings.samples))
     }
 
     fn answer(sync: &mut HistorySync, replies: &[Frame]) {
@@ -686,7 +779,7 @@ mod tests {
         let packed_deep_at_01_05 = reply(0xB6, &[0x01, 0x00, 0x12, 0x14]);
 
         assert_eq!(
-            sync.take(&packed_deep_at_01_05).ok(),
+            take_samples(&mut sync, &packed_deep_at_01_05),
             Some(Some(vec![Sample {
                 start: UnixSeconds(1_795_894_500),
                 end: UnixSeconds(1_795_926_600),
@@ -717,7 +810,7 @@ mod tests {
         let light_at_23_00_deep_at_02_00 = reply(0x33, &[0x03, 0x01, 23, 0, 0x02, 2, 0]);
 
         assert_eq!(
-            sync.take(&light_at_23_00_deep_at_02_00).ok(),
+            take_samples(&mut sync, &light_at_23_00_deep_at_02_00),
             Some(Some(vec![Sample {
                 start: UnixSeconds(1_795_800_600),
                 end: UnixSeconds(1_795_811_400),
@@ -764,14 +857,16 @@ mod tests {
 
     #[test]
     fn cuts_todays_scheduled_heart_rates_at_now() {
-        let mut sync = HistorySync::new(clock_at(0, 12), HistoryDays::new(0));
+        let mut sync = HistorySync::new(clock_at(0, 12), HistoryDays::new(0), None);
         answer(&mut sync, &[empty_last_night()]);
         let mut parts = scheduled_parts();
         let last = parts.pop().unwrap_or_else(|| reply(0x35, &[]));
         answer(&mut sync, &parts);
 
         assert_eq!(
-            sync.take(&last).ok().flatten().map(|samples| samples.len()),
+            take_samples(&mut sync, &last)
+                .flatten()
+                .map(|samples| samples.len()),
             Some(3)
         );
     }
@@ -789,11 +884,111 @@ mod tests {
         );
     }
 
+    const STORED_ECG_QUERY: [u8; 6] = [0xFE, 0xEA, 0x10, 0x06, 0x6F, 0x02];
+    const HALF_HOUR_STEPS_QUERY: [u8; 6] = [0xFE, 0xEA, 0x10, 0x06, 0x59, 0x00];
+    const STORED_AT_MIDNIGHT_UTC: [u8; 5] = [0x01, 0x00, 0x6B, 0x0B, 0x6B];
+
+    fn stored_ecg_on_its_way() -> HistorySync {
+        let fetch = Fetch::StoredEcg {
+            front_end: EcgFrontEnd::Ti,
+            raw_samples: Vec::new(),
+        };
+        sync_at(fetch, 0)
+    }
+
+    fn take_ecg_recordings(sync: &mut HistorySync, reply: &Frame) -> Option<Vec<EcgRecording>> {
+        let readings = sync.take(reply).ok().flatten()?;
+        Some(readings.ecg_recordings)
+    }
+
+    #[test]
+    fn asks_for_the_stored_ecg_after_the_ring_when_the_watch_keeps_one() {
+        let mut sync = sync_at(Fetch::HeartRateRing(Vec::new()), 0);
+        sync.plan.stored_ecg = Some(EcgFrontEnd::Ti);
+        answer(&mut sync, &ring_parts());
+
+        assert_eq!(sync.queries(), vec![STORED_ECG_QUERY.to_vec()]);
+    }
+
+    #[test]
+    fn dates_the_stored_ecg_samples_by_the_0x6f_reply_that_follows_them() {
+        let mut sync = stored_ecg_on_its_way();
+        let _ = sync.take_ecg_samples(&[0xD4, 0xFE, 0x00, 0x02]);
+        let _ = sync.take_ecg_samples(&[0x10, 0x00]);
+
+        assert_eq!(
+            take_ecg_recordings(&mut sync, &reply(0x6F, &STORED_AT_MIDNIGHT_UTC)),
+            Some(vec![EcgRecording {
+                start: UnixSeconds(1_795_910_400),
+                sample_rate_hz: 125,
+                raw_samples: vec![-300, 512, 16],
+                microvolts_per_unit: None,
+            }])
+        );
+    }
+
+    #[test]
+    fn keeps_no_recording_when_the_watch_reports_a_failure() {
+        let mut sync = stored_ecg_on_its_way();
+        let _ = sync.take_ecg_samples(&[0xD4, 0xFE]);
+
+        assert_eq!(
+            take_ecg_recordings(&mut sync, &reply(0x6F, &[0x02])),
+            Some(Vec::new())
+        );
+    }
+
+    #[test]
+    fn keeps_no_recording_of_a_transfer_without_samples() {
+        let mut sync = stored_ecg_on_its_way();
+
+        assert_eq!(
+            take_ecg_recordings(&mut sync, &reply(0x6F, &STORED_AT_MIDNIGHT_UTC)),
+            Some(Vec::new())
+        );
+    }
+
+    #[test]
+    fn asks_for_the_half_hour_steps_once_the_ecg_ends() {
+        let mut sync = stored_ecg_on_its_way();
+        answer(&mut sync, &[reply(0x6F, &[0x02])]);
+
+        assert_eq!(sync.queries(), vec![HALF_HOUR_STEPS_QUERY.to_vec()]);
+    }
+
+    #[test]
+    fn waits_for_the_0x6f_reply_past_other_frames() {
+        let mut sync = stored_ecg_on_its_way();
+
+        assert_eq!(take_samples(&mut sync, &reply(0x59, &[0x00])), Some(None));
+    }
+
+    #[test]
+    fn fails_on_an_ecg_notification_that_splits_a_sample() {
+        let mut sync = stored_ecg_on_its_way();
+
+        assert_eq!(
+            sync.take_ecg_samples(&[0xD4]),
+            Err(Error::InvalidRecordLength {
+                length: 1,
+                record_length: 2
+            })
+        );
+    }
+
+    #[test]
+    fn ignores_ecg_notifications_before_the_stored_ecg() {
+        let mut sync = sync_at(Fetch::HeartRateRing(Vec::new()), 0);
+
+        assert_eq!(sync.take_ecg_samples(&[0xD4]), Ok(()));
+    }
+
     fn sync_at(fetch: Fetch, history_days: u8) -> HistorySync {
         HistorySync {
             plan: Plan {
                 clock: clock_at(10, 0),
                 history_days: HistoryDays::new(history_days),
+                stored_ecg: None,
             },
             fetch,
         }
@@ -843,7 +1038,7 @@ mod tests {
         let mut sync = sync_at(Fetch::DayTotals(1), 1);
 
         assert_eq!(
-            sync.take(&reply(0x33, &YESTERDAY_ONE_KM)).ok(),
+            take_samples(&mut sync, &reply(0x33, &YESTERDAY_ONE_KM)),
             Some(Some(vec![yesterdays_distance(), yesterdays_energy()]))
         );
     }
@@ -853,7 +1048,7 @@ mod tests {
         let mut sync = sync_at(Fetch::DayTotals(1), 1);
 
         assert_eq!(
-            sync.take(&reply(0xB6, &YESTERDAY_ONE_KM_SLOTTED)).ok(),
+            take_samples(&mut sync, &reply(0xB6, &YESTERDAY_ONE_KM_SLOTTED)),
             Some(Some(vec![yesterdays_distance(), yesterdays_energy()]))
         );
     }
@@ -896,7 +1091,10 @@ mod tests {
     fn ignores_a_day_total_of_another_day() {
         let mut sync = sync_at(Fetch::DayTotals(2), 2);
 
-        assert_eq!(sync.take(&reply(0x33, &YESTERDAY_ONE_KM)).ok(), Some(None));
+        assert_eq!(
+            take_samples(&mut sync, &reply(0x33, &YESTERDAY_ONE_KM)),
+            Some(None)
+        );
     }
 
     #[test]
@@ -905,7 +1103,10 @@ mod tests {
         let breath_rate_16_at_08_00 = reply(0xB9, &[0x1A, 0x02, 0x07, 16, 0x00, 0x6B, 0x0B, 0x6B]);
 
         assert_eq!(
-            (sync.take(&breath_rate_16_at_08_00).ok(), sync.queries()),
+            (
+                take_samples(&mut sync, &breath_rate_16_at_08_00),
+                sync.queries()
+            ),
             (
                 Some(Some(vec![Sample {
                     start: UnixSeconds(1_795_919_400),
@@ -949,7 +1150,10 @@ mod tests {
         );
 
         assert_eq!(
-            (sync.take(&scores_0_and_45_at_08_00).ok(), sync.queries()),
+            (
+                take_samples(&mut sync, &scores_0_and_45_at_08_00),
+                sync.queries()
+            ),
             (
                 Some(Some(vec![Sample {
                     start: UnixSeconds(1_795_919_400),
@@ -966,7 +1170,7 @@ mod tests {
         let mut sync = sync_at(Fetch::Stress, 0);
         let breath_rate = reply(0xB9, &[0x1A, 0x02, 0x07, 16, 0x00, 0x6B, 0x0B, 0x6B]);
 
-        assert_eq!(sync.take(&breath_rate).ok(), Some(None));
+        assert_eq!(take_samples(&mut sync, &breath_rate), Some(None));
     }
 
     fn temperature_sample(start: u32, deci_celsius: u16) -> Sample {
@@ -1009,7 +1213,7 @@ mod tests {
         let mut sync = sync_at(Fetch::TemperatureState, 0);
 
         assert_eq!(
-            sync.take(&reply(0x3B, &[0x00, 0x6D, 0x01])).ok(),
+            take_samples(&mut sync, &reply(0x3B, &[0x00, 0x6D, 0x01])),
             Some(None)
         );
     }
@@ -1020,7 +1224,7 @@ mod tests {
         let part_0 = reply(0x3B, &[0x04, 0x00, 0x6D, 0x01, 0x6E, 0x01, 0x00, 0x00]);
 
         assert_eq!(
-            (sync.take(&part_0).ok(), sync.is_done()),
+            (take_samples(&mut sync, &part_0), sync.is_done()),
             (
                 Some(Some(vec![
                     temperature_sample(1_795_890_600, 365),
@@ -1037,6 +1241,7 @@ mod tests {
             plan: Plan {
                 clock: clock_at(14, 0),
                 history_days: HistoryDays::new(0),
+                stored_ecg: None,
             },
             fetch: Fetch::ScheduledTemperature(Vec::new()),
         };
@@ -1051,7 +1256,7 @@ mod tests {
         let next_query = sync.queries();
 
         assert_eq!(
-            (next_query, sync.take(&morning_367).ok()),
+            (next_query, take_samples(&mut sync, &morning_367)),
             (
                 vec![vec![0xFE, 0xEA, 0x10, 0x07, 0x3B, 0x04, 0x01]],
                 Some(Some(vec![

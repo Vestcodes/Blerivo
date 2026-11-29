@@ -47,7 +47,7 @@ const capabilities: Capability[] = [
 const targets = ['Kotlin', 'Swift', 'Flutter', 'React Native'];
 
 const snippet = [
-  'let session = WatchSession::moyoung(settings, saved_state, function_bits)?;',
+  'let session = WatchSession::moyoung(settings, saved_state, function_bits, ecg_front_end)?;',
   'let progress = session.handle(Event::Connected { characteristics })?;',
   '',
   '// Run progress.requests over Bluetooth, feed back every event,',

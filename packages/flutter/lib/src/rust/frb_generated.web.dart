@@ -61,6 +61,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MicrovoltsPerUnit dco_decode_box_autoadd_microvolts_per_unit(dynamic raw);
 
   @protected
+  MoyoungEcgFrontEnd dco_decode_box_autoadd_moyoung_ecg_front_end(dynamic raw);
+
+  @protected
   NoiseWearTimeZone dco_decode_box_autoadd_noise_wear_time_zone(dynamic raw);
 
   @protected
@@ -157,10 +160,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MicrovoltsPerUnit dco_decode_microvolts_per_unit(dynamic raw);
 
   @protected
+  MoyoungEcgFrontEnd dco_decode_moyoung_ecg_front_end(dynamic raw);
+
+  @protected
   NoiseWearTimeZone dco_decode_noise_wear_time_zone(dynamic raw);
 
   @protected
   MicrovoltsPerUnit? dco_decode_opt_box_autoadd_microvolts_per_unit(
+    dynamic raw,
+  );
+
+  @protected
+  MoyoungEcgFrontEnd? dco_decode_opt_box_autoadd_moyoung_ecg_front_end(
     dynamic raw,
   );
 
@@ -255,6 +266,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MicrovoltsPerUnit sse_decode_box_autoadd_microvolts_per_unit(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MoyoungEcgFrontEnd sse_decode_box_autoadd_moyoung_ecg_front_end(
     SseDeserializer deserializer,
   );
 
@@ -375,12 +391,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  MoyoungEcgFrontEnd sse_decode_moyoung_ecg_front_end(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   NoiseWearTimeZone sse_decode_noise_wear_time_zone(
     SseDeserializer deserializer,
   );
 
   @protected
   MicrovoltsPerUnit? sse_decode_opt_box_autoadd_microvolts_per_unit(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MoyoungEcgFrontEnd? sse_decode_opt_box_autoadd_moyoung_ecg_front_end(
     SseDeserializer deserializer,
   );
 
@@ -482,6 +508,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_microvolts_per_unit(
     MicrovoltsPerUnit self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_moyoung_ecg_front_end(
+    MoyoungEcgFrontEnd self,
     SseSerializer serializer,
   );
 
@@ -627,6 +659,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_moyoung_ecg_front_end(
+    MoyoungEcgFrontEnd self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_noise_wear_time_zone(
     NoiseWearTimeZone self,
     SseSerializer serializer,
@@ -635,6 +673,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_microvolts_per_unit(
     MicrovoltsPerUnit? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_moyoung_ecg_front_end(
+    MoyoungEcgFrontEnd? self,
     SseSerializer serializer,
   );
 

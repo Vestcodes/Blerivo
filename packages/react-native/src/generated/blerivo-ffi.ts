@@ -78,7 +78,7 @@ interface NativeModuleInterface {
     ubrn_uniffi_blerivo_fn_constructor_watchsession_ido(settings: Uint8Array, savedState: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
     ubrn_uniffi_blerivo_fn_constructor_watchsession_jstyle_j1860(settings: Uint8Array, savedState: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
     ubrn_uniffi_blerivo_fn_constructor_watchsession_kaha(settings: Uint8Array, savedState: Uint8Array, phoneTypeCommand: Uint8Array, histories: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
-    ubrn_uniffi_blerivo_fn_constructor_watchsession_moyoung(settings: Uint8Array, savedState: Uint8Array, functionBits: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
+    ubrn_uniffi_blerivo_fn_constructor_watchsession_moyoung(settings: Uint8Array, savedState: Uint8Array, functionBits: Uint8Array, ecgFrontEnd: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
     ubrn_uniffi_blerivo_fn_constructor_watchsession_noise_wear(settings: Uint8Array, savedState: Uint8Array, timeZone: Uint8Array, hourFormat: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
     ubrn_uniffi_blerivo_fn_constructor_watchsession_qc_ring(settings: Uint8Array, savedState: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
     ubrn_uniffi_blerivo_fn_constructor_watchsession_rt_thread(settings: Uint8Array, savedState: Uint8Array, accountId: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;

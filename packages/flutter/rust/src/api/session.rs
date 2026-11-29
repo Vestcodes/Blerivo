@@ -2,8 +2,8 @@ use flutter_rust_bridge::frb;
 
 use super::readings::{EcgRecording, Sample};
 pub use blerivo_ffi::drivers::{
-    FitCloudAuth, HourFormat, KahaHistory, KahaPhoneTypeCommand, NoiseWearTimeZone, RyeexTimeZone,
-    WiiteerDeviceType,
+    FitCloudAuth, HourFormat, KahaHistory, KahaPhoneTypeCommand, MoyoungEcgFrontEnd,
+    NoiseWearTimeZone, RyeexTimeZone, WiiteerDeviceType,
 };
 pub use blerivo_ffi::session::{
     Characteristic, Event, LocalDateTime, Progress, Request, SessionError, SyncSettings,
@@ -109,6 +109,13 @@ pub enum _HourFormat {
     TwentyFourHour,
 }
 
+/// The ECG chip of a Moyoung watch, as the vendor catalog's `is_ecg` names it: 1 TYHX, 2 TI.
+#[frb(mirror(MoyoungEcgFrontEnd))]
+pub enum _MoyoungEcgFrontEnd {
+    Tyhx,
+    Ti,
+}
+
 /// Whether the KaHa watch type takes the phone-type command after the clock.
 #[frb(mirror(KahaPhoneTypeCommand))]
 pub enum _KahaPhoneTypeCommand {
@@ -190,12 +197,14 @@ pub enum _SessionError {
 #[frb(external)]
 #[allow(unused_variables)]
 impl WatchSession {
-    /// `function_bits` come from the watch's FEEA advertisement.
+    /// `function_bits` come from the watch's FEEA advertisement; with `ecg_front_end` from the vendor catalog, a
+    /// watch with FEE8 hands over its stored ECG.
     #[frb(sync)]
     pub fn moyoung(
         settings: SyncSettings,
         saved_state: Option<Vec<u8>>,
         function_bits: Option<u16>,
+        ecg_front_end: Option<MoyoungEcgFrontEnd>,
     ) -> Result<WatchSession, SessionError> {
     }
 

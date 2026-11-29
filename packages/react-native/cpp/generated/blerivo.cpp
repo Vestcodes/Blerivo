@@ -184,6 +184,7 @@ extern "C" {
         RustBuffer settings, 
         RustBuffer saved_state, 
         RustBuffer function_bits, 
+        RustBuffer ecg_front_end, 
         RustCallStatus *uniffi_out_err
     );
     /*handle*/ uint64_t uniffi_blerivo_fn_constructor_watchsession_noise_wear(
@@ -2093,7 +2094,7 @@ NativeBlerivo::NativeBlerivo(
     props["ubrn_uniffi_blerivo_fn_constructor_watchsession_moyoung"] = jsi::Function::createFromHostFunction(
         rt,
         jsi::PropNameID::forAscii(rt, "ubrn_uniffi_blerivo_fn_constructor_watchsession_moyoung"),
-        3,
+        4,
         [this](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
             return this->cpp_uniffi_blerivo_fn_constructor_watchsession_moyoung(rt, thisVal, args, count);
         }
@@ -2691,7 +2692,7 @@ jsi::Value NativeBlerivo::cpp_uniffi_blerivo_fn_constructor_watchsession_kaha(js
 }
 jsi::Value NativeBlerivo::cpp_uniffi_blerivo_fn_constructor_watchsession_moyoung(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count) {
         RustCallStatus status = uniffi::blerivo::Bridging<RustCallStatus>::rustSuccess(rt);
-        auto value = uniffi_blerivo_fn_constructor_watchsession_moyoung(uniffi::blerivo::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[0]), uniffi::blerivo::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]), uniffi::blerivo::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[2]), 
+        auto value = uniffi_blerivo_fn_constructor_watchsession_moyoung(uniffi::blerivo::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[0]), uniffi::blerivo::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]), uniffi::blerivo::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[2]), uniffi::blerivo::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[3]), 
             &status
         );
         uniffi::blerivo::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status, args[count - 1]);

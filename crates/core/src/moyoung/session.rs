@@ -4,6 +4,7 @@ use super::clock::{WallClockSeconds, set_time_command, set_time_zone_command};
 use super::device::{
     DeviceInfo, ProtocolVersion, decode_device_info, protocol_version, protocol_version_request,
 };
+use super::ecg::EcgFrontEnd;
 use super::frame::{Frame, FrameAssembler};
 use super::link::Link;
 use super::sync::{HistoryDays, HistorySync, PhoneClock};
@@ -44,6 +45,8 @@ pub struct SessionConfig {
     /// The function bits of the watch's FEEA advertisement, as `identify::parse_moyoung` reads them.
     pub function_bits: Option<u16>,
     pub history_days: HistoryDays,
+    /// The ECG chip the vendor catalog names for this model; with it, a watch with FEE8 hands over its stored ECG.
+    pub ecg_front_end: Option<EcgFrontEnd>,
 }
 
 impl SessionConfig {
@@ -88,6 +91,7 @@ pub struct MoyoungSession {
     replies: FrameAssembler,
     step: Step,
     bound_id: Option<BindId>,
+    stored_ecg: Option<EcgFrontEnd>,
 }
 
 enum Step {
@@ -108,6 +112,7 @@ impl MoyoungSession {
             replies: FrameAssembler::default(),
             step: Step::AwaitingServices,
             bound_id: None,
+            stored_ecg: None,
         }
     }
 
@@ -136,14 +141,29 @@ impl MoyoungSession {
                     value,
                 },
             ) if has_short_uuid(characteristic, REPLIES) => self.join_chunk(step, &value),
+            (
+                Step::Syncing(link, mut history),
+                Event::Notified {
+                    characteristic,
+                    value,
+                },
+            ) if is_ecg_stream(characteristic) => {
+                history.take_ecg_samples(&value)?;
+                unchanged(Step::Syncing(link, history))
+            }
             (step, _) => unchanged(step),
         }
     }
 
-    fn connect(&self, characteristics: &[Characteristic]) -> Advance {
+    /// Only watches with FEE8 send their last stored ECG in a history sync.
+    fn connect(&mut self, characteristics: &[Characteristic]) -> Advance {
         for uuid in REQUIRED_CHARACTERISTICS {
             require(characteristics, uuid)?;
         }
+        self.stored_ecg = self
+            .config
+            .ecg_front_end
+            .filter(|_| find(characteristics, NEW_ECG_SAMPLES).is_some());
         let link = Link::new(require(characteristics, COMMANDS)?);
         let subscriptions = SUBSCRIPTION_ORDER
             .iter()
@@ -183,7 +203,11 @@ impl MoyoungSession {
     }
 
     fn set_clock_then_sync(&self, link: Link) -> Advance {
-        let history = HistorySync::new(self.config.phone_clock(), self.config.history_days);
+        let history = HistorySync::new(
+            self.config.phone_clock(),
+            self.config.history_days,
+            self.stored_ecg,
+        );
         let mut requests = link.send(set_time_command(self.config.wall_clock()?)?);
         requests.extend(link.send(set_time_zone_command(self.config.offset)));
         requests.extend(send_all(link, history.queries()));
@@ -245,19 +269,19 @@ impl Session for MoyoungSession {
 }
 
 fn take_history_reply(link: Link, mut history: HistorySync, frame: &Frame) -> Advance {
-    let Some(samples) = history.take(frame)? else {
+    let Some(readings) = history.take(frame)? else {
         return unchanged(Step::Syncing(link, history));
     };
     if history.is_done() {
         let progress = Progress {
-            samples,
-            ..finished()
+            finished: true,
+            ..readings
         };
         return Ok((Step::Finished, progress));
     }
     let progress = Progress {
-        samples,
-        ..requesting(send_all(link, history.queries()))
+        requests: send_all(link, history.queries()),
+        ..readings
     };
     Ok((Step::Syncing(link, history), progress))
 }
@@ -267,6 +291,10 @@ fn send_all(link: Link, frames: Vec<Vec<u8>>) -> Vec<Request> {
         .into_iter()
         .flat_map(|frame| link.send(frame))
         .collect()
+}
+
+fn is_ecg_stream(characteristic: Characteristic) -> bool {
+    has_short_uuid(characteristic, ECG_SAMPLES) || has_short_uuid(characteristic, NEW_ECG_SAMPLES)
 }
 
 /// The vendor SDK finds characteristics by their 16-bit part, whatever base the rest of the UUID has.
@@ -306,7 +334,7 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::readings::{Measurement, Sample, SleepStage};
+    use crate::readings::{EcgRecording, Measurement, Sample, SleepStage};
     use crate::session::Uuid;
     use crate::time::UnixSeconds;
 
@@ -341,6 +369,7 @@ mod tests {
         bind_id: None,
         function_bits: Some(0x0800),
         history_days: HistoryDays::new(0),
+        ecg_front_end: None,
     };
 
     const fn data_characteristic(short_uuid: u16) -> Characteristic {
@@ -693,8 +722,15 @@ mod tests {
 
     /// Plays the whole conversation; an error ends it and names the event that caused it.
     fn converse() -> Result<Vec<(String, Progress)>, String> {
-        let mut session = MoyoungSession::new(with_bind_id(CONVERSATION));
-        conversation_events()
+        converse_with(CONVERSATION, conversation_events())
+    }
+
+    fn converse_with(
+        config: SessionConfig,
+        events: Vec<(String, Event)>,
+    ) -> Result<Vec<(String, Progress)>, String> {
+        let mut session = MoyoungSession::new(with_bind_id(config));
+        events
             .into_iter()
             .map(|(label, event)| {
                 session
@@ -990,6 +1026,117 @@ mod tests {
                     Measurement::SkinTemperature { deci_celsius: 366 }
                 ),
             ])
+        );
+    }
+
+    const TI_WATCH: SessionConfig = SessionConfig {
+        ecg_front_end: Some(EcgFrontEnd::Ti),
+        ..CONVERSATION
+    };
+
+    /// The conversation of a watch with FEE7 and FEE8 that hands over its stored ECG before the 30-minute steps.
+    fn stored_ecg_events() -> Vec<(String, Event)> {
+        let mut events = conversation_events();
+        events[0].1 = Event::Connected {
+            characteristics: vec![FEE1, FEE2, FEE3, FEE7, FEE8, HEART_RATE, MANUFACTURER],
+        };
+        let steps_at = events
+            .iter()
+            .position(|(label, _)| label == "steps 0")
+            .unwrap_or(events.len());
+        let samples_on = |characteristic, value: &[u8]| Event::Notified {
+            characteristic,
+            value: value.to_vec(),
+        };
+        events.splice(
+            steps_at..steps_at,
+            [
+                (
+                    "ecg on fee7".to_owned(),
+                    samples_on(FEE7, &[0xD4, 0xFE, 0x00, 0x02]),
+                ),
+                ("ecg on fee8".to_owned(), samples_on(FEE8, &[0x10, 0x00])),
+                (
+                    "ecg stored".to_owned(),
+                    notified(&[0xFE, 0xEA, 0x10, 0x0A, 0x6F, 0x01, 0x00, 0x6B, 0x0B, 0x6B]),
+                ),
+            ],
+        );
+        events
+    }
+
+    fn requests_after_the_last_ring_part(
+        config: SessionConfig,
+        events: Vec<(String, Event)>,
+    ) -> Option<Vec<Request>> {
+        converse_with(config, events)
+            .ok()?
+            .into_iter()
+            .rfind(|(label, _)| label == "ring")
+            .map(|(_, progress)| progress.requests)
+    }
+
+    fn half_hour_steps_query() -> Vec<Request> {
+        vec![write(&[0xFE, 0xEA, 0x20, 0x06, 0x59, 0x00]), pause(200)]
+    }
+
+    #[test]
+    fn asks_for_the_stored_ecg_after_the_ring_on_a_watch_with_fee8() {
+        assert_eq!(
+            requests_after_the_last_ring_part(TI_WATCH, stored_ecg_events()),
+            Some(vec![
+                write(&[0xFE, 0xEA, 0x20, 0x06, 0x6F, 0x02]),
+                pause(200)
+            ])
+        );
+    }
+
+    #[test]
+    fn skips_the_stored_ecg_without_fee8() {
+        assert_eq!(
+            requests_after_the_last_ring_part(TI_WATCH, conversation_events()),
+            Some(half_hour_steps_query())
+        );
+    }
+
+    #[test]
+    fn skips_the_stored_ecg_without_a_front_end() {
+        assert_eq!(
+            requests_after_the_last_ring_part(CONVERSATION, stored_ecg_events()),
+            Some(half_hour_steps_query())
+        );
+    }
+
+    #[test]
+    fn asks_for_the_half_hour_steps_once_the_stored_ecg_is_in() {
+        let transcript = converse_with(TI_WATCH, stored_ecg_events());
+        let after_ecg = transcript.ok().and_then(|transcript| {
+            transcript
+                .into_iter()
+                .find(|(label, _)| label == "ecg stored")
+                .map(|(_, progress)| progress.requests)
+        });
+
+        assert_eq!(after_ecg, Some(half_hour_steps_query()));
+    }
+
+    #[test]
+    fn hands_over_the_stored_ecg_from_both_sample_characteristics() {
+        let recordings = converse_with(TI_WATCH, stored_ecg_events()).map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.ecg_recordings)
+                .collect::<Vec<_>>()
+        });
+
+        assert_eq!(
+            recordings,
+            Ok(vec![EcgRecording {
+                start: UnixSeconds(1_795_910_400),
+                sample_rate_hz: 125,
+                raw_samples: vec![-300, 512, 16],
+                microvolts_per_unit: None,
+            }])
         );
     }
 }

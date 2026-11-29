@@ -370,12 +370,15 @@ fn wire__crate__api__session__WatchSession_moyoung_impl(
             let api_settings = <crate::api::session::SyncSettings>::sse_decode(&mut deserializer);
             let api_saved_state = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
             let api_function_bits = <Option<u16>>::sse_decode(&mut deserializer);
+            let api_ecg_front_end =
+                <Option<crate::api::session::MoyoungEcgFrontEnd>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, crate::api::session::SessionError>((move || {
                 let output_ok = crate::api::session::WatchSession::moyoung(
                     api_settings,
                     api_saved_state,
                     api_function_bits,
+                    api_ecg_front_end,
                 )?;
                 std::result::Result::Ok(output_ok)
             })())
@@ -1635,6 +1638,18 @@ impl SseDecode for crate::api::readings::MicrovoltsPerUnit {
     }
 }
 
+impl SseDecode for crate::api::session::MoyoungEcgFrontEnd {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::session::MoyoungEcgFrontEnd::Tyhx,
+            1 => crate::api::session::MoyoungEcgFrontEnd::Ti,
+            _ => unreachable!("Invalid variant for MoyoungEcgFrontEnd: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::session::NoiseWearTimeZone {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1654,6 +1669,19 @@ impl SseDecode for Option<crate::api::readings::MicrovoltsPerUnit> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::readings::MicrovoltsPerUnit>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::session::MoyoungEcgFrontEnd> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::session::MoyoungEcgFrontEnd>::sse_decode(
                 deserializer,
             ));
         } else {
@@ -2388,6 +2416,27 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::readings::Microvol
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::session::MoyoungEcgFrontEnd> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            crate::api::session::MoyoungEcgFrontEnd::Tyhx => 0.into_dart(),
+            crate::api::session::MoyoungEcgFrontEnd::Ti => 1.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::session::MoyoungEcgFrontEnd>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::session::MoyoungEcgFrontEnd>>
+    for crate::api::session::MoyoungEcgFrontEnd
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::session::MoyoungEcgFrontEnd> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::session::NoiseWearTimeZone> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -3101,6 +3150,22 @@ impl SseEncode for crate::api::readings::MicrovoltsPerUnit {
     }
 }
 
+impl SseEncode for crate::api::session::MoyoungEcgFrontEnd {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::session::MoyoungEcgFrontEnd::Tyhx => 0,
+                crate::api::session::MoyoungEcgFrontEnd::Ti => 1,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::session::NoiseWearTimeZone {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3116,6 +3181,16 @@ impl SseEncode for Option<crate::api::readings::MicrovoltsPerUnit> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::readings::MicrovoltsPerUnit>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::session::MoyoungEcgFrontEnd> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::session::MoyoungEcgFrontEnd>::sse_encode(value, serializer);
         }
     }
 }

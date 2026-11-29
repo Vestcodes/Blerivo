@@ -46,6 +46,22 @@ impl From<HourFormat> for noise_wear::HourFormat {
     }
 }
 
+/// The ECG chip of a Moyoung watch, as the vendor catalog's `is_ecg` names it: 1 TYHX, 2 TI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MoyoungEcgFrontEnd {
+    Tyhx,
+    Ti,
+}
+
+impl From<MoyoungEcgFrontEnd> for moyoung::EcgFrontEnd {
+    fn from(front_end: MoyoungEcgFrontEnd) -> Self {
+        match front_end {
+            MoyoungEcgFrontEnd::Tyhx => moyoung::EcgFrontEnd::Tyhx,
+            MoyoungEcgFrontEnd::Ti => moyoung::EcgFrontEnd::Ti,
+        }
+    }
+}
+
 /// Whether the KaHa watch type takes the phone-type command after the clock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum KahaPhoneTypeCommand {
@@ -205,12 +221,14 @@ impl From<BluetoothAddress> for ryeex::MacAddress {
 
 #[uniffi::export]
 impl WatchSession {
-    /// `function_bits` come from the watch's FEEA advertisement.
+    /// `function_bits` come from the watch's FEEA advertisement; with `ecg_front_end` from the vendor catalog, a
+    /// watch with FEE8 hands over its stored ECG.
     #[uniffi::constructor]
     pub fn moyoung(
         settings: SyncSettings,
         saved_state: Option<Vec<u8>>,
         function_bits: Option<u16>,
+        ecg_front_end: Option<MoyoungEcgFrontEnd>,
     ) -> Result<Self, SessionError> {
         let config = moyoung::SessionConfig {
             now: settings.local_now(),
@@ -218,6 +236,7 @@ impl WatchSession {
             bind_id: read_saved_state(saved_state, moyoung::BindId::from_saved_state)?,
             function_bits,
             history_days: moyoung::HistoryDays::new(settings.history_days),
+            ecg_front_end: ecg_front_end.map(moyoung::EcgFrontEnd::from),
         };
         Ok(Self::driving(moyoung::MoyoungSession::new(config)))
     }
@@ -642,7 +661,7 @@ mod tests {
     fn starts_a_moyoung_sync_by_subscribing_to_its_replies() {
         assert_eq!(
             first_request(
-                WatchSession::moyoung(SETTINGS, None, None),
+                WatchSession::moyoung(SETTINGS, None, None, None),
                 on("FEEA", &["FEE1", "FEE2", "FEE3"])
             ),
             Ok(Some(subscribe(
