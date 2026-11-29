@@ -1331,6 +1331,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         return Measurement_HeartRateVariability(
           milliseconds: dco_decode_u_16(raw[1]),
         );
+      case 8:
+        return Measurement_Distance(meters: dco_decode_u_32(raw[1]));
+      case 9:
+        return Measurement_ActiveEnergy(kilocalories: dco_decode_u_32(raw[1]));
       default:
         throw Exception("unreachable");
     }
@@ -1961,6 +1965,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 7:
         var var_milliseconds = sse_decode_u_16(deserializer);
         return Measurement_HeartRateVariability(milliseconds: var_milliseconds);
+      case 8:
+        var var_meters = sse_decode_u_32(deserializer);
+        return Measurement_Distance(meters: var_meters);
+      case 9:
+        var var_kilocalories = sse_decode_u_32(deserializer);
+        return Measurement_ActiveEnergy(kilocalories: var_kilocalories);
       default:
         throw UnimplementedError('');
     }
@@ -2607,6 +2617,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case Measurement_HeartRateVariability(milliseconds: final milliseconds):
         sse_encode_i_32(7, serializer);
         sse_encode_u_16(milliseconds, serializer);
+      case Measurement_Distance(meters: final meters):
+        sse_encode_i_32(8, serializer);
+        sse_encode_u_32(meters, serializer);
+      case Measurement_ActiveEnergy(kilocalories: final kilocalories):
+        sse_encode_i_32(9, serializer);
+        sse_encode_u_32(kilocalories, serializer);
     }
   }
 

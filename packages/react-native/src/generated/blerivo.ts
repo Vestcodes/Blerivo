@@ -454,7 +454,9 @@ export enum Measurement_Tags {
     SkinTemperature = "SkinTemperature",
     BloodPressure = "BloodPressure",
     Stress = "Stress",
-    HeartRateVariability = "HeartRateVariability"
+    HeartRateVariability = "HeartRateVariability",
+    Distance = "Distance",
+    ActiveEnergy = "ActiveEnergy"
 }
 export const Measurement = (() => {
 
@@ -715,6 +717,74 @@ inner: {milliseconds: number }): HeartRateVariability_ {
 
     }
 
+    type Distance__interface = {
+        tag: Measurement_Tags.Distance;
+        inner: 
+Readonly<{meters: number}>
+    };
+    /**
+     * Distance walked or run over the sample's interval, in meters.
+     */
+    class Distance_ extends UniffiEnum implements Distance__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "Measurement";
+        readonly tag = Measurement_Tags.Distance;
+        readonly inner: 
+Readonly<{meters: number}>;
+        constructor(
+inner: {meters: number }) {
+            super("Measurement", "Distance");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {meters: number }): Distance_ {
+            return new Distance_(inner);
+        }
+
+        static instanceOf(obj: any): obj is Distance_ {
+            return obj.tag === Measurement_Tags.Distance;
+        }
+
+    }
+
+    type ActiveEnergy__interface = {
+        tag: Measurement_Tags.ActiveEnergy;
+        inner: 
+Readonly<{kilocalories: number}>
+    };
+    /**
+     * Active energy burned over the sample's interval, in kilocalories.
+     */
+    class ActiveEnergy_ extends UniffiEnum implements ActiveEnergy__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "Measurement";
+        readonly tag = Measurement_Tags.ActiveEnergy;
+        readonly inner: 
+Readonly<{kilocalories: number}>;
+        constructor(
+inner: {kilocalories: number }) {
+            super("Measurement", "ActiveEnergy");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {kilocalories: number }): ActiveEnergy_ {
+            return new ActiveEnergy_(inner);
+        }
+
+        static instanceOf(obj: any): obj is ActiveEnergy_ {
+            return obj.tag === Measurement_Tags.ActiveEnergy;
+        }
+
+    }
+
     function instanceOf(obj: any): obj is Measurement {
         return obj[uniffiTypeNameSymbol] === "Measurement";
     }
@@ -728,12 +798,14 @@ inner: {milliseconds: number }): HeartRateVariability_ {
   SkinTemperature: SkinTemperature_, 
   BloodPressure: BloodPressure_, 
   Stress: Stress_, 
-  HeartRateVariability: HeartRateVariability_
+  HeartRateVariability: HeartRateVariability_, 
+  Distance: Distance_, 
+  ActiveEnergy: ActiveEnergy_
     });
 
 })();
 export type Measurement = InstanceType<
-    typeof Measurement['StepCount' | 'HeartRate' | 'Sleep' | 'OxygenSaturation' | 'SkinTemperature' | 'BloodPressure' | 'Stress' | 'HeartRateVariability']
+    typeof Measurement['StepCount' | 'HeartRate' | 'Sleep' | 'OxygenSaturation' | 'SkinTemperature' | 'BloodPressure' | 'Stress' | 'HeartRateVariability' | 'Distance' | 'ActiveEnergy']
 >;
 
 // FfiConverter for enum Measurement
@@ -750,6 +822,8 @@ const FfiConverterTypeMeasurement = (() => {
                 case 6: return new Measurement.BloodPressure({systolicMmhg: FfiConverterUInt16.readFromCursor(c), diastolicMmhg: FfiConverterUInt16.readFromCursor(c) });
                 case 7: return new Measurement.Stress({score: FfiConverterUInt8.readFromCursor(c) });
                 case 8: return new Measurement.HeartRateVariability({milliseconds: FfiConverterUInt16.readFromCursor(c) });
+                case 9: return new Measurement.Distance({meters: FfiConverterUInt32.readFromCursor(c) });
+                case 10: return new Measurement.ActiveEnergy({kilocalories: FfiConverterUInt32.readFromCursor(c) });
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
@@ -802,6 +876,18 @@ const FfiConverterTypeMeasurement = (() => {
                     c.writeI32(8);
                     const inner = value.inner;
                     FfiConverterUInt16.writeIntoCursor(inner.milliseconds, c);
+                    return;
+                }
+                case Measurement_Tags.Distance: {
+                    c.writeI32(9);
+                    const inner = value.inner;
+                    FfiConverterUInt32.writeIntoCursor(inner.meters, c);
+                    return;
+                }
+                case Measurement_Tags.ActiveEnergy: {
+                    c.writeI32(10);
+                    const inner = value.inner;
+                    FfiConverterUInt32.writeIntoCursor(inner.kilocalories, c);
                     return;
                 }
                 default:
@@ -858,6 +944,18 @@ const FfiConverterTypeMeasurement = (() => {
                     const inner = value.inner;
                     let size = 4;
                     size += FfiConverterUInt16.allocationSize(inner.milliseconds);
+                    return size;
+                }
+                case Measurement_Tags.Distance: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterUInt32.allocationSize(inner.meters);
+                    return size;
+                }
+                case Measurement_Tags.ActiveEnergy: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterUInt32.allocationSize(inner.kilocalories);
                     return size;
                 }
                 default: throw new UniffiInternalError.UnexpectedEnumCase();

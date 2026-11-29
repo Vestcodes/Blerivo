@@ -35,6 +35,14 @@ sealed class Measurement with _$Measurement {
   /// Heart-rate variability in milliseconds; vendors rarely say which measure it is.
   const factory Measurement.heartRateVariability({required int milliseconds}) =
       Measurement_HeartRateVariability;
+
+  /// Distance walked or run over the sample's interval, in meters.
+  const factory Measurement.distance({required int meters}) =
+      Measurement_Distance;
+
+  /// Active energy burned over the sample's interval, in kilocalories.
+  const factory Measurement.activeEnergy({required int kilocalories}) =
+      Measurement_ActiveEnergy;
 }
 
 /// One reading over `[start, end)` in seconds since 1970; a reading at one instant has `start == end`.
