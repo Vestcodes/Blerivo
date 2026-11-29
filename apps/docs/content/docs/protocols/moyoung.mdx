@@ -1,6 +1,6 @@
 ---
 title: Moyoung V2
-description: Syncs sleep, steps, distance, heart rate, SpO2, blood pressure, stress and respiratory rate.
+description: Syncs sleep, steps, distance, heart rate, SpO2, blood pressure, stress, respiratory rate and skin temperature.
 type: reference
 ---
 
@@ -16,11 +16,13 @@ Found in many Fire-Boltt, Noise, Boult and Zebronics watches. Brand names descri
 - Blood pressure
 - Stress
 - Respiratory rate
+- Skin temperature
 
 ## How a sync runs
 
 Identify the protocol, bind when asked, set the clock, then pull the history. After the nights it reads each
 earlier day's totals, and it ends with the stress and breath-rate records.
+If the watch reports scheduled temperature as switched on, the sync then reads today's 30-minute temperatures.
 
 ## Constructor
 
@@ -40,3 +42,4 @@ Besides `settings` and `saved_state`:
   total, and gives no unit for the 30-minute distance and calories slots.
 - A stress score of 0 means no value and is skipped, as is a score above 100.
 - A breath rate is a signed byte, so a value above 127 is skipped.
+- Skin temperature comes from the watch's scheduled 30-minute readings of today. A watch that has the schedule off or unavailable is not asked for them, and a value outside 30 to 45 °C is skipped.
