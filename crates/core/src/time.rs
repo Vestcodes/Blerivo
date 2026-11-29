@@ -11,3 +11,34 @@ impl MinuteOfDay {
         MinuteOfDay(hour * MINUTES_PER_HOUR + minute)
     }
 }
+
+/// A calendar date and wall-clock time without a time zone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalDateTime {
+    pub year: u16,
+    pub month: u8,
+    pub day: u8,
+    pub hour: u8,
+    pub minute: u8,
+    pub second: u8,
+}
+
+/// Offset from UTC in minutes, negative west of Greenwich.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UtcOffset {
+    pub minutes: i16,
+}
+
+impl UtcOffset {
+    pub fn is_negative(&self) -> bool {
+        self.minutes < 0
+    }
+
+    pub fn whole_hours(&self) -> u16 {
+        self.minutes.unsigned_abs() / MINUTES_PER_HOUR
+    }
+
+    pub fn remaining_minutes(&self) -> u16 {
+        self.minutes.unsigned_abs() % MINUTES_PER_HOUR
+    }
+}

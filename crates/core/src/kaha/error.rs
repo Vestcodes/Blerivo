@@ -7,6 +7,8 @@ pub enum Error {
     LengthMismatch { declared: usize, actual: usize },
     ContinuationWithoutStart,
     SequenceGap { expected: u16, actual: u16 },
+    YearOutOfRange { year: u16 },
+    PayloadTooShort { length: usize, minimum: usize },
 }
 
 impl fmt::Display for Error {
@@ -34,6 +36,15 @@ impl fmt::Display for Error {
                 write!(
                     formatter,
                     "expected packet {expected} but received {actual}"
+                )
+            }
+            Error::YearOutOfRange { year } => {
+                write!(formatter, "year {year} does not fit the watch clock")
+            }
+            Error::PayloadTooShort { length, minimum } => {
+                write!(
+                    formatter,
+                    "payload of {length} bytes is shorter than {minimum}"
                 )
             }
         }
