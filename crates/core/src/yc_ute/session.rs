@@ -462,4 +462,92 @@ mod tests {
             ])
         );
     }
+
+    /// List 8 with the eb step and ec sleep layouts, which let the watch measure distance and energy.
+    const EB_DATA_LISTS: [u8; 20] = [
+        0x00, 0xF4, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x20,
+    ];
+
+    /// A watch with no feature but the eb layouts, so only steps and sleep are asked for.
+    fn eb_conversation_events() -> Vec<(&'static str, Event)> {
+        let mut events: Vec<_> = conversation_events()
+            .into_iter()
+            .take_while(|(label, _)| *label != "command lists")
+            .collect();
+        events.extend([
+            ("command lists", read(MAIN_WRITE, &[0; 20])),
+            ("mtu", Event::MtuChanged { mtu: 247 }),
+            ("data lists", read(BULK_WRITE, &EB_DATA_LISTS)),
+            ("time set", notified(MAIN_NOTIFY, &[0xA3])),
+            (
+                "eb hour of the 28th",
+                notified(
+                    BULK_NOTIFY,
+                    &[
+                        0xEB, 0x02, 0x07, 0xEA, 0x0B, 0x1C, 0x08, 0x04, 0xD2, 0x03, 0xE8, 0x01,
+                        0x86, 0xA0,
+                    ],
+                ),
+            ),
+            (
+                "eb hour of the 29th",
+                notified(
+                    BULK_NOTIFY,
+                    &[
+                        0xEB, 0x02, 0x07, 0xEA, 0x0B, 0x1D, 0x09, 0x00, 0x64, 0x00, 0x50, 0x00,
+                        0x05, 0xDC,
+                    ],
+                ),
+            ),
+            ("eb steps end", notified(BULK_NOTIFY, &[0xEB, 0x02, 0xFD])),
+            ("ec sleep end", notified(MAIN_NOTIFY, &[0xEC, 0x03])),
+        ]);
+        events
+    }
+
+    #[test]
+    fn eb_conversation_turns_each_hour_into_steps_distance_and_energy() {
+        let mut session = YcUteSession::new(CONFIG);
+        let samples: Result<Vec<_>, String> = eb_conversation_events()
+            .into_iter()
+            .map(|(_, event)| {
+                session
+                    .handle(event)
+                    .map(|progress| progress.samples)
+                    .map_err(|error| error.to_string())
+            })
+            .collect();
+        let hour = |start, steps, meters, kilocalories| {
+            [
+                sample(start, start + 3_600, Measurement::StepCount(steps)),
+                sample(start, start + 3_600, Measurement::Distance { meters }),
+                sample(
+                    start,
+                    start + 3_600,
+                    Measurement::ActiveEnergy { kilocalories },
+                ),
+            ]
+        };
+
+        assert_eq!(
+            samples.map(|replies| replies.concat()),
+            Ok([
+                hour(1_795_833_000, 1_234, 1_000, 100),
+                hour(1_795_923_000, 100, 80, 2)
+            ]
+            .concat())
+        );
+    }
+
+    #[test]
+    fn eb_conversation_finishes_after_the_ec_sleep_reply() {
+        let mut session = YcUteSession::new(CONFIG);
+        let last = eb_conversation_events()
+            .into_iter()
+            .map(|(_, event)| session.handle(event).ok())
+            .last();
+
+        assert_eq!(last.flatten().map(|progress| progress.finished), Some(true));
+    }
 }
