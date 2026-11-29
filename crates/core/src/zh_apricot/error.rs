@@ -1,6 +1,7 @@
 use std::fmt;
 
 use crate::protobuf;
+use crate::zh_common;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
@@ -106,5 +107,17 @@ impl std::error::Error for Error {}
 impl From<protobuf::Error> for Error {
     fn from(error: protobuf::Error) -> Self {
         Error::Protobuf(error)
+    }
+}
+
+impl From<zh_common::Error> for Error {
+    fn from(error: zh_common::Error) -> Self {
+        match error {
+            zh_common::Error::Protobuf(error) => Error::Protobuf(error),
+            zh_common::Error::MissingField { field } => Error::MissingField { field },
+            zh_common::Error::ValueOutOfRange { field, value } => {
+                Error::ValueOutOfRange { field, value }
+            }
+        }
     }
 }
