@@ -1,17 +1,21 @@
-use super::commands::BoundWatch;
+use std::mem::take;
+
+use super::commands::{BoundWatch, SleepAlgorithm};
 use super::frame::Frame;
 use super::records::{
-    ActivityRecord, History, decode_activity_records, decode_blood_oxygen_records,
-    decode_blood_pressure_records, decode_heart_rate_records, decode_temperature_records,
-    history_delete_request, history_read_request,
+    ActivityRecord, History, SleepPoint, decode_activity_records, decode_blood_oxygen_records,
+    decode_blood_pressure_records, decode_heart_rate_records, decode_sleep_points,
+    decode_temperature_records, history_delete_request, history_read_request,
 };
+use super::sleep::sleep_samples;
 use crate::readings::{InstantOutOfRange, Sample};
 use crate::session::SessionError;
 use crate::time::UtcOffset;
 
-/// boAt's order without sleep, whose stages the vendor re-scores from movement on some watches.
-const SYNCED_HISTORIES: [SyncedHistory; 5] = [
+/// boAt's order.
+const SYNCED_HISTORIES: [SyncedHistory; 6] = [
     SyncedHistory::Activity,
+    SyncedHistory::Sleep,
     SyncedHistory::HeartRate,
     SyncedHistory::BloodPressure,
     SyncedHistory::Temperature,
@@ -22,6 +26,7 @@ const FINAL_BATCH_MOST_RECORDS: usize = 1;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SyncedHistory {
     Activity,
+    Sleep,
     HeartRate,
     BloodPressure,
     Temperature,
@@ -32,6 +37,7 @@ impl SyncedHistory {
     fn history(self) -> History {
         match self {
             SyncedHistory::Activity => History::Activity,
+            SyncedHistory::Sleep => History::Sleep,
             SyncedHistory::HeartRate => History::HeartRate,
             SyncedHistory::BloodPressure => History::BloodPressure,
             SyncedHistory::Temperature => History::Temperature,
@@ -46,6 +52,8 @@ pub(super) struct HistorySync {
     fetch: Fetch,
     offset: UtcOffset,
     last_activity: Option<ActivityRecord>,
+    sleep_algorithm: SleepAlgorithm,
+    sleep_points: Vec<SleepPoint>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +86,8 @@ impl HistorySync {
             fetch: Fetch::Done,
             offset,
             last_activity,
+            sleep_algorithm: watch.sleep_algorithm,
+            sleep_points: Vec::new(),
         };
         sync.fetch = sync.next_history();
         sync
@@ -125,7 +135,7 @@ impl HistorySync {
             0 => self.next_history(),
             _ => Fetch::Deleting {
                 history,
-                read_again: records > FINAL_BATCH_MOST_RECORDS,
+                read_again: more_follow(records),
             },
         }
     }
@@ -142,6 +152,7 @@ impl HistorySync {
         let offset = self.offset;
         match history {
             SyncedHistory::Activity => self.read_activity(payload),
+            SyncedHistory::Sleep => self.read_sleep(payload),
             SyncedHistory::HeartRate => readings(decode_heart_rate_records(payload)?, |record| {
                 record.sample(offset).map(Some)
             }),
@@ -176,6 +187,27 @@ impl HistorySync {
             samples,
         })
     }
+
+    /// boAt scores whole nights, so the points wait for the last batch.
+    fn read_sleep(&mut self, payload: &[u8]) -> Result<Batch, SessionError> {
+        let points = decode_sleep_points(payload)?;
+        self.sleep_points.extend_from_slice(&points);
+        let samples = if more_follow(points.len()) {
+            Vec::new()
+        } else {
+            let night_points = take(&mut self.sleep_points);
+            sleep_samples(&night_points, self.sleep_algorithm, self.offset)?
+        };
+        Ok(Batch {
+            records: points.len(),
+            samples,
+        })
+    }
+}
+
+/// The vendor reads a history again after a batch of several records.
+fn more_follow(records: usize) -> bool {
+    records > FINAL_BATCH_MOST_RECORDS
 }
 
 fn readings<R>(
@@ -196,7 +228,7 @@ fn readings<R>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::readings::Measurement;
+    use crate::readings::{Measurement, SleepStage};
     use crate::sma::{
         DeviceId, DeviceTime, Error, KeyFlag, SleepAlgorithm, decode_frame, request_frame,
     };
@@ -205,6 +237,11 @@ mod tests {
     const INDIA: UtcOffset = UtcOffset { minutes: 330 };
     const ACTIVITY_KEY: u8 = 0x02;
     const HEART_RATE_KEY: u8 = 0x03;
+    const SLEEP_KEY: u8 = 0x05;
+    /// A start at 23:00 on the 28th and awake half an hour later.
+    const SLEEP_START_THEN_AWAKE: [u8; 14] = [
+        0x32, 0x9E, 0x19, 0x70, 0x11, 0x00, 0x00, 0x32, 0x9E, 0x20, 0x78, 0x03, 0x00, 0x00,
+    ];
     const SEVEN_AM: [u8; 4] = [0x32, 0x9E, 0x89, 0xF0];
     const EIGHT_AM: [u8; 4] = [0x32, 0x9E, 0x98, 0x00];
     const NINE_AM: [u8; 4] = [0x32, 0x9E, 0xA6, 0x10];
@@ -255,15 +292,52 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_listed_histories_in_boat_order_and_skips_sleep() {
+    fn reads_the_listed_histories_in_boat_order() {
         let sync = sync_of(vec![0x0509, 0x0505, 0x0502]);
 
         assert_eq!(
             requests_until_done(sync),
             vec![
                 history_read_request(History::Activity),
+                history_read_request(History::Sleep),
                 history_read_request(History::BloodOxygen),
             ]
+        );
+    }
+
+    fn sync_after_a_sleep_batch_of_two() -> HistorySync {
+        let mut sync = sync_of(vec![0x0505]);
+        let _ = sync.take(&read_reply(SLEEP_KEY, &SLEEP_START_THEN_AWAKE));
+        let _ = sync.take(&delete_reply(SLEEP_KEY));
+        sync
+    }
+
+    #[test]
+    fn holds_sleep_back_while_more_batches_follow() {
+        let mut sync = sync_of(vec![0x0505]);
+
+        assert_eq!(
+            samples_of(&mut sync, &read_reply(SLEEP_KEY, &SLEEP_START_THEN_AWAKE)),
+            Some(Vec::new())
+        );
+    }
+
+    #[test]
+    fn scores_the_sleep_of_every_batch_once_the_last_one_arrives() {
+        let mut sync = sync_after_a_sleep_batch_of_two();
+        let sleep = |start, end, stage| Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement: Measurement::Sleep(stage),
+        };
+
+        assert_eq!(
+            samples_of(&mut sync, &read_reply(SLEEP_KEY, &[])),
+            Some(vec![
+                sleep(1_795_887_000, 1_795_887_900, SleepStage::Light),
+                sleep(1_795_887_900, 1_795_888_800, SleepStage::Deep),
+                sleep(1_795_888_800, 1_795_888_860, SleepStage::Awake),
+            ])
         );
     }
 
