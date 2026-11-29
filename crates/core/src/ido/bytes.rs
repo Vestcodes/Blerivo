@@ -9,6 +9,10 @@ pub(super) fn u16_at(bytes: &[u8], offset: usize) -> Result<u16, Error> {
     array_at(bytes, offset).map(u16::from_le_bytes)
 }
 
+pub(super) fn u32_at(bytes: &[u8], offset: usize) -> Result<u32, Error> {
+    array_at(bytes, offset).map(u32::from_le_bytes)
+}
+
 pub(super) fn array_at<const LENGTH: usize>(
     bytes: &[u8],
     offset: usize,
@@ -49,10 +53,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_a_little_endian_field() {
-        let bytes = [0x00, 0x34, 0x12];
+    fn reads_little_endian_fields() {
+        let bytes = [0x00, 0x34, 0x12, 0x78, 0x56];
 
-        assert_eq!(u16_at(&bytes, 1), Ok(0x1234));
+        assert_eq!(
+            (u16_at(&bytes, 1), u32_at(&bytes, 1)),
+            (Ok(0x1234), Ok(0x5678_1234))
+        );
     }
 
     #[test]

@@ -6,6 +6,8 @@ pub enum Error {
     PayloadTooShort { length: usize, needed: usize },
     UnknownBindResult { code: u8 },
     AuthRejected { code: u8 },
+    HealthSizeFailed { error_code: u8 },
+    UnknownHealthOperation { operation: u8 },
 }
 
 impl fmt::Display for Error {
@@ -28,6 +30,18 @@ impl fmt::Display for Error {
             }
             Error::AuthRejected { code } => {
                 write!(formatter, "watch rejected the bind answer with code {code}")
+            }
+            Error::HealthSizeFailed { error_code } => {
+                write!(
+                    formatter,
+                    "watch could not size its health data: error {error_code}"
+                )
+            }
+            Error::UnknownHealthOperation { operation } => {
+                write!(
+                    formatter,
+                    "health reply operation {operation} is not documented"
+                )
             }
         }
     }
