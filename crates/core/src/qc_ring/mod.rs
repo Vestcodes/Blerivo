@@ -38,7 +38,7 @@ pub use session::{
     set_time_command,
 };
 pub use sleep::{SleepRecord, SleepSpan, decode_sleep, sleep_request};
-pub use steps::{StepFrame, StepRecord, decode_step_frame, steps_request};
+pub use steps::{StepFrame, StepRecord, decode_step_frame, step_samples, steps_request};
 pub use vitals::{
     HourlySpo2, Spo2Day, TemperatureDay, decode_spo2_history, decode_temperature_series,
     spo2_history_request, temperature_series_request,
