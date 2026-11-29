@@ -2,7 +2,7 @@ use super::Error;
 use super::bytes::{byte_at, date_at, u16_at};
 use super::packets::{first_items, packet, packets_from};
 use crate::readings::{InstantOutOfRange, Measurement, Sample, SleepStage};
-use crate::time::{LocalDate, LocalDateTime, LocalDay, MinuteOfDay, UnixSeconds, UtcOffset};
+use crate::time::{LocalDateTime, UnixSeconds, UtcOffset};
 
 const HEADER_SERIAL: u8 = 1;
 const SUMMARY_SERIAL: u8 = 2;
@@ -54,8 +54,9 @@ pub struct SleepNight {
 impl SleepNight {
     /// Lays the spans end to end from `woke_at` less `total_minutes`; spans of no minutes give no sample.
     pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
-        let woke_at = self.woke_instant(offset)?;
+        let woke_at = self.woke_at.instant(offset).ok_or(InstantOutOfRange)?;
         let mut start = woke_at
+            .0
             .checked_sub(u32::from(self.total_minutes) * SECONDS_PER_MINUTE)
             .ok_or(InstantOutOfRange)?;
         let mut samples = Vec::with_capacity(self.spans.len());
@@ -73,22 +74,6 @@ impl SleepNight {
             start = end;
         }
         Ok(samples)
-    }
-
-    fn woke_instant(&self, offset: UtcOffset) -> Result<u32, InstantOutOfRange> {
-        let woke = self.woke_at;
-        let day = LocalDay {
-            date: LocalDate {
-                year: woke.year,
-                month: woke.month,
-                day: woke.day,
-            },
-            offset,
-        };
-        let minute = MinuteOfDay::at(u16::from(woke.hour), u16::from(woke.minute));
-        day.instant(u32::from(minute.0))
-            .map(|instant| instant.0)
-            .ok_or(InstantOutOfRange)
     }
 }
 

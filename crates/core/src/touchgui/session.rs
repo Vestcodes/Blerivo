@@ -125,11 +125,6 @@ pub fn set_v3_time_request(
 }
 
 fn time_request(time: LocalDateTime, zone_minutes: i16) -> Vec<u8> {
-    let date = LocalDate {
-        year: time.year,
-        month: time.month,
-        day: time.day,
-    };
     let payload = [
         &time.year.to_le_bytes()[..],
         &[
@@ -138,7 +133,7 @@ fn time_request(time: LocalDateTime, zone_minutes: i16) -> Vec<u8> {
             time.hour,
             time.minute,
             time.second,
-            date.weekday().days_from_monday(),
+            time.date().weekday().days_from_monday(),
         ],
         &RESERVED_TIME_BYTES,
         &zone_minutes.to_le_bytes(),
