@@ -49,6 +49,11 @@ pub enum _Measurement {
     ActiveEnergy {
         joules: u32,
     },
+    /// Energy burned over the sample's interval, in joules, where the watch does not say
+    /// whether it is active or total energy.
+    EnergyBurned {
+        joules: u32,
+    },
     /// Breaths per minute.
     RespiratoryRate {
         breaths_per_minute: u8,

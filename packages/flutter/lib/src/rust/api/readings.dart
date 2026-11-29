@@ -80,6 +80,11 @@ sealed class Measurement with _$Measurement {
   const factory Measurement.activeEnergy({required int joules}) =
       Measurement_ActiveEnergy;
 
+  /// Energy burned over the sample's interval, in joules, where the watch does not say
+  /// whether it is active or total energy.
+  const factory Measurement.energyBurned({required int joules}) =
+      Measurement_EnergyBurned;
+
   /// Breaths per minute.
   const factory Measurement.respiratoryRate({required int breathsPerMinute}) =
       Measurement_RespiratoryRate;

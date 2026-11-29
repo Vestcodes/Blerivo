@@ -48,6 +48,11 @@ pub enum Measurement {
     ActiveEnergy {
         joules: u32,
     },
+    /// Energy burned over the sample's interval, in joules, where the watch does not say
+    /// whether it is active or total energy.
+    EnergyBurned {
+        joules: u32,
+    },
     /// Breaths per minute.
     RespiratoryRate {
         breaths_per_minute: u8,
@@ -135,6 +140,7 @@ impl From<core::Measurement> for Measurement {
             }
             core::Measurement::Distance { meters } => Measurement::Distance { meters },
             core::Measurement::ActiveEnergy { joules } => Measurement::ActiveEnergy { joules },
+            core::Measurement::EnergyBurned { joules } => Measurement::EnergyBurned { joules },
             core::Measurement::RespiratoryRate { breaths_per_minute } => {
                 Measurement::RespiratoryRate { breaths_per_minute }
             }
@@ -168,6 +174,7 @@ impl From<Measurement> for core::Measurement {
             }
             Measurement::Distance { meters } => core::Measurement::Distance { meters },
             Measurement::ActiveEnergy { joules } => core::Measurement::ActiveEnergy { joules },
+            Measurement::EnergyBurned { joules } => core::Measurement::EnergyBurned { joules },
             Measurement::RespiratoryRate { breaths_per_minute } => {
                 core::Measurement::RespiratoryRate { breaths_per_minute }
             }
@@ -248,6 +255,13 @@ mod tests {
     #[test]
     fn keeps_active_energy_both_ways() {
         let energy = Measurement::ActiveEnergy { joules: 85 };
+
+        assert_eq!(round_trip(energy), energy);
+    }
+
+    #[test]
+    fn keeps_energy_burned_both_ways() {
+        let energy = Measurement::EnergyBurned { joules: 85 };
 
         assert_eq!(round_trip(energy), energy);
     }
