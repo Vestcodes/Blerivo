@@ -2,12 +2,13 @@ use std::ops::{RangeFrom, RangeInclusive};
 
 use super::Error;
 use super::records::{DailyActivity, HeartRateDay, Spo2Day, SpotSpo2, StressDay};
-use crate::readings::{InstantOutOfRange, Measurement, Sample, joules_from_kilocalories};
+use crate::readings::{
+    InstantOutOfRange, Measurement, Sample, day_long_sample, joules_from_kilocalories,
+};
 use crate::time::{LocalDay, UtcOffset};
 use crate::zh_common::DaySlots;
 
 const MINUTES_PER_HOUR: u32 = 60;
-const MINUTES_PER_DAY: u32 = 24 * MINUTES_PER_HOUR;
 const NOTHING_IN_THE_HOUR: u16 = 0;
 /// 0 and 255 mean the slot holds no heart rate.
 const HEART_RATE_READINGS: RangeInclusive<u8> = 1..=254;
@@ -82,13 +83,13 @@ impl HeartRateDay {
             date: self.recorded_at.date(),
             offset,
         };
-        Ok(Some(Sample {
-            start: day.instant(0).ok_or(InstantOutOfRange)?,
-            end: day.instant(MINUTES_PER_DAY).ok_or(InstantOutOfRange)?,
-            measurement: Measurement::RestingHeartRate {
+        day_long_sample(
+            day,
+            Measurement::RestingHeartRate {
                 bpm: self.resting_bpm,
             },
-        }))
+        )
+        .map(Some)
     }
 }
 

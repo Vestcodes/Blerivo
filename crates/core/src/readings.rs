@@ -5,6 +5,7 @@ use std::fmt;
 use crate::time::{LocalDateTime, LocalDay, MinuteOfDay, UnixSeconds, UtcOffset};
 
 const SECONDS_PER_MINUTE: u32 = 60;
+const MINUTES_PER_DAY: u32 = 24 * 60;
 const CALORIES_PER_KILOCALORIE: u32 = 1_000;
 const JOULES_PER_KILOCALORIE: u64 = 4_184;
 
@@ -187,6 +188,18 @@ pub fn joules_from_kilocalorie_parts(parts: u32, parts_per_kilocalorie: u32) -> 
     u32::try_from(joules).unwrap_or(u32::MAX)
 }
 
+/// A reading that spans the whole local day.
+pub fn day_long_sample(
+    day: LocalDay,
+    measurement: Measurement,
+) -> Result<Sample, InstantOutOfRange> {
+    Ok(Sample {
+        start: day.instant(0).ok_or(InstantOutOfRange)?,
+        end: day.instant(MINUTES_PER_DAY).ok_or(InstantOutOfRange)?,
+        measurement,
+    })
+}
+
 /// A reading taken at one wall-clock moment, as a zero-length sample.
 pub fn instant_sample(
     at: LocalDateTime,
@@ -278,6 +291,21 @@ mod tests {
         },
         offset: UtcOffset { minutes: 330 },
     };
+
+    #[test]
+    fn spans_a_whole_local_day() {
+        assert_eq!(
+            day_long_sample(
+                NOVEMBER_29_2026_IN_INDIA,
+                Measurement::RestingHeartRate { bpm: 58 }
+            ),
+            Ok(Sample {
+                start: UnixSeconds(1_795_890_600),
+                end: UnixSeconds(1_795_977_000),
+                measurement: Measurement::RestingHeartRate { bpm: 58 },
+            })
+        );
+    }
 
     #[test]
     fn anchors_a_heart_rate_slot_on_the_local_day() {

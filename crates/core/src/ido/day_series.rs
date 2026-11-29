@@ -1,7 +1,7 @@
 use super::Error;
 use super::bytes::{byte_at, date_at, items_at, size_at, u32_at};
 use super::item_clock::{ItemClock, TimeUnit, reading_at};
-use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use crate::readings::{InstantOutOfRange, Measurement, Sample, day_long_sample};
 use crate::time::{LocalDate, LocalDay, UnixSeconds, UtcOffset};
 
 const DATE_OFFSET: usize = 0;
@@ -23,7 +23,6 @@ const RESTING_HEART_RATE_OFFSET: usize = 9;
 const ZONES_OFFSET: usize = 10;
 const ZONE_LENGTH: usize = 3;
 const ZONE_COUNT: usize = 5;
-const MINUTES_PER_DAY: u32 = 1_440;
 const LOWEST_STRESS_SCORE: u8 = 1;
 const HIGHEST_STRESS_SCORE: u8 = 100;
 const NO_RESTING_HEART_RATE: u8 = 0;
@@ -90,13 +89,13 @@ impl HeartRateDay {
         if self.resting_bpm == NO_RESTING_HEART_RATE {
             return Ok(None);
         }
-        Ok(Some(Sample {
-            start: day.instant(0).ok_or(InstantOutOfRange)?,
-            end: day.instant(MINUTES_PER_DAY).ok_or(InstantOutOfRange)?,
-            measurement: Measurement::RestingHeartRate {
+        day_long_sample(
+            day,
+            Measurement::RestingHeartRate {
                 bpm: self.resting_bpm,
             },
-        }))
+        )
+        .map(Some)
     }
 }
 

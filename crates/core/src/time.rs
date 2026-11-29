@@ -139,6 +139,15 @@ pub struct LocalDay {
 }
 
 impl LocalDay {
+    /// The local day that contains the instant `at`.
+    pub fn containing(at: UnixSeconds, offset: UtcOffset) -> LocalDay {
+        let local_seconds = i64::from(at.0) + i64::from(offset.minutes) * SECONDS_PER_MINUTE;
+        LocalDay {
+            date: LocalDate::from_days_since_epoch(local_seconds.div_euclid(SECONDS_PER_DAY)),
+            offset,
+        }
+    }
+
     /// The instant `minutes` after local midnight; minutes past a day run into the next one.
     pub fn instant(&self, minutes: u32) -> Option<UnixSeconds> {
         let local_seconds = self.date.days_since_epoch() * SECONDS_PER_DAY
@@ -217,6 +226,14 @@ mod tests {
             date: LocalDate { year, month, day },
             offset,
         }
+    }
+
+    #[test]
+    fn finds_the_local_day_containing_an_instant() {
+        assert_eq!(
+            LocalDay::containing(UnixSeconds(1_795_919_400), INDIA),
+            day(2026, 11, 29, INDIA)
+        );
     }
 
     #[test]

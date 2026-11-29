@@ -4,8 +4,8 @@ use super::message::number;
 use super::workouts::{WorkoutRecord, workout_record};
 use super::{Error, Frame};
 use crate::protobuf::{Field, decode_fields, find_all_bytes, find_varint};
-use crate::readings::{Measurement, Sample, joules_from_calories};
-use crate::time::{UnixSeconds, UtcOffset};
+use crate::readings::{Measurement, Sample, day_long_sample, joules_from_calories};
+use crate::time::{LocalDay, UnixSeconds, UtcOffset};
 
 const ACTIVITY_DATA: u16 = 3001;
 const SLEEP_DATA: u16 = 3002;
@@ -28,8 +28,6 @@ const STRESS_LEVEL_FIELD: u32 = 3;
 const BAD_RECORD_TIME: u32 = u32::MAX;
 const CENTIMETRES_PER_METRE: u32 = 100;
 const HIGHEST_STRESS_SCORE: u32 = 100;
-const SECONDS_PER_MINUTE: i64 = 60;
-const SECONDS_PER_DAY: i64 = 86_400;
 /// Heart rate, SpO2 and stress readings the vendor SDK keeps.
 const VALID_READING: Range<u32> = 1..65_535;
 
@@ -204,14 +202,8 @@ impl RestingHeartRateRecord {
     /// the instants a sample can hold.
     pub fn sample(&self, offset: UtcOffset) -> Option<Sample> {
         let bpm = u8::try_from(self.bpm).ok()?;
-        let offset_seconds = i64::from(offset.minutes) * SECONDS_PER_MINUTE;
-        let local = i64::from(self.at.0) + offset_seconds;
-        let midnight = local - local.rem_euclid(SECONDS_PER_DAY) - offset_seconds;
-        Some(Sample {
-            start: UnixSeconds(u32::try_from(midnight).ok()?),
-            end: UnixSeconds(u32::try_from(midnight + SECONDS_PER_DAY).ok()?),
-            measurement: Measurement::RestingHeartRate { bpm },
-        })
+        let day = LocalDay::containing(self.at, offset);
+        day_long_sample(day, Measurement::RestingHeartRate { bpm }).ok()
     }
 }
 

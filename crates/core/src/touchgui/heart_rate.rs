@@ -1,7 +1,7 @@
 use super::Error;
 use super::bytes::{byte_at, date_at, u16_at};
 use super::packets::{counted_bytes, first_items, packet, packets_from};
-use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use crate::readings::{InstantOutOfRange, Measurement, Sample, day_long_sample};
 use crate::time::{LocalDate, LocalDay, MinuteOfDay, UtcOffset};
 
 const HEADER_SERIAL: u8 = 1;
@@ -13,7 +13,6 @@ const RESTING_OFFSET: usize = 8;
 const ITEM_COUNT_OFFSET: usize = 9;
 const PAIR_LENGTH: usize = 2;
 const NO_READING: u8 = 0;
-const MINUTES_PER_DAY: u32 = 24 * 60;
 
 const WARM_UP: ZoneOffsets = ZoneOffsets {
     threshold: 11,
@@ -106,13 +105,13 @@ impl HeartRateDay {
         if self.resting_bpm == NO_READING {
             return Ok(None);
         }
-        Ok(Some(Sample {
-            start: day.instant(0).ok_or(InstantOutOfRange)?,
-            end: day.instant(MINUTES_PER_DAY).ok_or(InstantOutOfRange)?,
-            measurement: Measurement::RestingHeartRate {
+        day_long_sample(
+            day,
+            Measurement::RestingHeartRate {
                 bpm: self.resting_bpm,
             },
-        }))
+        )
+        .map(Some)
     }
 }
 
