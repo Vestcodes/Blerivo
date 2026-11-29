@@ -5,6 +5,8 @@ mod error;
 mod fields;
 mod frame;
 mod history;
+mod link;
+mod session;
 mod workouts;
 
 pub use commands::{
@@ -23,6 +25,7 @@ pub use history::{
     heart_rate_records_request, sleep_records_request, sport_records_request,
     stress_records_request, vision_heart_rate_records_request, vision_sleep_records_request,
 };
+pub use session::{AppscommSession, Pairing, SessionConfig};
 pub use workouts::{
     GpsPoint, Workout, WorkoutDetails, decode_gps_count, decode_gps_point, decode_workout,
     decode_workout_count, delete_gps_request, delete_workouts_request, gps_count_request,

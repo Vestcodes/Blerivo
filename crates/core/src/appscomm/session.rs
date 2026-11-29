@@ -1,0 +1,622 @@
+use super::Error;
+use super::commands::{
+    bind_end_request, bind_start_request, check_init_request, decode_init_state,
+    qr_code_bind_start_request, set_time_command,
+};
+use super::frame::{Frame, FrameAssembler};
+use super::link::{Link, Reply};
+use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError, Uuid};
+use crate::time::{LocalDateTime, UtcOffset};
+
+const COMMAND_SERVICE: Uuid = Uuid::short(0x6006);
+const NEWER_REMOTE_SERVICE: Uuid = Uuid::short(0x7006);
+const COMMANDS: Characteristic = on(COMMAND_SERVICE, 0x8001);
+const REPLIES: Characteristic = on(COMMAND_SERVICE, 0x8002);
+const REMOTE_WRITES: u16 = 0x8003;
+const REMOTE_EVENTS: u16 = 0x8004;
+const TRANSPARENT_CHANNEL: Characteristic = on(COMMAND_SERVICE, 0x8005);
+const HEART_RATE_MEASUREMENT: Characteristic = on(Uuid::short(0x180D), 0x2A37);
+const OTA_CONTROL_POINT: Characteristic = on(Uuid::short(0x1530), 0x1531);
+/// 7006 takes the remote pair over from 6006 when it has 8003.
+const REMOTE_SERVICES: [Uuid; 2] = [NEWER_REMOTE_SERVICE, COMMAND_SERVICE];
+
+/// Whether this phone has bound the watch before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pairing {
+    /// The first connect after pairing sends a QR-code bind, then a normal bind, each closed by a bind end.
+    Unbound,
+    /// Later connects only check that the watch still holds the bind.
+    Bound,
+}
+
+/// What the phone knows before it connects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionConfig {
+    /// The phone's local wall-clock time.
+    pub now: LocalDateTime,
+    /// The offset in force now, sent with the clock.
+    pub offset: UtcOffset,
+    pub pairing: Pairing,
+}
+
+/// One Appscomm connect: subscribe, bind or check the bind, then set the clock.
+///
+/// It reads no history: the facts leave open whether record times count UTC or local seconds.
+pub struct AppscommSession {
+    config: SessionConfig,
+    replies: FrameAssembler,
+    step: Step,
+}
+
+/// The bind commands still to send after the one in flight.
+type BindRequests = std::vec::IntoIter<Vec<u8>>;
+
+enum Step {
+    AwaitingServices,
+    Binding(Link, BindRequests),
+    CheckingBind(Link),
+    SettingClock(Link),
+    Finished,
+}
+
+type Advance = Result<(Step, Progress), SessionError>;
+
+impl AppscommSession {
+    pub fn new(config: SessionConfig) -> Self {
+        AppscommSession {
+            config,
+            replies: FrameAssembler::default(),
+            step: Step::AwaitingServices,
+        }
+    }
+
+    fn advance(&mut self, step: Step, event: Event) -> Advance {
+        match (step, event) {
+            (Step::Finished, _) => Ok((Step::Finished, finished())),
+            (Step::AwaitingServices, Event::Connected { characteristics }) => {
+                self.connect(&characteristics)
+            }
+            (
+                step,
+                Event::Notified {
+                    characteristic,
+                    value,
+                },
+            ) if characteristic == REPLIES => self.join_chunk(step, &value),
+            (step, _) => unchanged(step),
+        }
+    }
+
+    fn connect(&self, characteristics: &[Characteristic]) -> Advance {
+        for characteristic in [COMMANDS, REPLIES] {
+            require(characteristics, characteristic)?;
+        }
+        let subscriptions = subscriptions(characteristics);
+        let (step, progress) = self.open(Link::new(COMMANDS, REPLIES))?;
+        let requests = subscriptions.into_iter().chain(progress.requests).collect();
+        Ok((step, requesting(requests)))
+    }
+
+    fn open(&self, mut link: Link) -> Advance {
+        match self.config.pairing {
+            Pairing::Unbound => self.bind_next(link, bind_requests().into_iter()),
+            Pairing::Bound => {
+                let requests = link.request(&check_init_request());
+                Ok((Step::CheckingBind(link), requesting(requests)))
+            }
+        }
+    }
+
+    /// A chunk that does not complete a frame, or cannot start one, is nothing a step waits for.
+    fn join_chunk(&mut self, step: Step, chunk: &[u8]) -> Advance {
+        match self.replies.push(chunk) {
+            Ok(Some(frame)) => self.take_frame(step, &frame),
+            Ok(None) | Err(_) => unchanged(step),
+        }
+    }
+
+    fn take_frame(&self, step: Step, frame: &Frame) -> Advance {
+        let Some(link) = step.link() else {
+            return unchanged(step);
+        };
+        match link.reply(frame)? {
+            Some(reply) => self.answered(step, reply),
+            None => unchanged(step),
+        }
+    }
+
+    fn answered(&self, step: Step, reply: Reply) -> Advance {
+        match (step, reply) {
+            (Step::Binding(link, rest), Reply::Acknowledged) => self.bind_next(link, rest),
+            (Step::CheckingBind(link), Reply::Data(init_state)) => {
+                self.checked_bind(link, init_state)
+            }
+            (Step::SettingClock(_), Reply::Acknowledged) => Ok((Step::Finished, finished())),
+            (step, _) => unchanged(step),
+        }
+    }
+
+    /// The vendor factory-resets a watch that lost its bind; the session leaves that to the user.
+    fn checked_bind(&self, link: Link, init_state: &[u8]) -> Advance {
+        if decode_init_state(init_state)? {
+            self.set_clock(link)
+        } else {
+            Err(Error::WatchNotBound.into())
+        }
+    }
+
+    /// Each bind command goes out once the watch acknowledges the one before it.
+    fn bind_next(&self, mut link: Link, mut rest: BindRequests) -> Advance {
+        match rest.next() {
+            Some(frame) => {
+                let requests = link.request(&frame);
+                Ok((Step::Binding(link, rest), requesting(requests)))
+            }
+            None => self.set_clock(link),
+        }
+    }
+
+    fn set_clock(&self, mut link: Link) -> Advance {
+        let set_time = set_time_command(self.config.now, self.config.offset)?;
+        let requests = link.request(&set_time);
+        Ok((Step::SettingClock(link), requesting(requests)))
+    }
+}
+
+impl Session for AppscommSession {
+    fn handle(&mut self, event: Event) -> Result<Progress, SessionError> {
+        let step = std::mem::replace(&mut self.step, Step::Finished);
+        let (step, progress) = self.advance(step, event)?;
+        self.step = step;
+        Ok(progress)
+    }
+}
+
+impl Step {
+    fn link(&self) -> Option<&Link> {
+        match self {
+            Step::Binding(link, _) | Step::CheckingBind(link) | Step::SettingClock(link) => {
+                Some(link)
+            }
+            Step::AwaitingServices | Step::Finished => None,
+        }
+    }
+}
+
+fn bind_requests() -> Vec<Vec<u8>> {
+    vec![
+        qr_code_bind_start_request(),
+        bind_end_request(),
+        bind_start_request(),
+        bind_end_request(),
+    ]
+}
+
+/// The vendor's order: replies, remote events, heart rate, the transparent channel, then OTA.
+fn subscriptions(characteristics: &[Characteristic]) -> Vec<Request> {
+    [
+        Some(REPLIES),
+        remote_events(characteristics),
+        Some(HEART_RATE_MEASUREMENT),
+        transparent_channel(characteristics),
+        Some(OTA_CONTROL_POINT),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|characteristic| characteristics.contains(characteristic))
+    .map(Request::Subscribe)
+    .collect()
+}
+
+fn remote_events(characteristics: &[Characteristic]) -> Option<Characteristic> {
+    REMOTE_SERVICES
+        .into_iter()
+        .find(|service| characteristics.contains(&on(*service, REMOTE_WRITES)))
+        .map(|service| on(service, REMOTE_EVENTS))
+}
+
+/// 6006 carries 8005 only for watches whose remote pair is not on 6006.
+fn transparent_channel(characteristics: &[Characteristic]) -> Option<Characteristic> {
+    let remote_pair_on_command_service =
+        characteristics.contains(&on(COMMAND_SERVICE, REMOTE_WRITES));
+    if remote_pair_on_command_service {
+        None
+    } else {
+        Some(TRANSPARENT_CHANNEL)
+    }
+}
+
+const fn on(service: Uuid, short_uuid: u16) -> Characteristic {
+    Characteristic {
+        service,
+        uuid: Uuid::short(short_uuid),
+    }
+}
+
+fn require(characteristics: &[Characteristic], wanted: Characteristic) -> Result<(), Error> {
+    characteristics
+        .contains(&wanted)
+        .then_some(())
+        .ok_or(Error::MissingCharacteristic { uuid: wanted.uuid })
+}
+
+fn unchanged(step: Step) -> Advance {
+    Ok((step, Progress::default()))
+}
+
+fn requesting(requests: Vec<Request>) -> Progress {
+    Progress {
+        requests,
+        ..Progress::default()
+    }
+}
+
+fn finished() -> Progress {
+    Progress {
+        finished: true,
+        ..Progress::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::appscomm::AckStatus;
+    use crate::readings::Sample;
+
+    const NOVEMBER_29_2026_10_AM: LocalDateTime = LocalDateTime {
+        year: 2026,
+        month: 11,
+        day: 29,
+        hour: 10,
+        minute: 0,
+        second: 0,
+    };
+    const NEW_WATCH: SessionConfig = SessionConfig {
+        now: NOVEMBER_29_2026_10_AM,
+        offset: UtcOffset { minutes: 330 },
+        pairing: Pairing::Unbound,
+    };
+    const BOUND_WATCH: SessionConfig = SessionConfig {
+        pairing: Pairing::Bound,
+        ..NEW_WATCH
+    };
+    const REMOTE_WRITES_6006: Characteristic = on(COMMAND_SERVICE, 0x8003);
+    const REMOTE_EVENTS_6006: Characteristic = on(COMMAND_SERVICE, 0x8004);
+    const REMOTE_WRITES_7006: Characteristic = on(NEWER_REMOTE_SERVICE, 0x8003);
+    const REMOTE_EVENTS_7006: Characteristic = on(NEWER_REMOTE_SERVICE, 0x8004);
+    const CHECK_INIT: [u8; 7] = [0x6F, 0x94, 0x70, 0x01, 0x00, 0x00, 0x8F];
+    const QR_BIND_START: [u8; 7] = [0x6F, 0x93, 0x71, 0x01, 0x00, 0x02, 0x8F];
+    const BIND_START: [u8; 7] = [0x6F, 0x93, 0x71, 0x01, 0x00, 0x01, 0x8F];
+    const BIND_END: [u8; 7] = [0x6F, 0x94, 0x71, 0x01, 0x00, 0x01, 0x8F];
+    const SET_TIME_10_AM_INDIA: [u8; 18] = [
+        0x6F, 0x04, 0x71, 0x0C, 0x00, 0xEA, 0x07, 0x0B, 0x1D, 0x0A, 0x00, 0x00, 0x00, 0x01, 0x01,
+        0x05, 0x1E, 0x8F,
+    ];
+    const BIND_START_ACKED: [u8; 8] = [0x6F, 0x01, 0x81, 0x02, 0x00, 0x93, 0x00, 0x8F];
+    const BIND_START_FAILED: [u8; 8] = [0x6F, 0x01, 0x81, 0x02, 0x00, 0x93, 0x01, 0x8F];
+    const BIND_END_ACKED: [u8; 8] = [0x6F, 0x01, 0x81, 0x02, 0x00, 0x94, 0x00, 0x8F];
+    const INITIALISED: [u8; 7] = [0x6F, 0x94, 0x80, 0x01, 0x00, 0x01, 0x8F];
+    const NOT_INITIALISED: [u8; 7] = [0x6F, 0x94, 0x80, 0x01, 0x00, 0x00, 0x8F];
+
+    fn notified(value: &[u8]) -> Event {
+        Event::Notified {
+            characteristic: REPLIES,
+            value: value.to_vec(),
+        }
+    }
+
+    fn command(value: &[u8]) -> Vec<Request> {
+        vec![
+            Request::Write {
+                characteristic: COMMANDS,
+                value: value.to_vec(),
+                with_response: true,
+            },
+            Request::Write {
+                characteristic: REPLIES,
+                value: vec![0x03],
+                with_response: true,
+            },
+        ]
+    }
+
+    fn subscribed_requests(characteristics: Vec<Characteristic>) -> Option<Vec<Request>> {
+        let progress =
+            AppscommSession::new(BOUND_WATCH).handle(Event::Connected { characteristics });
+        progress.ok().map(|progress| {
+            progress
+                .requests
+                .into_iter()
+                .filter(|request| matches!(request, Request::Subscribe(_)))
+                .collect()
+        })
+    }
+
+    fn connected_session(config: SessionConfig) -> AppscommSession {
+        let mut session = AppscommSession::new(config);
+        let _ = session.handle(Event::Connected {
+            characteristics: vec![COMMANDS, REPLIES],
+        });
+        session
+    }
+
+    fn requests_after(session: &mut AppscommSession, value: &[u8]) -> Option<Vec<Request>> {
+        session
+            .handle(notified(value))
+            .ok()
+            .map(|progress| progress.requests)
+    }
+
+    fn appscomm_error(result: Result<Progress, SessionError>) -> Option<Error> {
+        result
+            .err()
+            .and_then(|error| error.downcast_ref::<Error>().cloned())
+    }
+
+    #[test]
+    fn rejects_a_watch_without_the_8001_command_characteristic() {
+        let result = AppscommSession::new(NEW_WATCH).handle(Event::Connected {
+            characteristics: vec![REPLIES],
+        });
+
+        assert_eq!(
+            appscomm_error(result),
+            Some(Error::MissingCharacteristic {
+                uuid: COMMANDS.uuid
+            })
+        );
+    }
+
+    #[test]
+    fn subscribes_in_the_vendor_order_with_the_remote_pair_on_6006() {
+        let characteristics = vec![
+            OTA_CONTROL_POINT,
+            HEART_RATE_MEASUREMENT,
+            REMOTE_EVENTS_6006,
+            REMOTE_WRITES_6006,
+            TRANSPARENT_CHANNEL,
+            COMMANDS,
+            REPLIES,
+        ];
+
+        assert_eq!(
+            subscribed_requests(characteristics),
+            Some(vec![
+                Request::Subscribe(REPLIES),
+                Request::Subscribe(REMOTE_EVENTS_6006),
+                Request::Subscribe(HEART_RATE_MEASUREMENT),
+                Request::Subscribe(OTA_CONTROL_POINT),
+            ])
+        );
+    }
+
+    #[test]
+    fn subscribes_the_7006_remote_events_and_the_transparent_channel_on_a_newer_watch() {
+        let characteristics = vec![
+            COMMANDS,
+            REPLIES,
+            TRANSPARENT_CHANNEL,
+            REMOTE_WRITES_7006,
+            REMOTE_EVENTS_7006,
+        ];
+
+        assert_eq!(
+            subscribed_requests(characteristics),
+            Some(vec![
+                Request::Subscribe(REPLIES),
+                Request::Subscribe(REMOTE_EVENTS_7006),
+                Request::Subscribe(TRANSPARENT_CHANNEL),
+            ])
+        );
+    }
+
+    #[test]
+    fn checks_the_bind_of_a_bound_watch_once_subscribed() {
+        let progress = AppscommSession::new(BOUND_WATCH).handle(Event::Connected {
+            characteristics: vec![COMMANDS, REPLIES],
+        });
+
+        assert_eq!(
+            progress.ok().map(|progress| progress.requests),
+            Some([vec![Request::Subscribe(REPLIES)], command(&CHECK_INIT)].concat())
+        );
+    }
+
+    #[test]
+    fn sets_the_clock_once_the_watch_reports_it_is_initialised() {
+        let mut session = connected_session(BOUND_WATCH);
+
+        assert_eq!(
+            requests_after(&mut session, &INITIALISED),
+            Some(command(&SET_TIME_10_AM_INDIA))
+        );
+    }
+
+    #[test]
+    fn fails_when_the_watch_no_longer_holds_the_bind() {
+        let mut session = connected_session(BOUND_WATCH);
+
+        assert_eq!(
+            appscomm_error(session.handle(notified(&NOT_INITIALISED))),
+            Some(Error::WatchNotBound)
+        );
+    }
+
+    #[test]
+    fn rejects_an_empty_init_state() {
+        let mut session = connected_session(BOUND_WATCH);
+
+        assert_eq!(
+            appscomm_error(session.handle(notified(&[0x6F, 0x94, 0x80, 0x00, 0x00, 0x8F]))),
+            Some(Error::PayloadTooShort {
+                length: 0,
+                minimum: 1
+            })
+        );
+    }
+
+    #[test]
+    fn fails_when_the_watch_refuses_a_bind_start() {
+        let mut session = connected_session(NEW_WATCH);
+
+        assert_eq!(
+            appscomm_error(session.handle(notified(&BIND_START_FAILED))),
+            Some(Error::CommandFailed {
+                command: 0x93,
+                status: AckStatus::Failed
+            })
+        );
+    }
+
+    #[test]
+    fn ignores_a_stray_chunk_while_checking_the_bind() {
+        let mut session = connected_session(BOUND_WATCH);
+
+        assert_eq!(
+            session.handle(notified(&[0x01, 0x02])).ok(),
+            Some(Progress::default())
+        );
+    }
+
+    fn conversation_events() -> Vec<(&'static str, Event)> {
+        let reply = |label, value: &[u8]| (label, notified(value));
+        vec![
+            (
+                "connected",
+                Event::Connected {
+                    characteristics: vec![
+                        COMMANDS,
+                        REPLIES,
+                        REMOTE_WRITES_6006,
+                        REMOTE_EVENTS_6006,
+                        HEART_RATE_MEASUREMENT,
+                    ],
+                },
+            ),
+            ("subscribed", Event::Subscribed(REPLIES)),
+            ("subscribed", Event::Subscribed(REMOTE_EVENTS_6006)),
+            ("subscribed", Event::Subscribed(HEART_RATE_MEASUREMENT)),
+            ("written", Event::Written(COMMANDS)),
+            ("written", Event::Written(REPLIES)),
+            (
+                "live heart rate on 8004",
+                Event::Notified {
+                    characteristic: REMOTE_EVENTS_6006,
+                    value: vec![0x6F, 0xE2, 0x80, 0x01, 0x00, 0x48, 0x8F],
+                },
+            ),
+            reply("qr bind started", &BIND_START_ACKED),
+            reply(
+                "battery reply nobody asked for",
+                &[0x6F, 0x08, 0x80, 0x01, 0x00, 0x57, 0x8F],
+            ),
+            reply("qr bind ended", &BIND_END_ACKED),
+            reply("bind started", &BIND_START_ACKED),
+            reply("bind ended", &BIND_END_ACKED),
+            reply("clock ack, first chunk", &[0x6F, 0x01, 0x81]),
+            reply("clock set", &[0x02, 0x00, 0x04, 0x00, 0x8F]),
+        ]
+    }
+
+    /// Plays the whole conversation; an error ends it and names the event that caused it.
+    fn converse() -> Result<Vec<(&'static str, Progress)>, String> {
+        let mut session = AppscommSession::new(NEW_WATCH);
+        conversation_events()
+            .into_iter()
+            .map(|(label, event)| {
+                session
+                    .handle(event)
+                    .map(|progress| (label, progress))
+                    .map_err(|error| format!("{label}: {error}"))
+            })
+            .collect()
+    }
+
+    fn progress_after(label: &str) -> Option<Progress> {
+        converse()
+            .ok()?
+            .into_iter()
+            .find(|(event, _)| *event == label)
+            .map(|(_, progress)| progress)
+    }
+
+    #[test]
+    fn conversation_subscribes_then_starts_the_qr_code_bind() {
+        assert_eq!(
+            progress_after("connected").map(|progress| progress.requests),
+            Some(
+                [
+                    vec![
+                        Request::Subscribe(REPLIES),
+                        Request::Subscribe(REMOTE_EVENTS_6006),
+                        Request::Subscribe(HEART_RATE_MEASUREMENT),
+                    ],
+                    command(&QR_BIND_START),
+                ]
+                .concat()
+            )
+        );
+    }
+
+    #[test]
+    fn conversation_sends_each_bind_command_once_the_last_is_acknowledged() {
+        let labels = ["qr bind started", "qr bind ended", "bind started"];
+
+        assert_eq!(
+            labels.map(|label| progress_after(label).map(|progress| progress.requests)),
+            [
+                Some(command(&BIND_END)),
+                Some(command(&BIND_START)),
+                Some(command(&BIND_END)),
+            ]
+        );
+    }
+
+    #[test]
+    fn conversation_sets_the_clock_once_the_bind_ends() {
+        assert_eq!(
+            progress_after("bind ended").map(|progress| progress.requests),
+            Some(command(&SET_TIME_10_AM_INDIA))
+        );
+    }
+
+    #[test]
+    fn conversation_ignores_what_no_step_waits_for() {
+        let ignored = [
+            "subscribed",
+            "written",
+            "live heart rate on 8004",
+            "battery reply nobody asked for",
+            "clock ack, first chunk",
+        ];
+
+        assert_eq!(
+            ignored.map(progress_after),
+            ignored.map(|_| Some(Progress::default()))
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_once_the_clock_is_set() {
+        assert_eq!(
+            progress_after("clock set"),
+            Some(Progress {
+                finished: true,
+                ..Progress::default()
+            })
+        );
+    }
+
+    #[test]
+    fn conversation_yields_no_samples() {
+        let samples = converse().map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.samples)
+                .collect::<Vec<Sample>>()
+        });
+
+        assert_eq!(samples, Ok(Vec::new()));
+    }
+}
