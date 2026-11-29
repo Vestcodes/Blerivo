@@ -31,7 +31,8 @@ pub struct HeartRateZone {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HeartRateHead {
     pub day: DayHead,
-    pub silent_bpm: u8,
+    /// The one resting rate the watch works out for the day; 0 is read as none.
+    pub resting_bpm: u8,
     pub zones: [HeartRateZone; HEART_RATE_ZONES],
     pub data_size: u32,
     pub average_bpm: u8,
@@ -69,29 +70,30 @@ pub struct Spo2PulseItem {
     pub pulse_bpm: u8,
 }
 
-/// Daily totals; calories and distance have no documented unit.
+/// Daily totals; the calories are kcal and the distance is metres.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActivityHead {
     pub date: LocalDate,
     pub start_time: u16,
     pub steps: u32,
     pub exercise_minutes: u32,
-    pub activity_calories: u32,
+    pub activity_kilocalories: u32,
     pub rest_calories: u32,
-    pub distance: u32,
+    pub distance_meters: u32,
     pub stand_time: [u8; STAND_HOURS],
     pub item_count: u16,
     pub item_interval_support: u8,
     pub item_interval_minutes: u16,
 }
 
+/// One interval's values; the calories are kcal and the distance is metres.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActivityItem {
     pub steps: u16,
     pub exercise_minutes: u8,
-    pub activity_calories: u8,
+    pub activity_kilocalories: u8,
     pub rest_calories: u8,
-    pub distance: u16,
+    pub distance_meters: u16,
     pub stand_time: u8,
     pub wear_time: u8,
 }
@@ -150,7 +152,7 @@ pub fn decode_heart_rate_head(data: &[u8]) -> Result<HeartRateHead, Error> {
     };
     Ok(HeartRateHead {
         day: day_head(data),
-        silent_bpm: data[8],
+        resting_bpm: data[8],
         zones: std::array::from_fn(zone),
         data_size: u32_le(data, 24),
         average_bpm: data[28],
@@ -208,9 +210,9 @@ pub fn decode_activity_head(data: &[u8]) -> Result<ActivityHead, Error> {
         start_time: u16_le(data, 4),
         steps: u32_le(data, 6),
         exercise_minutes: u32_le(data, 10),
-        activity_calories: u32_le(data, 14),
+        activity_kilocalories: u32_le(data, 14),
         rest_calories: u32_le(data, 18),
-        distance: u32_le(data, 22),
+        distance_meters: u32_le(data, 22),
         stand_time: data[STAND_OFFSET..STAND_OFFSET + STAND_HOURS]
             .try_into()
             .expect("the length check covers the stand hours"),
@@ -226,9 +228,9 @@ pub fn decode_activity_items(data: &[u8]) -> Result<Vec<ActivityItem>, Error> {
         .map(|item| ActivityItem {
             steps: u16_le(item, 0),
             exercise_minutes: item[2],
-            activity_calories: item[3],
+            activity_kilocalories: item[3],
             rest_calories: item[4],
-            distance: u16_le(item, 5),
+            distance_meters: u16_le(item, 5),
             stand_time: item[7],
             wear_time: item[8],
         })
@@ -362,7 +364,7 @@ mod tests {
             decode_heart_rate_head(&data),
             Ok(HeartRateHead {
                 day: DAY,
-                silent_bpm: 58,
+                resting_bpm: 58,
                 zones: [
                     HeartRateZone {
                         threshold_bpm: 100,
@@ -499,9 +501,9 @@ mod tests {
                 start_time: 0,
                 steps: 8_000,
                 exercise_minutes: 35,
-                activity_calories: 320,
+                activity_kilocalories: 320,
                 rest_calories: 1_500,
-                distance: 6_000,
+                distance_meters: 6_000,
                 stand_time: std::array::from_fn(|hour| hour as u8),
                 item_count: 96,
                 item_interval_support: 1,
@@ -528,9 +530,9 @@ mod tests {
             Ok(vec![ActivityItem {
                 steps: 120,
                 exercise_minutes: 2,
-                activity_calories: 15,
+                activity_kilocalories: 15,
                 rest_calories: 10,
-                distance: 90,
+                distance_meters: 90,
                 stand_time: 1,
                 wear_time: 15
             }])

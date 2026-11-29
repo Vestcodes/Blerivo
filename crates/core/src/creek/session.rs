@@ -382,8 +382,8 @@ mod tests {
         0x00, 0x00, 0x1E, 0x00, 0x00, 0x00, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x01, 0x0F, 0x00, 0x02, 0x00, 0x1B, 0x00, 0x00, 0x00,
-        0x64, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x01, 0xFA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xAB, 0xCD,
+        0x64, 0x00, 0x00, 0x0F, 0x00, 0x5A, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x01, 0xFA, 0x00, 0x00, 0x0A, 0x00, 0xF4, 0x01, 0x00, 0x01, 0xAB, 0xCD,
     ];
     const DEVICE_INFO_REQUEST: [u8; 13] = [
         0xC1, 0x01, 0x01, 0x01, 0x00, 0x01, 0x0B, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -771,7 +771,7 @@ mod tests {
     }
 
     #[test]
-    fn conversation_turns_heart_rate_stress_and_activity_items_into_samples() {
+    fn conversation_turns_every_synced_history_into_samples() {
         let samples = converse().map(|transcript| {
             transcript
                 .into_iter()
@@ -783,24 +783,40 @@ mod tests {
             end: UnixSeconds(seconds),
             measurement,
         };
-        let slot = |start: u32, steps| Sample {
-            start: UnixSeconds(start),
-            end: UnixSeconds(start + 900),
-            measurement: Measurement::StepCount(steps),
+        let slot = |start: u32, steps, meters, kilocalories| {
+            let over_15_minutes = |measurement| Sample {
+                start: UnixSeconds(start),
+                end: UnixSeconds(start + 900),
+                measurement,
+            };
+            [
+                over_15_minutes(Measurement::StepCount(steps)),
+                over_15_minutes(Measurement::Distance { meters }),
+                over_15_minutes(Measurement::ActiveEnergy { kilocalories }),
+            ]
+        };
+        let resting_day = Sample {
+            start: UnixSeconds(1_795_890_600),
+            end: UnixSeconds(1_795_977_000),
+            measurement: Measurement::RestingHeartRate { bpm: 60 },
         };
 
         assert_eq!(
             samples,
-            Ok(vec![
-                at(1_795_890_630, Measurement::HeartRate { bpm: 70 }),
-                at(1_795_890_690, Measurement::HeartRate { bpm: 72 }),
-                at(1_795_890_990, Measurement::HeartRate { bpm: 80 }),
-                at(1_795_892_400, Measurement::Stress { score: 40 }),
-                at(1_795_893_300, Measurement::Stress { score: 55 }),
-                slot(1_795_890_600, 100),
-                slot(1_795_891_500, 0),
-                slot(1_795_892_400, 250),
-            ])
+            Ok([
+                vec![
+                    resting_day,
+                    at(1_795_890_630, Measurement::HeartRate { bpm: 70 }),
+                    at(1_795_890_690, Measurement::HeartRate { bpm: 72 }),
+                    at(1_795_890_990, Measurement::HeartRate { bpm: 80 }),
+                    at(1_795_892_400, Measurement::Stress { score: 40 }),
+                    at(1_795_893_300, Measurement::Stress { score: 55 }),
+                ],
+                slot(1_795_890_600, 100, 90, 15).to_vec(),
+                slot(1_795_891_500, 0, 0, 0).to_vec(),
+                slot(1_795_892_400, 250, 500, 10).to_vec(),
+            ]
+            .concat())
         );
     }
 }

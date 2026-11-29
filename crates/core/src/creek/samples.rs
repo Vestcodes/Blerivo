@@ -6,6 +6,8 @@ const OFFSETS_WITHOUT_SAMPLE: [u8; 2] = [0, 255];
 const CARRIED_OFFSET: u32 = 255;
 const ACTIVITY_ITEM_MINUTES: u32 = 15;
 const SECONDS_PER_MINUTE: u32 = 60;
+const MINUTES_PER_DAY: u32 = 24 * 60;
+const NO_RESTING_RATE: u8 = 0;
 
 /// How far one day's items have run from 00:00 local on the head's date, in the unit of the history's items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,7 +94,7 @@ fn at_second(day: LocalDay, seconds: u32) -> Option<UnixSeconds> {
     midnight.0.checked_add(seconds).map(UnixSeconds)
 }
 
-/// Item n covers the 15 minutes from 00:00 + 15n, as NoiseFit places them; the head's interval field is ignored.
+/// Steps, distance and active energy of item n, which covers the 15 minutes from 00:00 + 15n, as NoiseFit places them; the head's interval field is ignored.
 pub(super) fn activity_samples(
     run: &mut DayRun,
     items: &[ActivityItem],
@@ -106,13 +108,39 @@ pub(super) fn activity_samples(
                 .0
                 .checked_add(ACTIVITY_ITEM_MINUTES * SECONDS_PER_MINUTE)
                 .ok_or(InstantOutOfRange)?;
-            Ok(Sample {
+            let slot = |measurement| Sample {
                 start,
                 end: UnixSeconds(end),
-                measurement: Measurement::StepCount(u32::from(item.steps)),
-            })
+                measurement,
+            };
+            Ok([
+                slot(Measurement::StepCount(u32::from(item.steps))),
+                slot(Measurement::Distance {
+                    meters: u32::from(item.distance_meters),
+                }),
+                slot(Measurement::ActiveEnergy {
+                    kilocalories: u32::from(item.activity_kilocalories),
+                }),
+            ])
         })
-        .collect()
+        .collect::<Result<Vec<_>, _>>()
+        .map(|slots| slots.concat())
+}
+
+/// The head's resting rate spans its local day; 0 is read as none.
+pub(super) fn resting_heart_rate_sample(
+    day: LocalDay,
+    bpm: u8,
+) -> Option<Result<Sample, InstantOutOfRange>> {
+    (bpm != NO_RESTING_RATE).then(|| {
+        let start = day.instant(0).ok_or(InstantOutOfRange)?;
+        let end = day.instant(MINUTES_PER_DAY).ok_or(InstantOutOfRange)?;
+        Ok(Sample {
+            start,
+            end,
+            measurement: Measurement::RestingHeartRate { bpm },
+        })
+    })
 }
 
 #[cfg(test)]
@@ -136,19 +164,26 @@ mod tests {
             .collect()
     }
 
-    fn steps(counts: &[u16]) -> Vec<ActivityItem> {
-        counts
+    fn activity(readings: &[(u16, u16, u8)]) -> Vec<ActivityItem> {
+        readings
             .iter()
-            .map(|&steps| ActivityItem {
-                steps,
-                exercise_minutes: 0,
-                activity_calories: 0,
-                rest_calories: 0,
-                distance: 0,
-                stand_time: 0,
-                wear_time: 0,
-            })
+            .map(
+                |&(steps, distance_meters, activity_kilocalories)| ActivityItem {
+                    steps,
+                    exercise_minutes: 0,
+                    activity_kilocalories,
+                    rest_calories: 0,
+                    distance_meters,
+                    stand_time: 0,
+                    wear_time: 0,
+                },
+            )
             .collect()
+    }
+
+    fn steps(counts: &[u16]) -> Vec<ActivityItem> {
+        let readings: Vec<_> = counts.iter().map(|&steps| (steps, 0, 0)).collect();
+        activity(&readings)
     }
 
     fn at(seconds: u32, measurement: Measurement) -> Sample {
@@ -220,13 +255,71 @@ mod tests {
             measurement: Measurement::StepCount(count),
         };
 
+        let slots = activity_samples(&mut run(), &steps(&[100, 0, 250]));
+
         assert_eq!(
-            activity_samples(&mut run(), &steps(&[100, 0, 250])),
+            slots.map(|samples| samples.into_iter().step_by(3).collect::<Vec<_>>()),
             Ok(vec![
                 slot(1_795_890_600, 100),
                 slot(1_795_891_500, 0),
                 slot(1_795_892_400, 250),
             ])
+        );
+    }
+
+    #[test]
+    fn turns_an_activity_item_into_metres_over_its_slot() {
+        assert_eq!(
+            activity_samples(&mut run(), &activity(&[(100, 90, 15)])).map(|samples| samples[1]),
+            Ok(Sample {
+                start: UnixSeconds(1_795_890_600),
+                end: UnixSeconds(1_795_891_500),
+                measurement: Measurement::Distance { meters: 90 },
+            })
+        );
+    }
+
+    #[test]
+    fn turns_an_activity_item_into_kilocalories_over_its_slot() {
+        assert_eq!(
+            activity_samples(&mut run(), &activity(&[(100, 90, 15)])).map(|samples| samples[2]),
+            Ok(Sample {
+                start: UnixSeconds(1_795_890_600),
+                end: UnixSeconds(1_795_891_500),
+                measurement: Measurement::ActiveEnergy { kilocalories: 15 },
+            })
+        );
+    }
+
+    #[test]
+    fn keeps_the_widest_distance_and_energy_an_item_can_hold() {
+        assert_eq!(
+            activity_samples(&mut run(), &activity(&[(0, 65_535, 255)]))
+                .map(|samples| (samples[1].measurement, samples[2].measurement)),
+            Ok((
+                Measurement::Distance { meters: 65_535 },
+                Measurement::ActiveEnergy { kilocalories: 255 }
+            ))
+        );
+    }
+
+    #[test]
+    fn spans_the_head_s_local_day_with_its_resting_rate() {
+        assert_eq!(
+            resting_heart_rate_sample(NOVEMBER_29_2026_IN_INDIA, 58),
+            Some(Ok(Sample {
+                start: UnixSeconds(1_795_890_600),
+                end: UnixSeconds(1_795_977_000),
+                measurement: Measurement::RestingHeartRate { bpm: 58 },
+            }))
+        );
+    }
+
+    #[test]
+    fn reads_a_resting_rate_of_zero_as_none() {
+        assert_eq!(
+            resting_heart_rate_sample(NOVEMBER_29_2026_IN_INDIA, 0),
+            None
         );
     }
 
