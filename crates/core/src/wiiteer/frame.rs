@@ -17,6 +17,13 @@ pub struct Frame {
     pub payload: Vec<u8>,
 }
 
+impl Frame {
+    /// Replies repeat the request's command byte.
+    pub fn answers(&self, request: &[u8]) -> bool {
+        decode_frame(request).is_ok_and(|request| request.command == self.command)
+    }
+}
+
 /// `[length u16 BE][command][payload][CRC u16 BE]`; the length and CRC cover the command and payload.
 pub fn encode_frame(command: u8, payload: &[u8]) -> Result<Vec<u8>, Error> {
     let mut body = Vec::with_capacity(1 + payload.len());
@@ -116,6 +123,26 @@ mod tests {
                 payload: vec![]
             })
         );
+    }
+
+    #[test]
+    fn answers_a_request_with_the_same_command() {
+        let time_ack = Frame {
+            command: 0x10,
+            payload: vec![0x00],
+        };
+
+        assert!(time_ack.answers(&[0x00, 0x09, 0x10, 0x01, 0x80, 0xDB, 0x0B, 0x6B, 0x55]));
+    }
+
+    #[test]
+    fn does_not_answer_a_request_with_another_command() {
+        let battery = Frame {
+            command: 0x12,
+            payload: vec![0x64],
+        };
+
+        assert!(!battery.answers(&[0x00, 0x02, 0x20, 0x00, 0xBD, 0x31]));
     }
 
     #[test]
