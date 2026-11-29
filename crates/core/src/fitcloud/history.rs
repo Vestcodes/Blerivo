@@ -37,6 +37,8 @@ pub enum SyncType {
     Spo2 = 4,
     BloodPressure = 5,
     Respiration = 6,
+    /// Read by `decode_ecg_history`; the watch streams it raw, without 05/30 framing.
+    Ecg = 7,
     Temperature = 17,
     Stress = 18,
     MeasuredHeartRate = 131,
@@ -114,13 +116,24 @@ impl HistoryReceiver {
                 Ok(None)
             }
             (DATA_COMMAND, SYNC_DATA_KEY) => {
-                let stream = self.stream.as_mut().ok_or(Error::TransferNotStarted)?;
-                stream.extend_from_slice(&packet.value);
+                self.push_raw(&packet.value)?;
                 Ok(None)
             }
             (DATA_COMMAND, SYNC_END_KEY) => self.finish(&packet.value).map(Some),
             (command, key) => Err(Error::UnexpectedPacket { command, key }),
         }
+    }
+
+    /// Appends stream bytes that came without 05/30 framing.
+    pub fn push_raw(&mut self, chunk: &[u8]) -> Result<(), Error> {
+        let stream = self.stream.as_mut().ok_or(Error::TransferNotStarted)?;
+        stream.extend_from_slice(chunk);
+        Ok(())
+    }
+
+    /// Between 05/07 and 05/08.
+    pub fn is_open(&self) -> bool {
+        self.stream.is_some()
     }
 
     fn finish(&mut self, value: &[u8]) -> Result<Vec<u8>, Error> {
@@ -231,6 +244,7 @@ mod tests {
                 sync_size_request(),
                 sync_check_request(),
                 sync_request(SyncType::MeasuredSpo2),
+                sync_request(SyncType::Ecg),
                 sync_accepted_request(),
                 sync_rejected_request(),
                 heart_rate_list_request(),
@@ -241,6 +255,7 @@ mod tests {
                 hex("0500050000"),
                 hex("0200370000"),
                 hex("050001000184"),
+                hex("050001000107"),
                 hex("050020000100"),
                 hex("050020000101"),
                 hex("0200e10000"),
@@ -297,6 +312,26 @@ mod tests {
                 length: 2,
                 minimum: 4
             })
+        );
+    }
+
+    #[test]
+    fn joins_raw_stream_bytes_into_the_transfer() {
+        let mut receiver = HistoryReceiver::default();
+        let _ = receiver.push(&data(SYNC_START_KEY, &[0, 0, 0, 2]));
+        let _ = receiver.push_raw(&[0x01, 0x02]);
+
+        assert_eq!(
+            receiver.push(&data(SYNC_END_KEY, &[0, 0, 0, 2])),
+            Ok(Some(vec![0x01, 0x02]))
+        );
+    }
+
+    #[test]
+    fn rejects_raw_stream_bytes_before_the_transfer_starts() {
+        assert_eq!(
+            HistoryReceiver::default().push_raw(&[0x01]),
+            Err(Error::TransferNotStarted)
         );
     }
 

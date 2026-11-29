@@ -1,18 +1,18 @@
 use super::packet::answer;
 use super::{
-    DeviceInfo, Feature, HistoryReceiver, MeasuredBloodPressureLayout, Packet, StepLayout,
-    SyncType, blood_pressure_samples, decode_blood_pressure_history, decode_heart_rate_history,
-    decode_heart_rate_list, decode_measured_blood_pressure_history, decode_measured_history,
-    decode_measured_temperature_history, decode_respiration_history, decode_sleep_history,
-    decode_spo2_history, decode_step_history, decode_stress_history, decode_sync_check,
-    decode_sync_size, decode_temperature_history, decode_timed_sleep_history,
-    heart_rate_list_request, heart_rate_samples, measured_blood_pressure_samples,
+    DeviceInfo, Error, Feature, HistoryReceiver, MeasuredBloodPressureLayout, Packet, StepLayout,
+    SyncType, blood_pressure_samples, decode_blood_pressure_history, decode_ecg_history,
+    decode_heart_rate_history, decode_heart_rate_list, decode_measured_blood_pressure_history,
+    decode_measured_history, decode_measured_temperature_history, decode_respiration_history,
+    decode_sleep_history, decode_spo2_history, decode_step_history, decode_stress_history,
+    decode_sync_check, decode_sync_size, decode_temperature_history, decode_timed_sleep_history,
+    ecg_recordings, heart_rate_list_request, heart_rate_samples, measured_blood_pressure_samples,
     measured_heart_rate_samples, measured_spo2_samples, measured_temperature_samples,
     respiration_samples, sleep_change_samples, sleep_slot_samples, spo2_samples, step_samples,
     stress_samples, sync_accepted_request, sync_check_request, sync_request, sync_size_request,
     temperature_samples,
 };
-use crate::readings::Sample;
+use crate::readings::{EcgRecording, Sample};
 use crate::session::SessionError;
 use crate::time::UtcOffset;
 
@@ -91,8 +91,8 @@ const HISTORY_TYPES: [HistoryType; 12] = [
     },
 ];
 
-/// The history the vendor app pulls after the clock: the pending size, the ECG gate, one transfer per type, then
-/// the heart-rate list. Today's totals are left out, as they repeat the step history without a time.
+/// The history the vendor app pulls after the clock: the pending size, the ECG gate, one transfer per type, the
+/// heart-rate list, then the stored ECG. Today's totals are left out, as they repeat the step history without a time.
 pub(super) struct HistorySync {
     plan: Plan,
     fetch: Fetch,
@@ -111,7 +111,9 @@ enum Fetch {
         position: usize,
         receiver: HistoryReceiver,
     },
-    HeartRateList,
+    /// What follows the list depends on whether history was pending.
+    HeartRateList(Box<Fetch>),
+    EcgTransfer(HistoryReceiver),
     Done,
 }
 
@@ -119,16 +121,18 @@ enum Taken {
     Unanswered(Fetch),
     Answered {
         samples: Vec<Sample>,
+        ecg_recordings: Vec<EcgRecording>,
         /// The 05/20 that closes a transfer, sent before the next query.
         verdict: Option<Vec<u8>>,
         next: Fetch,
     },
 }
 
-/// The samples of a reply and the packets to send next.
+/// The readings of a reply and the packets to send next.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Answered {
     pub(super) samples: Vec<Sample>,
+    pub(super) ecg_recordings: Vec<EcgRecording>,
     pub(super) packets: Vec<Vec<u8>>,
 }
 
@@ -170,6 +174,7 @@ impl HistorySync {
             }
             Taken::Answered {
                 samples,
+                ecg_recordings,
                 verdict,
                 next,
             } => {
@@ -178,8 +183,24 @@ impl HistorySync {
                     .chain(next.queries(&self.plan))
                     .collect();
                 self.fetch = next;
-                Ok(Some(Answered { samples, packets }))
+                Ok(Some(Answered {
+                    samples,
+                    ecg_recordings,
+                    packets,
+                }))
             }
+        }
+    }
+
+    /// Between the ECG transfer's 05/07 and 05/08, when the watch streams without framing.
+    pub(super) fn is_receiving_raw_stream(&self) -> bool {
+        matches!(&self.fetch, Fetch::EcgTransfer(receiver) if receiver.is_open())
+    }
+
+    pub(super) fn take_raw_stream(&mut self, chunk: &[u8]) -> Result<(), Error> {
+        match &mut self.fetch {
+            Fetch::EcgTransfer(receiver) => receiver.push_raw(chunk),
+            _ => Err(Error::TransferNotStarted),
         }
     }
 }
@@ -200,12 +221,20 @@ impl Plan {
                 receiver: HistoryReceiver::default(),
             };
         }
-        self.after_transfers()
+        self.heart_rate_list_then(self.ecg_transfer())
     }
 
-    fn after_transfers(&self) -> Fetch {
+    fn heart_rate_list_then(&self, next: Fetch) -> Fetch {
         if self.device.supports(Feature::HEART_RATE_LIST) {
-            return Fetch::HeartRateList;
+            return Fetch::HeartRateList(Box::new(next));
+        }
+        next
+    }
+
+    /// The vendor app reads the stored ECG (feature 5) last, and only when history is pending.
+    fn ecg_transfer(&self) -> Fetch {
+        if self.device.supports(Feature::ECG) {
+            return Fetch::EcgTransfer(HistoryReceiver::default());
         }
         Fetch::Done
     }
@@ -217,7 +246,8 @@ impl Fetch {
             Fetch::Size => vec![sync_size_request()],
             Fetch::SyncCheck => vec![sync_check_request()],
             Fetch::Transfer { position, .. } => vec![sync_request(plan.types[*position].sync_type)],
-            Fetch::HeartRateList => vec![heart_rate_list_request()],
+            Fetch::HeartRateList(_) => vec![heart_rate_list_request()],
+            Fetch::EcgTransfer(_) => vec![sync_request(SyncType::Ecg)],
             Fetch::Done => Vec::new(),
         }
     }
@@ -229,7 +259,8 @@ impl Fetch {
             Fetch::Transfer { position, receiver } => {
                 take_transfer(position, receiver, packet, plan)
             }
-            Fetch::HeartRateList => take_heart_rate_list(packet, plan),
+            Fetch::HeartRateList(next) => take_heart_rate_list(next, packet, plan),
+            Fetch::EcgTransfer(receiver) => take_ecg_transfer(receiver, packet, plan),
             Fetch::Done => Ok(Taken::Unanswered(Fetch::Done)),
         }
     }
@@ -241,7 +272,7 @@ fn take_size(packet: &Packet, plan: &Plan) -> Result<Taken, SessionError> {
         return Ok(Taken::Unanswered(Fetch::Size));
     };
     let next = if size == NOTHING_PENDING {
-        plan.after_transfers()
+        plan.heart_rate_list_then(Fetch::Done)
     } else {
         plan.before_transfers()
     };
@@ -268,18 +299,41 @@ fn take_transfer(
     let samples = (plan.types[position].samples)(&stream, &plan.device, plan.offset)?;
     Ok(Taken::Answered {
         samples,
+        ecg_recordings: Vec::new(),
         verdict: Some(sync_accepted_request()),
         next: plan.transfer_from(position + 1),
     })
 }
 
-fn take_heart_rate_list(packet: &Packet, plan: &Plan) -> Result<Taken, SessionError> {
+fn take_heart_rate_list(
+    next: Box<Fetch>,
+    packet: &Packet,
+    plan: &Plan,
+) -> Result<Taken, SessionError> {
     let Some(values) = answer(decode_heart_rate_list(packet))? else {
-        return Ok(Taken::Unanswered(Fetch::HeartRateList));
+        return Ok(Taken::Unanswered(Fetch::HeartRateList(next)));
     };
     Ok(Taken::Answered {
         samples: measured_heart_rate_samples(&values, plan.offset)?,
+        ecg_recordings: Vec::new(),
         verdict: None,
+        next: *next,
+    })
+}
+
+/// 05/07 and 05/08 come framed; the stream between them comes raw, through `take_raw_stream`.
+fn take_ecg_transfer(
+    mut receiver: HistoryReceiver,
+    packet: &Packet,
+    plan: &Plan,
+) -> Result<Taken, SessionError> {
+    let Some(stream) = answer(receiver.push(packet))?.flatten() else {
+        return Ok(Taken::Unanswered(Fetch::EcgTransfer(receiver)));
+    };
+    Ok(Taken::Answered {
+        samples: Vec::new(),
+        ecg_recordings: ecg_recordings(&decode_ecg_history(&stream)?, plan.offset)?,
+        verdict: Some(sync_accepted_request()),
         next: Fetch::Done,
     })
 }
@@ -287,6 +341,7 @@ fn take_heart_rate_list(packet: &Packet, plan: &Plan) -> Result<Taken, SessionEr
 fn answered_without_samples(next: Fetch) -> Taken {
     Taken::Answered {
         samples: Vec::new(),
+        ecg_recordings: Vec::new(),
         verdict: None,
         next,
     }
@@ -515,6 +570,7 @@ mod tests {
             answer_all(&mut sync, &transfer(&[])),
             Ok(Some(Answered {
                 samples: Vec::new(),
+                ecg_recordings: Vec::new(),
                 packets: vec![hex("050020000100")],
             }))
         );
@@ -528,6 +584,7 @@ mod tests {
             sync.take(&size(NONE_PENDING)).ok().flatten(),
             Some(Answered {
                 samples: Vec::new(),
+                ecg_recordings: Vec::new(),
                 packets: vec![hex("0200e10000")],
             })
         );
@@ -599,6 +656,104 @@ mod tests {
                 declared: 1,
                 received: 0
             })
+        );
+    }
+
+    const ECG_QUERY: &str = "050001000107";
+    const ECG_STREAM: &str = "0003357d01fe000408000000ffff";
+
+    /// A sync waiting for its last transfer, sleep, on a watch with `features`.
+    fn awaiting_the_last_transfer(features: &[Feature]) -> HistorySync {
+        let mut sync = sync_with(features);
+        let _ = sync.take(&size(PENDING));
+        let _ = sync.take(&packet(0x02, 0x38, &[0x00, 0, 0, 0]));
+        let _ = answer_all(&mut sync, &transfer(&[]));
+        sync
+    }
+
+    fn ecg_transfer_started() -> HistorySync {
+        let mut sync = awaiting_the_last_transfer(&[Feature::ECG]);
+        let _ = answer_all(&mut sync, &transfer(&[]));
+        let _ = sync.take(&packet(0x05, 0x07, &[0, 0, 0, 14]));
+        sync
+    }
+
+    #[test]
+    fn asks_for_the_stored_ecg_once_the_last_transfer_is_accepted() {
+        let mut sync = awaiting_the_last_transfer(&[Feature::ECG]);
+
+        assert_eq!(
+            answer_all(&mut sync, &transfer(&[]))
+                .map(|answered| answered.map(|answered| answered.packets)),
+            Ok(Some(vec![hex("050020000100"), hex(ECG_QUERY)]))
+        );
+    }
+
+    #[test]
+    fn asks_for_the_stored_ecg_after_the_heart_rate_list() {
+        let mut sync = awaiting_the_last_transfer(&[Feature::ECG, Feature::HEART_RATE_LIST]);
+        let _ = answer_all(&mut sync, &transfer(&[]));
+
+        assert_eq!(
+            sync.take(&packet(0x02, 0xE2, &[]))
+                .ok()
+                .flatten()
+                .map(|answered| answered.packets),
+            Some(vec![hex(ECG_QUERY)])
+        );
+    }
+
+    #[test]
+    fn skips_the_stored_ecg_when_nothing_is_pending() {
+        let mut sync = sync_with(&[Feature::ECG, Feature::HEART_RATE_LIST]);
+        let _ = sync.take(&size(NONE_PENDING));
+        let _ = sync.take(&packet(0x02, 0xE2, &[]));
+
+        assert!(sync.is_done());
+    }
+
+    #[test]
+    fn waits_for_a_raw_stream_once_the_ecg_transfer_starts() {
+        assert!(ecg_transfer_started().is_receiving_raw_stream());
+    }
+
+    #[test]
+    fn waits_for_no_raw_stream_before_the_ecg_transfer_starts() {
+        let mut sync = awaiting_the_last_transfer(&[Feature::ECG]);
+        let _ = answer_all(&mut sync, &transfer(&[]));
+
+        assert!(!sync.is_receiving_raw_stream());
+    }
+
+    #[test]
+    fn turns_the_raw_ecg_stream_into_recordings_and_accepts_it() {
+        let mut sync = ecg_transfer_started();
+        let _ = sync.take_raw_stream(&hex(ECG_STREAM));
+
+        assert_eq!(
+            sync.take(&packet(0x05, 0x08, &[0, 0, 0, 14]))
+                .ok()
+                .flatten(),
+            Some(Answered {
+                samples: Vec::new(),
+                ecg_recordings: vec![EcgRecording {
+                    start: UnixSeconds(1_795_921_200),
+                    sample_rate_hz: 250,
+                    raw_samples: vec![2_048, 0, 65_535],
+                    microvolts_per_unit: None,
+                }],
+                packets: vec![hex("050020000100")],
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_raw_stream_bytes_outside_the_ecg_transfer() {
+        let mut sync = sync_with(&[Feature::ECG]);
+
+        assert_eq!(
+            sync.take_raw_stream(&[0x01]),
+            Err(Error::TransferNotStarted)
         );
     }
 
