@@ -1,0 +1,34 @@
+import type { APIRoute } from 'astro';
+import { links } from '../links';
+import { platforms, type Platform } from '../platforms';
+
+function formatPlatform({ name, foundIn, syncs, note }: Platform) {
+  const caveat = note ? ` ${note}` : '';
+  return `- ${name}: found in ${foundIn}. Readings: ${syncs.join(', ')}.${caveat}`;
+}
+
+const summary = `# Blerivo
+
+> Blerivo is an India-first, open-source (Apache-2.0) connectivity layer for smartwatches. A clean-room Rust core holds sans-IO sync sessions for ${platforms.length} OEM watch protocols behind India’s popular smartwatches. Your app performs the Bluetooth; Blerivo says what to send and turns every reply into one vendor-agnostic data model.
+
+Blerivo is in development and built by Vestcodes. Kotlin, Swift, Flutter and React Native SDKs are generated from the Rust core; none is on a package registry yet, so build them from the repository. Blerivo is not affiliated with or endorsed by any watch brand; brand names describe compatibility only.
+
+## Docs
+
+- [Documentation](${links.docs}/): guides, concepts and a reference page for every protocol
+- [Docs index for LLMs](${links.docs}/llms.txt): every docs page, with links to Markdown
+- [Source code](${links.repository}): the Rust core, the SDKs and the docs
+
+## Protocols
+
+${platforms.map(formatPlatform).join('\n')}
+
+## Optional
+
+- [Contributing](${links.contributing})
+- [Security policy](${links.security})
+- [Vestcodes open source](${links.vestcodes})
+`;
+
+export const GET: APIRoute = () =>
+  new Response(summary, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
