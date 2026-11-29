@@ -9,6 +9,9 @@ pub enum Error {
     PacketTooShort { length: usize },
     UnsupportedTransport { proto: u8 },
     MissingServiceName,
+    MissingReturnValue { length: usize },
+    ArgumentTooShort { length: usize, minimum: usize },
+    TextNotUtf8,
 }
 
 impl fmt::Display for Error {
@@ -35,6 +38,19 @@ impl fmt::Display for Error {
                 write!(formatter, "transport type {proto:#04x} is not D2D")
             }
             Error::MissingServiceName => write!(formatter, "service call has no name terminator"),
+            Error::MissingReturnValue { length } => {
+                write!(
+                    formatter,
+                    "ffi result of {length} bytes has no u32 return value"
+                )
+            }
+            Error::ArgumentTooShort { length, minimum } => {
+                write!(
+                    formatter,
+                    "ffi argument of {length} bytes is shorter than {minimum}"
+                )
+            }
+            Error::TextNotUtf8 => write!(formatter, "text is not UTF-8"),
         }
     }
 }
