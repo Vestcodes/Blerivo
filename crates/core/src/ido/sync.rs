@@ -177,7 +177,7 @@ impl Synced {
             Synced::Spo2 => spo2_samples(&decode_spo2_day(bytes)?, offset)?,
             Synced::Stress => stress_samples(&decode_stress_day(bytes)?, offset)?,
             Synced::Sleep => decode_sleep(bytes)?.samples(offset)?,
-            Synced::DailyActivity => daily_steps(record, offset)?,
+            Synced::DailyActivity => daily_activity_samples(record, offset)?,
             Synced::BloodPressure => decode_blood_pressure_day(bytes)?.samples(offset)?,
             Synced::HeartRate => decode_heart_rate_day(bytes)?.samples(offset)?,
         };
@@ -245,10 +245,20 @@ fn sized(payload: &[u8], resume: &mut ResumeOffsets) -> Result<Stage, Error> {
     Ok(Stage::Receiving(Pull::today(SYNC_ORDER[0])))
 }
 
-/// A daily layout of version 0x10 or later is mapped only by name, so it yields no steps rather than ending the sync.
-fn daily_steps(record: &HealthRecord, offset: UtcOffset) -> Result<Vec<Sample>, SessionError> {
+/// A daily layout of version 0x10 or later is mapped only by name, so it yields no readings rather than ending the
+/// sync.
+fn daily_activity_samples(
+    record: &HealthRecord,
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, SessionError> {
     match decode_daily_activity(&record.bytes) {
-        Ok(day) => Ok(day.step_samples(record.start_offset, offset)?),
+        Ok(day) => {
+            let first_item = record.start_offset;
+            let mut samples = day.step_samples(first_item, offset)?;
+            samples.extend(day.distance_samples(first_item, offset)?);
+            samples.extend(day.energy_samples(first_item, offset)?);
+            Ok(samples)
+        }
         Err(Error::UnsupportedRecordVersion { .. }) => Ok(Vec::new()),
         Err(error) => Err(error.into()),
     }
@@ -520,7 +530,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_no_steps_from_a_daily_layout_mapped_only_by_name() {
+    fn reads_no_readings_from_a_daily_layout_mapped_only_by_name() {
         let record = HealthRecord {
             data_type: HealthDataType::DailyActivity,
             start_offset: 0,
@@ -528,7 +538,10 @@ mod tests {
             bytes: vec![0x10; 36],
         };
 
-        assert_eq!(daily_steps(&record, INDIA).ok(), Some(Vec::new()));
+        assert_eq!(
+            daily_activity_samples(&record, INDIA).ok(),
+            Some(Vec::new())
+        );
     }
 
     #[test]

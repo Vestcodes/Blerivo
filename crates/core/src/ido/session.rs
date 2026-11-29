@@ -746,6 +746,22 @@ mod tests {
         }
     }
 
+    fn distance(start: u32, end: u32, meters: u32) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement: Measurement::Distance { meters },
+        }
+    }
+
+    fn energy(start: u32, end: u32, joules: u32) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement: Measurement::ActiveEnergy { joules },
+        }
+    }
+
     #[test]
     fn conversation_asks_for_the_pending_size_once_the_clock_is_set() {
         assert_eq!(
@@ -880,6 +896,10 @@ mod tests {
                 sleep(1_795_893_300, 1_795_893_600, SleepStage::Awake),
                 steps(1_795_923_000, 1_795_923_900, 420),
                 steps(1_795_923_900, 1_795_924_800, 135),
+                distance(1_795_923_000, 1_795_923_900, 300),
+                distance(1_795_923_900, 1_795_924_800, 90),
+                energy(1_795_923_000, 1_795_923_900, 75_312),
+                energy(1_795_923_900, 1_795_924_800, 25_104),
                 blood_pressure(1_795_915_800, 121, 79),
                 blood_pressure(1_795_917_600, 118, 76),
                 heart_rate(1_795_923_000, 72),

@@ -1,6 +1,6 @@
 use super::Error;
 use super::bytes::{array_at, byte_at, date_at, date_time_at, items_at, u16_at, u32_at};
-use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use crate::readings::{InstantOutOfRange, Measurement, Sample, joules_from_kilocalories};
 use crate::time::{LocalDate, LocalDateTime, LocalDay, UnixSeconds, UtcOffset};
 
 const VERSION_OFFSET: usize = 0;
@@ -71,27 +71,26 @@ const LIMIT: BitField = BitField {
     width: 11,
 };
 
-/// One interval of the day; the vendor states none of these units.
+/// One interval of the day; calories are kilocalories and distance is metres, as NoiseFit reads them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActivityInterval {
     pub steps: u16,
     pub raw_active_time: u8,
-    pub raw_activity_calories: u16,
-    pub raw_distance: u16,
+    pub activity_kilocalories: u16,
+    pub distance_meters: u16,
     pub raw_rest_calories: u16,
 }
 
-/// The vendor states neither the unit of the start time and interval (it names the interval per_minute)
-/// nor those of the totals.
+/// The vendor states the unit of neither the start time nor the interval (it names the interval per_minute).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DailyActivity {
     pub date: LocalDate,
     pub raw_start_time: u16,
     pub raw_item_interval: u8,
     pub total_steps: u32,
-    pub raw_total_distance: u32,
+    pub total_distance_meters: u32,
     pub raw_total_active_time: u32,
-    pub raw_total_activity_calories: u32,
+    pub total_activity_kilocalories: u32,
     pub raw_total_rest_calories: u32,
     pub intervals: Vec<ActivityInterval>,
 }
@@ -104,6 +103,39 @@ impl DailyActivity {
         first_item: u16,
         offset: UtcOffset,
     ) -> Result<Vec<Sample>, InstantOutOfRange> {
+        self.interval_samples(first_item, offset, |interval| {
+            Measurement::StepCount(u32::from(interval.steps))
+        })
+    }
+
+    /// Metres over each interval, laid out like the steps.
+    pub fn distance_samples(
+        &self,
+        first_item: u16,
+        offset: UtcOffset,
+    ) -> Result<Vec<Sample>, InstantOutOfRange> {
+        self.interval_samples(first_item, offset, |interval| Measurement::Distance {
+            meters: u32::from(interval.distance_meters),
+        })
+    }
+
+    /// Active kilocalories over each interval, laid out like the steps.
+    pub fn energy_samples(
+        &self,
+        first_item: u16,
+        offset: UtcOffset,
+    ) -> Result<Vec<Sample>, InstantOutOfRange> {
+        self.interval_samples(first_item, offset, |interval| Measurement::ActiveEnergy {
+            joules: joules_from_kilocalories(u32::from(interval.activity_kilocalories)),
+        })
+    }
+
+    fn interval_samples(
+        &self,
+        first_item: u16,
+        offset: UtcOffset,
+        measurement: impl Fn(&ActivityInterval) -> Measurement,
+    ) -> Result<Vec<Sample>, InstantOutOfRange> {
         let day = LocalDay {
             date: self.date,
             offset,
@@ -114,7 +146,7 @@ impl DailyActivity {
                 Ok(Sample {
                     start: slot_start(day, slot)?,
                     end: slot_start(day, slot + 1)?,
-                    measurement: Measurement::StepCount(u32::from(interval.steps)),
+                    measurement: measurement(interval),
                 })
             })
             .collect()
@@ -182,9 +214,9 @@ pub fn decode_daily_activity(record: &[u8]) -> Result<DailyActivity, Error> {
         raw_start_time: u16_at(record, DAILY_START_TIME_OFFSET)?,
         raw_item_interval: byte_at(record, DAILY_ITEM_INTERVAL_OFFSET)?,
         total_steps: u32_at(record, DAILY_TOTAL_STEPS_OFFSET)?,
-        raw_total_distance: u32_at(record, DAILY_TOTAL_DISTANCE_OFFSET)?,
+        total_distance_meters: u32_at(record, DAILY_TOTAL_DISTANCE_OFFSET)?,
         raw_total_active_time: u32_at(record, DAILY_TOTAL_ACTIVE_TIME_OFFSET)?,
-        raw_total_activity_calories: u32_at(record, DAILY_TOTAL_ACTIVITY_CALORIES_OFFSET)?,
+        total_activity_kilocalories: u32_at(record, DAILY_TOTAL_ACTIVITY_CALORIES_OFFSET)?,
         raw_total_rest_calories: u32_at(record, DAILY_TOTAL_REST_CALORIES_OFFSET)?,
         intervals,
     })
@@ -208,8 +240,8 @@ fn activity_interval(
     ActivityInterval {
         steps: u16::from_le_bytes([steps_0, steps_1]),
         raw_active_time: active_time,
-        raw_activity_calories: u16::from_le_bytes([activity_0, activity_1]),
-        raw_distance: u16::from_le_bytes([distance_0, distance_1]),
+        activity_kilocalories: u16::from_le_bytes([activity_0, activity_1]),
+        distance_meters: u16::from_le_bytes([distance_0, distance_1]),
         raw_rest_calories: u16::from_le_bytes([rest_0, rest_1]),
     }
 }
@@ -342,23 +374,23 @@ mod tests {
                 raw_start_time: 0,
                 raw_item_interval: 15,
                 total_steps: 8421,
-                raw_total_distance: 6120,
+                total_distance_meters: 6120,
                 raw_total_active_time: 95,
-                raw_total_activity_calories: 310,
+                total_activity_kilocalories: 310,
                 raw_total_rest_calories: 1650,
                 intervals: vec![
                     ActivityInterval {
                         steps: 420,
                         raw_active_time: 12,
-                        raw_activity_calories: 18,
-                        raw_distance: 300,
+                        activity_kilocalories: 18,
+                        distance_meters: 300,
                         raw_rest_calories: 9,
                     },
                     ActivityInterval {
                         steps: 0,
                         raw_active_time: 0,
-                        raw_activity_calories: 0,
-                        raw_distance: 0,
+                        activity_kilocalories: 0,
+                        distance_meters: 0,
                         raw_rest_calories: 9,
                     },
                 ],
@@ -487,6 +519,39 @@ mod tests {
                 steps(1_795_923_000, 1_795_923_900, 420),
                 steps(1_795_923_900, 1_795_924_800, 0),
             ]))
+        );
+    }
+
+    #[test]
+    fn lays_the_metres_of_each_interval_in_its_15_minute_slot() {
+        let record = [&DAILY_HEAD[..], &DAILY_ITEMS].concat();
+        let metres = |start, end, meters| Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement: Measurement::Distance { meters },
+        };
+
+        assert_eq!(
+            decode_daily_activity(&record)
+                .ok()
+                .map(|day| day.distance_samples(36, UtcOffset { minutes: 330 })),
+            Some(Ok(vec![
+                metres(1_795_923_000, 1_795_923_900, 300),
+                metres(1_795_923_900, 1_795_924_800, 0),
+            ]))
+        );
+    }
+
+    #[test]
+    fn turns_the_kilocalories_of_each_interval_into_joules() {
+        let record = [&DAILY_HEAD[..], &DAILY_ITEMS].concat();
+
+        assert_eq!(
+            decode_daily_activity(&record)
+                .ok()
+                .and_then(|day| day.energy_samples(36, UtcOffset { minutes: 330 }).ok())
+                .map(|samples| samples[0].measurement),
+            Some(Measurement::ActiveEnergy { joules: 75_312 })
         );
     }
 }
