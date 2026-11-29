@@ -22,9 +22,11 @@ const LAST_SCHEDULED_DAY: u8 = 1;
 const HEADER_LENGTH: usize = 3;
 const NOT_SUPPORTED: u8 = 0;
 const HIGHEST_BREATH_RATE: u8 = i8::MAX as u8;
+const LOWEST_STRESS_SCORE: u8 = 1;
+const HIGHEST_STRESS_SCORE: u8 = 100;
 
-/// Values the watch computes and the facts leave without a scale: a stress score, an HRV value of an
-/// unstated method and unit, and a breath rate per minute.
+/// Values the watch computes: a 0-100 stress score, an HRV value of an unstated method and unit, and a
+/// breath rate per minute.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Vital {
     Stress,
@@ -131,6 +133,19 @@ pub fn hrv_support_request() -> Vec<u8> {
 }
 
 impl VitalRecord {
+    /// The facts keep a history record only above 0 (no value) and grade a score up to 100.
+    pub fn stress_sample(&self, offset: UtcOffset) -> Result<Option<Sample>, InstantOutOfRange> {
+        if !(LOWEST_STRESS_SCORE..=HIGHEST_STRESS_SCORE).contains(&self.value) {
+            return Ok(None);
+        }
+        let instant = self.at.instant(offset).ok_or(InstantOutOfRange)?;
+        Ok(Some(Sample {
+            start: instant,
+            end: instant,
+            measurement: Measurement::Stress { score: self.value },
+        }))
+    }
+
     /// The facts store a breath rate in a signed byte, so a value above 127 is negative and has no sample.
     pub fn breath_rate_sample(
         &self,
@@ -150,8 +165,17 @@ impl VitalRecord {
     }
 }
 
+/// The records of a stress reply: group, subcommand, an unread byte, then five-byte records.
+pub fn decode_stress_records(payload: &[u8]) -> Result<Vec<VitalRecord>, Error> {
+    decode_vital_records(payload)
+}
+
 /// The records of a breath-rate reply: group, subcommand, an unread byte, then five-byte records.
 pub fn decode_breath_rate_records(payload: &[u8]) -> Result<Vec<VitalRecord>, Error> {
+    decode_vital_records(payload)
+}
+
+fn decode_vital_records(payload: &[u8]) -> Result<Vec<VitalRecord>, Error> {
     if payload.len() < HEADER_LENGTH {
         return Err(Error::PayloadTooShort {
             length: payload.len(),
@@ -473,5 +497,56 @@ mod tests {
             breath_rate_at_eight(128).breath_rate_sample(INDIA),
             Ok(None)
         );
+    }
+
+    #[test]
+    fn reads_stress_records_after_the_unread_byte() {
+        let payload = [0x11, 0x02, 0x07, 45, 0x00, 0x6B, 0x0B, 0x6B];
+
+        assert_eq!(
+            decode_stress_records(&payload),
+            Ok(vec![breath_rate_at_eight(45)])
+        );
+    }
+
+    #[test]
+    fn rejects_a_stress_reply_without_its_header() {
+        assert_eq!(
+            decode_stress_records(&[0x11]),
+            Err(Error::PayloadTooShort {
+                length: 1,
+                minimum: 3
+            })
+        );
+    }
+
+    #[test]
+    fn places_a_stress_score_at_its_watch_time() {
+        assert_eq!(
+            breath_rate_at_eight(45).stress_sample(INDIA),
+            Ok(Some(Sample {
+                start: UnixSeconds(1_795_919_400),
+                end: UnixSeconds(1_795_919_400),
+                measurement: Measurement::Stress { score: 45 }
+            }))
+        );
+    }
+
+    #[test]
+    fn keeps_the_lowest_and_highest_stress_scores() {
+        assert!([1, 100].into_iter().all(|score| matches!(
+            breath_rate_at_eight(score).stress_sample(INDIA),
+            Ok(Some(_))
+        )));
+    }
+
+    #[test]
+    fn drops_a_stress_score_of_zero() {
+        assert_eq!(breath_rate_at_eight(0).stress_sample(INDIA), Ok(None));
+    }
+
+    #[test]
+    fn drops_a_stress_score_above_one_hundred() {
+        assert_eq!(breath_rate_at_eight(101).stress_sample(INDIA), Ok(None));
     }
 }
