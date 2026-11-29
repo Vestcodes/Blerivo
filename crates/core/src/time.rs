@@ -118,6 +118,33 @@ pub struct LocalDateTime {
     pub second: u8,
 }
 
+impl LocalDateTime {
+    pub fn date(&self) -> LocalDate {
+        LocalDate {
+            year: self.year,
+            month: self.month,
+            day: self.day,
+        }
+    }
+
+    pub fn minute_of_day(&self) -> MinuteOfDay {
+        MinuteOfDay::at(u16::from(self.hour), u16::from(self.minute))
+    }
+
+    /// The instant this wall-clock time names at `offset`.
+    pub fn instant(&self, offset: UtcOffset) -> Option<UnixSeconds> {
+        let day = LocalDay {
+            date: self.date(),
+            offset,
+        };
+        let minute = day.instant(u32::from(self.minute_of_day().0))?;
+        minute
+            .0
+            .checked_add(u32::from(self.second))
+            .map(UnixSeconds)
+    }
+}
+
 /// Offset from UTC in minutes, negative west of Greenwich.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UtcOffset {
@@ -219,5 +246,33 @@ mod tests {
         let utc = UtcOffset { minutes: 0 };
 
         assert_eq!(day(1969, 12, 31, utc).instant(0), None);
+    }
+
+    #[test]
+    fn anchors_a_local_date_time_to_the_second() {
+        let time = LocalDateTime {
+            year: 2026,
+            month: 11,
+            day: 29,
+            hour: 8,
+            minute: 0,
+            second: 30,
+        };
+
+        assert_eq!(time.instant(INDIA), Some(UnixSeconds(1_795_919_430)));
+    }
+
+    #[test]
+    fn has_no_instant_for_a_date_time_before_1970() {
+        let time = LocalDateTime {
+            year: 1969,
+            month: 12,
+            day: 31,
+            hour: 23,
+            minute: 59,
+            second: 59,
+        };
+
+        assert_eq!(time.instant(UtcOffset { minutes: 0 }), None);
     }
 }
