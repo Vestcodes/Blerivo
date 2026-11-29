@@ -7,19 +7,22 @@ pub(crate) fn step_samples(
     series: &Series,
     midnight: i64,
 ) -> Result<Vec<Sample>, InstantOutOfRange> {
+    series_samples(series, midnight, Measurement::StepCount)
+}
+
+/// The same layout as steps, for any series whose items are a count per interval.
+pub(crate) fn series_samples(
+    series: &Series,
+    midnight: i64,
+    measurement: fn(u32) -> Measurement,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
     let interval = i64::from(series.interval_seconds);
     if interval == 0 {
         return Ok(Vec::new());
     }
     (0..)
         .zip(&series.items)
-        .map(|(index, &steps)| {
-            span(
-                midnight + index * interval,
-                interval,
-                Measurement::StepCount(steps),
-            )
-        })
+        .map(|(index, &value)| span(midnight + index * interval, interval, measurement(value)))
         .collect()
 }
 

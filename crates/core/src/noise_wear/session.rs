@@ -605,7 +605,7 @@ mod tests {
         );
     }
 
-    const WATCH_PACKETS: [(&str, &str); 45] = [
+    const WATCH_PACKETS: [(&str, &str); 48] = [
         ("status ready", "0000010110010800"),
         ("status done", "0000010110000800"),
         ("status reply cmd", "0000000120000100"),
@@ -670,15 +670,24 @@ mod tests {
         ("h1 ready", "0000010f10010800"),
         ("find phone", "0000022000"),
         ("h1 done", "0000010f10000800"),
-        ("h1 reply cmd", "0000000820010200"),
+        ("h1 reply cmd", "0000000820010500"),
         (
-            "h1 reply part",
-            concat!(
-                "0100307c399599cb5fdda0e56d5b469d25ab8b6a7b5931787d274cc0f6f707f674ead0b6",
-                "4d399a5d14ef3879c10512da38f9bf63625e3395442537013d"
-            ),
+            "h1 reply 1",
+            "010030ac303036d9c17398fc4c7b6c99f0ab914163a93a605f211fb993d75bd47aa9f0b85533eb99c0fd986478b96267c62db19d6c4609964cb32e7d25",
         ),
-        ("h1 reply", "0200981dc4"),
+        (
+            "h1 reply 2",
+            "0200b29723f64484e51acced2eff8278034396f0ee95dc82c95db1602076bc3bf28b00133aec8067b558bd330de78dfb778225d0098dfe21fd7bf69b74",
+        ),
+        (
+            "h1 reply 3",
+            "030004caee7dd0b8741b08c81b1fac37f9a5a6c74d4ae9f0aa8cb2d371f23084c15a0c5a03b1e757b00521ae87793736795ae306194af8539fbe3430d5",
+        ),
+        (
+            "h1 reply 4",
+            "04004ff98d679072a44bc329e024ec12bd0e95516cf8f50069ac6675eba88b4b8f4bda63e69d1e505e61c37259794ed7404e357742dc985e3888b6f352",
+        ),
+        ("h1 reply 5", "05006f4820"),
         ("h2 ready", "0000011110010800"),
         ("h2 done", "0000011110000800"),
         ("h2 reply cmd", "0000000920010100"),
@@ -858,11 +867,14 @@ mod tests {
                 .flat_map(|(_, progress)| progress.samples)
                 .collect::<Vec<_>>()
         });
-        let steps = |start: u32, count| Sample {
+        let span = |start: u32, length, measurement| Sample {
             start: UnixSeconds(start),
-            end: UnixSeconds(start + 300),
-            measurement: Measurement::StepCount(count),
+            end: UnixSeconds(start + length),
+            measurement,
         };
+        let steps = |start, count| span(start, 300, Measurement::StepCount(count));
+        let meters = |start, meters| span(start, 300, Measurement::Distance { meters });
+        let stress = |start, score| span(start, 900, Measurement::Stress { score });
 
         assert_eq!(
             samples,
@@ -870,6 +882,17 @@ mod tests {
                 steps(1_795_890_600, 0),
                 steps(1_795_890_900, 100),
                 steps(1_795_891_200, 50),
+                meters(1_795_890_600, 0),
+                meters(1_795_890_900, 40),
+                meters(1_795_891_200, 25),
+                stress(1_795_919_400, 35),
+                stress(1_795_922_100, 100),
+                span(1_795_919_400, 300, Measurement::HeartRate { bpm: 72 }),
+                span(
+                    1_795_890_600,
+                    86_400,
+                    Measurement::RestingHeartRate { bpm: 58 }
+                ),
             ])
         );
     }
