@@ -1,6 +1,7 @@
 use super::Error;
 use super::call::Call;
 use super::link::{Link, Sent, SessionNumbers};
+use super::sync::HealthSync;
 use super::{
     AppKeyPair, BindDecision, BindState, ClockTime, HourFormat, PairingKey, Plain, SealedMessage,
     TimeZone, bind_result, check_device_token, decode_bind_ack, decode_device_public_key,
@@ -71,7 +72,7 @@ impl PhoneClock {
     }
 }
 
-/// One Noise_Wear sync: device status, then a new bind or a token login, then the clock.
+/// One Noise_Wear sync: device status, a new bind or a token login, the clock, then the stored health blocks.
 pub struct NoiseWearSession {
     clock: PhoneClock,
     agreed_key: Option<PairingKey>,
@@ -83,12 +84,15 @@ enum Step {
         pairing: Pairing,
         numbers: SessionNumbers,
     },
-    Calling {
-        link: Link,
-        call: Call,
-        stage: Stage,
-    },
+    Calling(Box<InFlight>),
     Finished,
+}
+
+/// The link, the command waiting for its response, and what that command is for.
+struct InFlight {
+    link: Link,
+    call: Call,
+    stage: Stage,
 }
 
 /// What the command in flight is for, holding the keys the next command needs.
@@ -100,6 +104,7 @@ enum Stage {
     VerifyingStoredKey(PairingKey),
     CompletingBind(PairingKey),
     SyncingRuntime(PairingKey),
+    SyncingHealth(PairingKey, HealthSync),
 }
 
 impl Stage {
@@ -109,7 +114,8 @@ impl Stage {
             | Stage::VerifyingNewKey(key)
             | Stage::VerifyingStoredKey(key)
             | Stage::CompletingBind(key)
-            | Stage::SyncingRuntime(key) => Some(key),
+            | Stage::SyncingRuntime(key)
+            | Stage::SyncingHealth(key, _) => Some(key),
             Stage::ReadingStatus(Pairing::First(_))
             | Stage::RequestingBind(_)
             | Stage::ExchangingKeys(_) => None,
@@ -164,33 +170,32 @@ impl NoiseWearSession {
                 connect(pairing, numbers, &characteristics)
             }
             (
-                Step::Calling { link, call, stage },
+                Step::Calling(in_flight),
                 Event::Notified {
                     characteristic,
                     value,
                 },
-            ) if link.hears(characteristic) => self.take_notification(link, call, stage, &value),
+            ) if in_flight.link.hears(characteristic) => self.take_notification(*in_flight, &value),
             (step, _) => unchanged(step),
         }
     }
 
-    fn take_notification(
-        &mut self,
-        mut link: Link,
-        mut call: Call,
-        stage: Stage,
-        value: &[u8],
-    ) -> Advance {
+    fn take_notification(&mut self, in_flight: InFlight, value: &[u8]) -> Advance {
+        let InFlight {
+            mut link,
+            mut call,
+            stage,
+        } = in_flight;
         let received = link.take(value)?;
         let answer = match &received.message {
             Some(sealed) => call.take(decode_message(&stage.open(sealed)?)?),
             None => None,
         };
         let Some(answer) = answer else {
-            let step = Step::Calling { link, call, stage };
+            let step = Step::Calling(Box::new(InFlight { link, call, stage }));
             return Ok((step, requesting(received.writes)));
         };
-        let (step, progress) = self.answered(link, stage, answer?)?;
+        let (step, progress) = self.answered(link, stage, answer)?;
         let requests = [received.writes, progress.requests].concat();
         Ok((
             step,
@@ -201,24 +206,39 @@ impl NoiseWearSession {
         ))
     }
 
-    fn answered(&mut self, link: Link, stage: Stage, value: Vec<u8>) -> Advance {
+    fn answered(&mut self, link: Link, stage: Stage, answer: Result<Vec<u8>, Error>) -> Advance {
         match stage {
-            Stage::ReadingStatus(pairing) => read_status(link, pairing, &value),
-            Stage::RequestingBind(key_pair) => take_bind_decision(link, key_pair, &value),
-            Stage::ExchangingKeys(key_pair) => agree_key(link, &key_pair, &value),
+            Stage::ReadingStatus(pairing) => read_status(link, pairing, &answer?),
+            Stage::RequestingBind(key_pair) => take_bind_decision(link, key_pair, &answer?),
+            Stage::ExchangingKeys(key_pair) => agree_key(link, &key_pair, &answer?),
             Stage::VerifyingNewKey(key) => {
-                check_device_token(&value, &key)?;
+                check_device_token(&answer?, &key)?;
                 complete_bind(link, key)
             }
             Stage::VerifyingStoredKey(key) => {
-                check_device_token(&value, &key)?;
+                check_device_token(&answer?, &key)?;
                 self.send_runtime(link, key)
             }
             Stage::CompletingBind(key) => {
+                answer?;
                 self.agreed_key = Some(key.clone());
                 self.send_runtime(link, key)
             }
-            Stage::SyncingRuntime(_) => Ok((Step::Finished, finished())),
+            Stage::SyncingRuntime(key) => {
+                answer?;
+                sync_health(link, key, HealthSync::new(self.clock.offset))
+            }
+            Stage::SyncingHealth(key, mut sync) => {
+                let samples = sync.take(answer)?;
+                let (step, progress) = sync_health(link, key, sync)?;
+                Ok((
+                    step,
+                    Progress {
+                        samples,
+                        ..progress
+                    },
+                ))
+            }
         }
     }
 
@@ -309,12 +329,21 @@ fn expect_bind_state(expected: BindState, actual: BindState) -> Result<(), Error
     }
 }
 
+/// Sends the health pass's next command, or finishes once it has none.
+fn sync_health(mut link: Link, key: PairingKey, sync: HealthSync) -> Advance {
+    let Some(command) = sync.command()? else {
+        return Ok((Step::Finished, finished()));
+    };
+    let sent = link.send(&command, &key)?;
+    Ok(calling(link, sent, Stage::SyncingHealth(key, sync)))
+}
+
 fn calling(link: Link, sent: Sent, stage: Stage) -> (Step, Progress) {
-    let step = Step::Calling {
+    let step = Step::Calling(Box::new(InFlight {
         link,
         call: sent.call,
         stage,
-    };
+    }));
     (step, requesting(sent.requests))
 }
 
@@ -339,6 +368,8 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::readings::{Measurement, Sample};
+    use crate::time::UnixSeconds;
 
     const RFC_5903_INITIATOR_SECRET: &str =
         "c88f01f510d9ac3f70a292daa2316de544e9aab8afe84049c62a9c57862d1433";
@@ -573,7 +604,7 @@ mod tests {
         );
     }
 
-    const WATCH_PACKETS: [(&str, &str); 24] = [
+    const WATCH_PACKETS: [(&str, &str); 45] = [
         ("status ready", "0000010110010800"),
         ("status done", "0000010110000800"),
         ("status reply cmd", "0000000120000100"),
@@ -622,9 +653,40 @@ mod tests {
             "runtime done glued to the reply",
             "0000010b100008000000000620010100",
         ),
+        ("runtime reply", "0100304839f09acb5bdda0e56d5b46b125abb308"),
+        ("brief ready", "0000010d10010800"),
+        ("battery push cmd", "0000000130010100"),
+        (
+            "battery push data",
+            "01003856393c8b5bb1e5b9c44d7169b92ea20943873a",
+        ),
+        ("brief done", "0000010d10000800"),
+        ("brief reply cmd", "0000000720010100"),
+        (
+            "brief reply",
+            "0100305a399499cb5ddda0e56d5b46a325ab8b4c7b73535b7d2965818d945b8ccf8b",
+        ),
+        ("h1 ready", "0000010f10010800"),
+        ("find phone", "0000022000"),
+        ("h1 done", "0000010f10000800"),
+        ("h1 reply cmd", "0000000820010200"),
+        (
+            "h1 reply part",
+            concat!(
+                "0100307c399599cb5fdda0e56d5b469d25ab8b6a7b5931787d274cc0f6f707f674ead0b6",
+                "4d399a5d14ef3879c10512da38f9bf63625e3395442537013d"
+            ),
+        ),
+        ("h1 reply", "0200981dc4"),
+        ("h2 ready", "0000011110010800"),
+        ("h2 done", "0000011110000800"),
+        ("h2 reply cmd", "0000000920010100"),
+        ("h2 not found", "01003048399599cb41dda0e56d5b46b125a94f1a"),
+        ("delete ready", "0000011310010800"),
+        ("delete done", "0000011310000800"),
+        ("delete reply cmd", "0000000a20010100"),
+        ("delete reply", "01003048399799cb43dda0e56d5b46b125ab416e"),
     ];
-    const RUNTIME_REPLY: (&str, &str) =
-        ("runtime reply", "0100304839f09acb5bdda0e56d5b46b125abb308");
 
     fn conversation_events() -> Vec<(String, Event)> {
         let opening = [
@@ -639,7 +701,6 @@ mod tests {
         ];
         let watch_packets = WATCH_PACKETS
             .iter()
-            .chain([&RUNTIME_REPLY])
             .map(|&(label, value)| (label, notified(value)));
         opening
             .into_iter()
@@ -759,14 +820,56 @@ mod tests {
     }
 
     #[test]
-    fn conversation_finishes_after_the_runtime_reply() {
+    fn conversation_only_acks_a_battery_push_while_waiting_for_the_brief() {
         assert_eq!(
-            progress_after("runtime reply"),
+            requests_after("battery push data"),
+            Some(writes(&["0000010130000800"]))
+        );
+    }
+
+    #[test]
+    fn conversation_finishes_once_the_watch_confirms_the_delete() {
+        assert_eq!(
+            progress_after("delete reply"),
             Some(Progress {
-                requests: writes(&["0000010620000800"]),
+                requests: writes(&["0000010a20000800"]),
                 samples: Vec::new(),
                 finished: true,
             })
+        );
+    }
+
+    #[test]
+    fn conversation_ignores_what_no_step_waits_for() {
+        let ignored = ["subscribed", "written", "status done", "find phone"];
+
+        assert_eq!(
+            ignored.map(progress_after),
+            ignored.map(|_| Some(Progress::default()))
+        );
+    }
+
+    #[test]
+    fn conversation_turns_the_health_block_into_samples() {
+        let samples = converse(&mut first_bind()).map(|transcript| {
+            transcript
+                .into_iter()
+                .flat_map(|(_, progress)| progress.samples)
+                .collect::<Vec<_>>()
+        });
+        let steps = |start: u32, count| Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(start + 300),
+            measurement: Measurement::StepCount(count),
+        };
+
+        assert_eq!(
+            samples,
+            Ok(vec![
+                steps(1_795_890_600, 0),
+                steps(1_795_890_900, 100),
+                steps(1_795_891_200, 50),
+            ])
         );
     }
 
