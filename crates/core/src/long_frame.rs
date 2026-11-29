@@ -26,6 +26,7 @@ pub enum LongFrameError {
     DeclaredLengthBelowHeader { declared: usize },
     LengthMismatch { declared: usize, actual: usize },
     ContinuationWithoutStart,
+    ChecksumMismatch { declared: u16, computed: u16 },
 }
 
 impl fmt::Display for LongFrameError {
@@ -62,6 +63,10 @@ impl fmt::Display for LongFrameError {
             LongFrameError::ContinuationWithoutStart => {
                 write!(formatter, "chunk arrived before a long frame start")
             }
+            LongFrameError::ChecksumMismatch { declared, computed } => write!(
+                formatter,
+                "long frame crc {declared:#06x} does not match the computed {computed:#06x}"
+            ),
         }
     }
 }
@@ -112,7 +117,7 @@ pub fn is_long_frame_chunk(notification: &[u8]) -> bool {
     notification.first() == Some(&CHUNK_PREFIX)
 }
 
-/// Decodes a whole frame without its `33` prefixes; the IDO app does not check a received CRC, so neither does this.
+/// Decodes a whole frame without its `33` prefixes and, as IDO does, without checking its CRC.
 pub fn decode_long_frame(bytes: &[u8]) -> Result<LongFrame, LongFrameError> {
     let expected = declared_frame_length(bytes)?;
     if bytes.len() != expected {
@@ -126,6 +131,18 @@ pub fn decode_long_frame(bytes: &[u8]) -> Result<LongFrame, LongFrameError> {
         sequence: u16::from_le_bytes([bytes[SEQUENCE_OFFSET], bytes[SEQUENCE_OFFSET + 1]]),
         payload: bytes[HEADER_LENGTH..expected - CHECKSUM_LENGTH].to_vec(),
     })
+}
+
+/// Decodes a whole frame and rejects it when its CRC does not match, as TouchGui does.
+pub fn decode_verified_long_frame(bytes: &[u8]) -> Result<LongFrame, LongFrameError> {
+    let frame = decode_long_frame(bytes)?;
+    let (checked, checksum) = bytes.split_at(bytes.len() - CHECKSUM_LENGTH);
+    let declared = u16::from_le_bytes([checksum[0], checksum[1]]);
+    let computed = crc16_ccitt_false(checked);
+    if declared != computed {
+        return Err(LongFrameError::ChecksumMismatch { declared, computed });
+    }
+    Ok(frame)
 }
 
 /// Header, payload and CRC, once the header has arrived.
@@ -161,6 +178,20 @@ pub struct LongFrameAssembler {
 
 impl LongFrameAssembler {
     pub fn push(&mut self, chunk: &[u8]) -> Result<Option<LongFrame>, LongFrameError> {
+        self.take_frame_bytes(chunk)?
+            .map(|bytes| decode_long_frame(&bytes))
+            .transpose()
+    }
+
+    /// As `push`, but a completed frame whose CRC does not match is an error.
+    pub fn push_verified(&mut self, chunk: &[u8]) -> Result<Option<LongFrame>, LongFrameError> {
+        self.take_frame_bytes(chunk)?
+            .map(|bytes| decode_verified_long_frame(&bytes))
+            .transpose()
+    }
+
+    /// The bytes of a frame once its last chunk arrived, or once its header shows it cannot be read.
+    fn take_frame_bytes(&mut self, chunk: &[u8]) -> Result<Option<Vec<u8>>, LongFrameError> {
         let frame_bytes = chunk
             .strip_prefix(&[CHUNK_PREFIX])
             .ok_or(LongFrameError::MissingChunkPrefix)?;
@@ -173,11 +204,7 @@ impl LongFrameAssembler {
         }
         match declared_frame_length(&self.pending) {
             Ok(expected) if self.pending.len() < expected => Ok(None),
-            _ => {
-                let frame = decode_long_frame(&self.pending);
-                self.pending.clear();
-                frame.map(Some)
-            }
+            _ => Ok(Some(std::mem::take(&mut self.pending))),
         }
     }
 }
@@ -197,6 +224,12 @@ mod tests {
             sequence: 1,
             payload: vec![0x00, 0x07, 0x01, 0x00, 0x00],
         }
+    }
+
+    fn corrupted_sleep_sync_start() -> [u8; 19] {
+        let mut corrupted = SLEEP_SYNC_START;
+        corrupted[18] = 0x28;
+        corrupted
     }
 
     fn ten_byte_payload_frame() -> LongFrame {
@@ -258,6 +291,25 @@ mod tests {
         assert_eq!(
             decode_long_frame(&SLEEP_SYNC_START[1..]),
             Ok(sleep_sync_start())
+        );
+    }
+
+    #[test]
+    fn accepts_a_frame_whose_crc_matches() {
+        assert_eq!(
+            decode_verified_long_frame(&SLEEP_SYNC_START[1..]),
+            Ok(sleep_sync_start())
+        );
+    }
+
+    #[test]
+    fn rejects_a_frame_whose_crc_does_not_match() {
+        assert_eq!(
+            decode_verified_long_frame(&corrupted_sleep_sync_start()[1..]),
+            Err(LongFrameError::ChecksumMismatch {
+                declared: 0x28A0,
+                computed: 0x27A0
+            })
         );
     }
 
@@ -362,6 +414,29 @@ mod tests {
         assert_eq!(
             assembler.push(&SLEEP_SYNC_START),
             Ok(Some(sleep_sync_start()))
+        );
+    }
+
+    #[test]
+    fn assembles_a_frame_whose_crc_matches() {
+        let mut assembler = LongFrameAssembler::default();
+
+        assert_eq!(
+            assembler.push_verified(&SLEEP_SYNC_START),
+            Ok(Some(sleep_sync_start()))
+        );
+    }
+
+    #[test]
+    fn rejects_an_assembled_frame_whose_crc_does_not_match() {
+        let mut assembler = LongFrameAssembler::default();
+
+        assert_eq!(
+            assembler.push_verified(&corrupted_sleep_sync_start()),
+            Err(LongFrameError::ChecksumMismatch {
+                declared: 0x28A0,
+                computed: 0x27A0
+            })
         );
     }
 
