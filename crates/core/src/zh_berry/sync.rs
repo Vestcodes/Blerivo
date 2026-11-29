@@ -1,11 +1,30 @@
 use super::Error;
 use super::frame::{ChunkKind, FileChunk, FileHeader, FileType};
-use super::history::{FitnessRecordId, UploadOutcome, request_daily_upload_command};
+use super::history::{
+    FitnessRecordId, UploadOutcome, delete_daily_records_command, request_daily_upload_command,
+};
 use super::records::{FitnessRecord, decode_fitness_record, find_fitness_record};
 use super::transfer::{LargeFile, LargeFileReceiver};
 use crate::readings::Sample;
 use crate::session::SessionError;
 use crate::time::UtcOffset;
+
+/// What a daily file gave: its samples, and the records they came from.
+#[derive(Default)]
+pub(super) struct Uploaded {
+    pub(super) samples: Vec<Sample>,
+    converted: Vec<FitnessRecordId>,
+}
+
+impl Uploaded {
+    /// Releases only the records turned into samples, so the kinds this session cannot read stay on the watch.
+    pub(super) fn delete_command(&self) -> Option<Vec<u8>> {
+        match self.converted.as_slice() {
+            [] => None,
+            ids => Some(delete_daily_records_command(ids)),
+        }
+    }
+}
 
 /// The daily file the watch sends for the listed records, joined from its header and chunks.
 pub(super) struct DailyUpload {
@@ -51,42 +70,48 @@ impl DailyUpload {
     }
 
     /// Once the watch reports the file sent, the samples of each listed record found in it.
-    pub(super) fn samples(
+    pub(super) fn finish(
         self,
         outcome: UploadOutcome,
         offset: UtcOffset,
-    ) -> Result<Vec<Sample>, SessionError> {
+    ) -> Result<Uploaded, SessionError> {
         if outcome != UploadOutcome::Success {
             return Err(Error::UploadFailed { outcome }.into());
         }
         let file = self.file.ok_or(Error::IncompleteUpload)?;
-        let per_record = self
-            .ids
-            .iter()
-            .filter_map(|id| find_fitness_record(&file, id))
-            .map(|record| record_samples(record, offset))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(per_record.concat())
+        let mut uploaded = Uploaded::default();
+        for id in self.ids {
+            let Some(record) = find_fitness_record(&file, &id) else {
+                continue;
+            };
+            if let Some(samples) = record_samples(record, offset)? {
+                uploaded.samples.extend(samples);
+                uploaded.converted.push(id);
+            }
+        }
+        Ok(uploaded)
     }
 }
 
-/// Steps, sleep, SpO2, heart rate and stress have documented units; the vendor drops kinds it has no layout for.
-fn record_samples(record: &[u8], offset: UtcOffset) -> Result<Vec<Sample>, SessionError> {
-    match decode_fitness_record(record) {
-        Ok(FitnessRecord::Daily(day)) => Ok(day.step_samples(offset)?),
-        Ok(FitnessRecord::Sleep(sleep)) => Ok(sleep.session.samples()),
-        Ok(FitnessRecord::SpotSpo2(spot)) => Ok(vec![spot.sample()?]),
-        Ok(FitnessRecord::ContinuousHeartRate(day)) => Ok(day.samples(offset)?),
-        Ok(FitnessRecord::ContinuousSpo2(day)) => Ok(day.samples(offset)?),
-        Ok(FitnessRecord::ContinuousStress(day)) => Ok(day.samples(offset)?),
+/// Steps, sleep, SpO2, heart rate and stress have documented units, so their records convert, even to no samples;
+/// the vendor drops kinds it has no layout for.
+fn record_samples(record: &[u8], offset: UtcOffset) -> Result<Option<Vec<Sample>>, SessionError> {
+    let samples = match decode_fitness_record(record) {
+        Ok(FitnessRecord::Daily(day)) => day.step_samples(offset)?,
+        Ok(FitnessRecord::Sleep(sleep)) => sleep.session.samples(),
+        Ok(FitnessRecord::SpotSpo2(spot)) => vec![spot.sample()?],
+        Ok(FitnessRecord::ContinuousHeartRate(day)) => day.samples(offset)?,
+        Ok(FitnessRecord::ContinuousSpo2(day)) => day.samples(offset)?,
+        Ok(FitnessRecord::ContinuousStress(day)) => day.samples(offset)?,
         Ok(
             FitnessRecord::EffectiveStanding(_)
             | FitnessRecord::ActivityDuration(_)
             | FitnessRecord::DrinkWater(_),
         )
-        | Err(Error::UnsupportedRecord { .. }) => Ok(Vec::new()),
-        Err(error) => Err(error.into()),
-    }
+        | Err(Error::UnsupportedRecord { .. }) => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    Ok(Some(samples))
 }
 
 #[cfg(test)]
@@ -109,6 +134,18 @@ mod tests {
     ];
     const SPOT_SPO2_RECORD: [u8; 15] = [
         0xEA, 0x07, 0x0B, 0x1D, 0x08, 0x00, 0x00, 0x05, 0x01, 0x28, 0x8E, 0x0B, 0x6B, 0x61, 0x00,
+    ];
+    const SPOT_SPO2_AND_UNPARSED_LISTED: [u8; 65] = [
+        0x08, 0x0B, 0x10, 0x8A, 0x01, 0x72, 0x3A, 0xDA, 0x03, 0x37, 0x0A, 0x35, 0x0A, 0x18, 0x0A,
+        0x0D, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x20, 0x08, 0x28, 0x00, 0x30, 0x00, 0x10,
+        0x05, 0x18, 0x0F, 0x20, 0x01, 0x28, 0xB3, 0x66, 0x0A, 0x19, 0x0A, 0x0D, 0x08, 0xEA, 0x0F,
+        0x10, 0x0B, 0x18, 0x1D, 0x20, 0x09, 0x28, 0x00, 0x30, 0x00, 0x10, 0x03, 0x18, 0x14, 0x20,
+        0x01, 0x28, 0xD5, 0xAA, 0x01,
+    ];
+    const DELETE_SPOT_SPO2: [u8; 40] = [
+        0x08, 0x0B, 0x10, 0x8B, 0x01, 0x72, 0x21, 0xE2, 0x03, 0x1E, 0x08, 0x0F, 0x12, 0x1A, 0x0A,
+        0x18, 0x0A, 0x0D, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D, 0x20, 0x08, 0x28, 0x00, 0x30,
+        0x00, 0x10, 0x05, 0x18, 0x0F, 0x20, 0x01, 0x28, 0xB3, 0x66,
     ];
     const UNPARSED_KEY: [u8; 9] = [0xEA, 0x07, 0x0B, 0x1D, 0x09, 0x00, 0x00, 0x03, 0x01];
     const DAILY_KEY: [u8; 9] = [0xEA, 0x07, 0x0B, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x01];
@@ -140,12 +177,18 @@ mod tests {
         record
     }
 
-    fn uploaded(listed: &[u8], file: &[u8]) -> Result<Vec<Sample>, String> {
+    fn uploaded(listed: &[u8], file: &[u8]) -> Result<Uploaded, String> {
         let mut upload = upload(listed);
         upload.start(header(FileType::Daily, file.len() as u32, file));
         upload
-            .samples(UploadOutcome::Success, INDIA)
+            .finish(UploadOutcome::Success, INDIA)
             .map_err(|error| error.to_string())
+    }
+
+    fn samples(upload: DailyUpload, outcome: UploadOutcome) -> Result<Vec<Sample>, SessionError> {
+        upload
+            .finish(outcome, INDIA)
+            .map(|uploaded| uploaded.samples)
     }
 
     fn error(result: Result<Vec<Sample>, SessionError>) -> Option<Error> {
@@ -165,8 +208,29 @@ mod tests {
     #[test]
     fn skips_a_listed_record_missing_from_the_file() {
         assert_eq!(
-            uploaded(&SPOT_SPO2_LISTED, &padded(&UNPARSED_KEY, 20)),
+            uploaded(&SPOT_SPO2_LISTED, &padded(&UNPARSED_KEY, 20))
+                .map(|uploaded| uploaded.samples),
             Ok(Vec::new())
+        );
+    }
+
+    #[test]
+    fn deletes_only_the_records_turned_into_samples() {
+        let file = [&SPOT_SPO2_RECORD[..], &padded(&UNPARSED_KEY, 20)].concat();
+
+        assert_eq!(
+            uploaded(&SPOT_SPO2_AND_UNPARSED_LISTED, &file)
+                .map(|uploaded| uploaded.delete_command()),
+            Ok(Some(DELETE_SPOT_SPO2.to_vec()))
+        );
+    }
+
+    #[test]
+    fn deletes_nothing_when_no_record_turned_into_samples() {
+        assert_eq!(
+            uploaded(&SPOT_SPO2_LISTED, &padded(&UNPARSED_KEY, 20))
+                .map(|uploaded| uploaded.delete_command()),
+            Ok(None)
         );
     }
 
@@ -176,7 +240,7 @@ mod tests {
         upload.start(header(FileType::Daily, 100, &padded(&DAILY_KEY, 100)));
 
         assert!(matches!(
-            error(upload.samples(UploadOutcome::Success, INDIA)),
+            error(samples(upload, UploadOutcome::Success)),
             Some(Error::TooShort { .. })
         ));
     }
@@ -187,7 +251,7 @@ mod tests {
         upload.start(header(FileType::Daily, 15, &SPOT_SPO2_RECORD));
 
         assert_eq!(
-            error(upload.samples(UploadOutcome::Fail, INDIA)),
+            error(samples(upload, UploadOutcome::Fail)),
             Some(Error::UploadFailed {
                 outcome: UploadOutcome::Fail
             })
@@ -200,7 +264,7 @@ mod tests {
         upload.start(header(FileType::Daily, 15, &SPOT_SPO2_RECORD[..5]));
 
         assert_eq!(
-            error(upload.samples(UploadOutcome::Success, INDIA)),
+            error(samples(upload, UploadOutcome::Success)),
             Some(Error::IncompleteUpload)
         );
     }
@@ -213,9 +277,7 @@ mod tests {
         let _ = upload.append(&chunk(ChunkKind::Daily, &SPOT_SPO2_RECORD[5..]));
 
         assert_eq!(
-            upload
-                .samples(UploadOutcome::Success, INDIA)
-                .map_err(|error| error.to_string()),
+            samples(upload, UploadOutcome::Success).map_err(|error| error.to_string()),
             Ok(vec![spot_spo2_sample()])
         );
     }
@@ -226,7 +288,7 @@ mod tests {
         upload.start(header(FileType::Other(9), 15, &SPOT_SPO2_RECORD));
 
         assert_eq!(
-            error(upload.samples(UploadOutcome::Success, INDIA)),
+            error(samples(upload, UploadOutcome::Success)),
             Some(Error::IncompleteUpload)
         );
     }
