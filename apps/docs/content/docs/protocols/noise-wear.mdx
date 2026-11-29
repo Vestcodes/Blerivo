@@ -10,6 +10,7 @@ Found in watches on Noise's own protocol. Brand names describe compatibility onl
 
 - Steps
 - Distance
+- Energy burned (kind not stated)
 - Heart rate
 - Resting heart rate
 - SpO2
@@ -33,7 +34,9 @@ Besides `settings` and `saved_state`:
 
 ## Limits
 
-- Active energy is not synced: the vendor does not say whether the watch counts active or total energy.
+- Calories are small calories, which the sync converts to joules over the same intervals as the steps. They arrive as
+  `EnergyBurned`, not `ActiveEnergy`, because the vendor does not say whether the watch counts active or total energy.
+  An interval with 0 is skipped.
 - A stress of 0 means no value and is skipped, as is a stress above 100.
 - The resting heart rate covers the whole local day of its record; 0 is skipped.
 - The watch, not the phone, decides which days of history it holds.
