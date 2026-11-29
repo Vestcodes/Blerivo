@@ -1,5 +1,8 @@
 use std::fmt;
 
+use super::AckStatus;
+use crate::session::Uuid;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     PayloadTooLong { length: usize },
@@ -10,6 +13,9 @@ pub enum Error {
     PayloadTooShort { length: usize, minimum: usize },
     UnexpectedPayloadLength { length: usize, expected: usize },
     UtcOffsetOutOfRange { minutes: i16 },
+    MissingCharacteristic { uuid: Uuid },
+    CommandFailed { command: u8, status: AckStatus },
+    WatchNotBound,
 }
 
 impl fmt::Display for Error {
@@ -43,6 +49,18 @@ impl fmt::Display for Error {
                     formatter,
                     "UTC offset of {minutes} minutes does not fit the clock"
                 )
+            }
+            Error::MissingCharacteristic { uuid } => {
+                write!(formatter, "watch lacks characteristic {:032x}", uuid.0)
+            }
+            Error::CommandFailed { command, status } => {
+                write!(
+                    formatter,
+                    "watch answered command {command:02X} with {status:?}"
+                )
+            }
+            Error::WatchNotBound => {
+                write!(formatter, "watch no longer holds the bind; pair it again")
             }
         }
     }
