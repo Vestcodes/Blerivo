@@ -67,11 +67,18 @@ interface NativeModuleInterface {
     ubrn_ffi_blerivo_rust_future_cancel_void(handle: bigint): void;
     ubrn_ffi_blerivo_rust_future_complete_void(handle: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     ubrn_ffi_blerivo_rust_future_free_void(handle: bigint): void;
+    ubrn_uniffi_blerivo_fn_clone_watchsession(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): bigint;
+    ubrn_uniffi_blerivo_fn_free_watchsession(ptr: bigint, uniffi_out_err: UniffiRustCallStatus): void;
     ubrn_uniffi_blerivo_fn_func_identify(serviceData: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     ubrn_uniffi_blerivo_fn_func_merge(sourcesByPriority: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    ubrn_uniffi_blerivo_fn_constructor_watchsession_moyoung(config: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
+    ubrn_uniffi_blerivo_fn_method_watchsession_handle(uniffiSelf: bigint, event: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     ubrn_ffi_blerivo_uniffi_contract_version(): number;
     ubrn_uniffi_blerivo_checksum_func_identify(): number;
     ubrn_uniffi_blerivo_checksum_func_merge(): number;
+    ubrn_uniffi_blerivo_checksum_constructor_watchsession_moyoung(): number;
+    ubrn_uniffi_blerivo_checksum_method_watchsession_handle(): number;
+    ubrn_uniffi_internal_fn_method_watchsession_ffi__bless_pointer(pointer: bigint, uniffi_out_err: UniffiRustCallStatus): UniffiGcObject;
     // Codegen call sites use these via `nativeModule().rustbuffer_alloc(...)`
     // and `nativeModule().rustbuffer_free(...)`. The JSI host object exposes
     // them as properties; see `props["rustbuffer_alloc"]` / `props["rustbuffer_free"]`

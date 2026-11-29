@@ -6,7 +6,7 @@
 import nativeModule from "./blerivo-ffi";
 import { type UniffiRustFutureContinuationCallback, type UniffiForeignFutureDroppedCallback, type UniffiForeignFutureDroppedCallbackStruct,
 } from "./blerivo-ffi";
-import { type UniffiByteArray, AbstractFfiConverterByteArray, Cursor, FfiConverterArray, FfiConverterArrayBuffer, FfiConverterOptional, FfiConverterUInt16, FfiConverterUInt32, FfiConverterUInt8, RustBuffer, UniffiEnum, UniffiError, UniffiInternalError, UniffiRustCaller, uniffiCreateFfiConverterString, uniffiCreateRecord, uniffiTypeNameSymbol, variantOrdinalSymbol,
+import { type FfiConverter, type UniffiByteArray, type UniffiGcObject, type UniffiHandle, type UniffiObjectFactory, AbstractFfiConverterByteArray, Cursor, FfiConverterArray, FfiConverterArrayBuffer, FfiConverterBool, FfiConverterInt16, FfiConverterObject, FfiConverterOptional, FfiConverterUInt16, FfiConverterUInt32, FfiConverterUInt64, FfiConverterUInt8, RustBuffer, UniffiAbstractObject, UniffiEnum, UniffiError, UniffiInternalError, UniffiRustCaller, destructorGuardSymbol, pointerLiteralSymbol, uniffiCreateFfiConverterString, uniffiCreateRecord, uniffiTypeNameSymbol, variantOrdinalSymbol,
 } from "@ubjs/core";
 const uniffiCaller = new UniffiRustCaller(() => ({ code: 0 }));
 
@@ -109,6 +109,114 @@ const stringConverter = (() => {
     };
 })();
 const FfiConverterString = uniffiCreateFfiConverterString(stringConverter);
+
+/**
+ * A GATT characteristic; UUIDs come back in the 36-character form and are accepted in 4, 8 or 36 characters.
+ */
+export type Characteristic = {
+    service: string,
+    uuid: string
+}
+
+/**
+ * Generated factory for {@link Characteristic} record objects.
+ */
+export const Characteristic = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<Characteristic, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<Characteristic>,
+    });
+})();
+
+const FfiConverterTypeCharacteristic = (() => {
+    type TypeName = Characteristic;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: Cursor): TypeName {
+            return {
+                service: FfiConverterString.readFromCursor(c), 
+                uuid: FfiConverterString.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: Cursor): void {
+            FfiConverterString.writeIntoCursor(value.service, c);
+            FfiConverterString.writeIntoCursor(value.uuid, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterString.allocationSize(value.service) +
+             FfiConverterString.allocationSize(value.uuid);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+/**
+ * The phone's wall-clock time, without a time zone.
+ */
+export type LocalDateTime = {
+    year: number,
+    month: number,
+    day: number,
+    hour: number,
+    minute: number,
+    second: number
+}
+
+/**
+ * Generated factory for {@link LocalDateTime} record objects.
+ */
+export const LocalDateTime = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<LocalDateTime, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<LocalDateTime>,
+    });
+})();
+
+const FfiConverterTypeLocalDateTime = (() => {
+    type TypeName = LocalDateTime;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: Cursor): TypeName {
+            return {
+                year: FfiConverterUInt16.readFromCursor(c), 
+                month: FfiConverterUInt8.readFromCursor(c), 
+                day: FfiConverterUInt8.readFromCursor(c), 
+                hour: FfiConverterUInt8.readFromCursor(c), 
+                minute: FfiConverterUInt8.readFromCursor(c), 
+                second: FfiConverterUInt8.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: Cursor): void {
+            FfiConverterUInt16.writeIntoCursor(value.year, c);
+            FfiConverterUInt8.writeIntoCursor(value.month, c);
+            FfiConverterUInt8.writeIntoCursor(value.day, c);
+            FfiConverterUInt8.writeIntoCursor(value.hour, c);
+            FfiConverterUInt8.writeIntoCursor(value.minute, c);
+            FfiConverterUInt8.writeIntoCursor(value.second, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterUInt16.allocationSize(value.year) +
+             FfiConverterUInt8.allocationSize(value.month) +
+             FfiConverterUInt8.allocationSize(value.day) +
+             FfiConverterUInt8.allocationSize(value.hour) +
+             FfiConverterUInt8.allocationSize(value.minute) +
+             FfiConverterUInt8.allocationSize(value.second);
+            
+        }
+    };
+    return new FFIConverter();
+})();
 
 
 // Enum: SleepStage
@@ -754,6 +862,404 @@ const FfiConverterTypeMergedSample = (() => {
     return new FFIConverter();
 })();
 
+export type MoyoungConfig = {
+    now: LocalDateTime,
+    utcOffsetMinutes: number,
+    /**
+     * When the watch was first bound, in milliseconds since 1970; on a first bind, now, kept once the sync finishes.
+     */
+    bindTimeMilliseconds?: bigint,
+    /**
+     * The function bits of the watch's FEEA advertisement.
+     */
+    functionBits?: number,
+    historyDays: number
+}
+
+/**
+ * Generated factory for {@link MoyoungConfig} record objects.
+ */
+export const MoyoungConfig = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<MoyoungConfig, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<MoyoungConfig>,
+    });
+})();
+
+const FfiConverterTypeMoyoungConfig = (() => {
+    type TypeName = MoyoungConfig;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: Cursor): TypeName {
+            return {
+                now: FfiConverterTypeLocalDateTime.readFromCursor(c), 
+                utcOffsetMinutes: FfiConverterInt16.readFromCursor(c), 
+                bindTimeMilliseconds: FfiConverterOptionalUInt64.readFromCursor(c), 
+                functionBits: FfiConverterOptionalUInt16.readFromCursor(c), 
+                historyDays: FfiConverterUInt8.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: Cursor): void {
+            FfiConverterTypeLocalDateTime.writeIntoCursor(value.now, c);
+            FfiConverterInt16.writeIntoCursor(value.utcOffsetMinutes, c);
+            FfiConverterOptionalUInt64.writeIntoCursor(value.bindTimeMilliseconds, c);
+            FfiConverterOptionalUInt16.writeIntoCursor(value.functionBits, c);
+            FfiConverterUInt8.writeIntoCursor(value.historyDays, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterTypeLocalDateTime.allocationSize(value.now) +
+             FfiConverterInt16.allocationSize(value.utcOffsetMinutes) +
+             FfiConverterOptionalUInt64.allocationSize(value.bindTimeMilliseconds) +
+             FfiConverterOptionalUInt16.allocationSize(value.functionBits) +
+             FfiConverterUInt8.allocationSize(value.historyDays);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
+
+// Enum: Request
+export enum Request_Tags {
+    Subscribe = "Subscribe",
+    Read = "Read",
+    Write = "Write",
+    RequestMtu = "RequestMtu",
+    Pause = "Pause"
+}
+/**
+ * Run requests one at a time, in order, and report each completion with an [`Event`].
+ */
+export const Request = (() => {
+
+    type Subscribe__interface = {
+        tag: Request_Tags.Subscribe;
+        inner: 
+Readonly<{characteristic: Characteristic}>
+    };
+    class Subscribe_ extends UniffiEnum implements Subscribe__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "Request";
+        readonly tag = Request_Tags.Subscribe;
+        readonly inner: 
+Readonly<{characteristic: Characteristic}>;
+        constructor(
+inner: {characteristic: Characteristic }) {
+            super("Request", "Subscribe");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {characteristic: Characteristic }): Subscribe_ {
+            return new Subscribe_(inner);
+        }
+
+        static instanceOf(obj: any): obj is Subscribe_ {
+            return obj.tag === Request_Tags.Subscribe;
+        }
+
+    }
+
+    type Read__interface = {
+        tag: Request_Tags.Read;
+        inner: 
+Readonly<{characteristic: Characteristic}>
+    };
+    class Read_ extends UniffiEnum implements Read__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "Request";
+        readonly tag = Request_Tags.Read;
+        readonly inner: 
+Readonly<{characteristic: Characteristic}>;
+        constructor(
+inner: {characteristic: Characteristic }) {
+            super("Request", "Read");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {characteristic: Characteristic }): Read_ {
+            return new Read_(inner);
+        }
+
+        static instanceOf(obj: any): obj is Read_ {
+            return obj.tag === Request_Tags.Read;
+        }
+
+    }
+
+    type Write__interface = {
+        tag: Request_Tags.Write;
+        inner: 
+Readonly<{characteristic: Characteristic; value: ArrayBuffer; withResponse: boolean}>
+    };
+    class Write_ extends UniffiEnum implements Write__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "Request";
+        readonly tag = Request_Tags.Write;
+        readonly inner: 
+Readonly<{characteristic: Characteristic; value: ArrayBuffer; withResponse: boolean}>;
+        constructor(
+inner: {characteristic: Characteristic; value: ArrayBuffer; withResponse: boolean }) {
+            super("Request", "Write");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {characteristic: Characteristic; value: ArrayBuffer; withResponse: boolean }): Write_ {
+            return new Write_(inner);
+        }
+
+        static instanceOf(obj: any): obj is Write_ {
+            return obj.tag === Request_Tags.Write;
+        }
+
+    }
+
+    type RequestMtu__interface = {
+        tag: Request_Tags.RequestMtu;
+        inner: 
+Readonly<{mtu: number}>
+    };
+    /**
+     * On iOS, which picks the MTU itself, answer with `maximumWriteValueLength(for: .withoutResponse) + 3`.
+     */
+    class RequestMtu_ extends UniffiEnum implements RequestMtu__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "Request";
+        readonly tag = Request_Tags.RequestMtu;
+        readonly inner: 
+Readonly<{mtu: number}>;
+        constructor(
+inner: {mtu: number }) {
+            super("Request", "RequestMtu");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {mtu: number }): RequestMtu_ {
+            return new RequestMtu_(inner);
+        }
+
+        static instanceOf(obj: any): obj is RequestMtu_ {
+            return obj.tag === Request_Tags.RequestMtu;
+        }
+
+    }
+
+    type Pause__interface = {
+        tag: Request_Tags.Pause;
+        inner: 
+Readonly<{milliseconds: number}>
+    };
+    /**
+     * Wait before the next request; no event follows.
+     */
+    class Pause_ extends UniffiEnum implements Pause__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "Request";
+        readonly tag = Request_Tags.Pause;
+        readonly inner: 
+Readonly<{milliseconds: number}>;
+        constructor(
+inner: {milliseconds: number }) {
+            super("Request", "Pause");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {milliseconds: number }): Pause_ {
+            return new Pause_(inner);
+        }
+
+        static instanceOf(obj: any): obj is Pause_ {
+            return obj.tag === Request_Tags.Pause;
+        }
+
+    }
+
+    function instanceOf(obj: any): obj is Request {
+        return obj[uniffiTypeNameSymbol] === "Request";
+    }
+
+    return Object.freeze({
+        instanceOf,
+  Subscribe: Subscribe_, 
+  Read: Read_, 
+  Write: Write_, 
+  RequestMtu: RequestMtu_, 
+  Pause: Pause_
+    });
+
+})();
+/**
+ * Run requests one at a time, in order, and report each completion with an [`Event`].
+ */
+export type Request = InstanceType<
+    typeof Request['Subscribe' | 'Read' | 'Write' | 'RequestMtu' | 'Pause']
+>;
+
+// FfiConverter for enum Request
+const FfiConverterTypeRequest = (() => {
+    type TypeName = Request;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: Cursor): TypeName {
+            switch (c.readI32()) {
+                case 1: return new Request.Subscribe({characteristic: FfiConverterTypeCharacteristic.readFromCursor(c) });
+                case 2: return new Request.Read({characteristic: FfiConverterTypeCharacteristic.readFromCursor(c) });
+                case 3: return new Request.Write({characteristic: FfiConverterTypeCharacteristic.readFromCursor(c), value: FfiConverterArrayBuffer.readFromCursor(c), withResponse: FfiConverterBool.readFromCursor(c) });
+                case 4: return new Request.RequestMtu({mtu: FfiConverterUInt16.readFromCursor(c) });
+                case 5: return new Request.Pause({milliseconds: FfiConverterUInt32.readFromCursor(c) });
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        writeIntoCursor(value: TypeName, c: Cursor): void {
+            switch (value.tag) {
+                case Request_Tags.Subscribe: {
+                    c.writeI32(1);
+                    const inner = value.inner;
+                    FfiConverterTypeCharacteristic.writeIntoCursor(inner.characteristic, c);
+                    return;
+                }
+                case Request_Tags.Read: {
+                    c.writeI32(2);
+                    const inner = value.inner;
+                    FfiConverterTypeCharacteristic.writeIntoCursor(inner.characteristic, c);
+                    return;
+                }
+                case Request_Tags.Write: {
+                    c.writeI32(3);
+                    const inner = value.inner;
+                    FfiConverterTypeCharacteristic.writeIntoCursor(inner.characteristic, c);
+                    FfiConverterArrayBuffer.writeIntoCursor(inner.value, c);
+                    FfiConverterBool.writeIntoCursor(inner.withResponse, c);
+                    return;
+                }
+                case Request_Tags.RequestMtu: {
+                    c.writeI32(4);
+                    const inner = value.inner;
+                    FfiConverterUInt16.writeIntoCursor(inner.mtu, c);
+                    return;
+                }
+                case Request_Tags.Pause: {
+                    c.writeI32(5);
+                    const inner = value.inner;
+                    FfiConverterUInt32.writeIntoCursor(inner.milliseconds, c);
+                    return;
+                }
+                default:
+                    // Throwing from here means that Request_Tags hasn't matched an ordinal.
+                    throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        allocationSize(value: TypeName): number {
+            switch (value.tag) {
+                case Request_Tags.Subscribe: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterTypeCharacteristic.allocationSize(inner.characteristic);
+                    return size;
+                }
+                case Request_Tags.Read: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterTypeCharacteristic.allocationSize(inner.characteristic);
+                    return size;
+                }
+                case Request_Tags.Write: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterTypeCharacteristic.allocationSize(inner.characteristic);
+                    size += FfiConverterArrayBuffer.allocationSize(inner.value);
+                    size += FfiConverterBool.allocationSize(inner.withResponse);
+                    return size;
+                }
+                case Request_Tags.RequestMtu: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterUInt16.allocationSize(inner.mtu);
+                    return size;
+                }
+                case Request_Tags.Pause: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterUInt32.allocationSize(inner.milliseconds);
+                    return size;
+                }
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+    }
+    return new FFIConverter();
+})();
+
+export type Progress = {
+    requests: Array<Request>,
+    samples: Array<Sample>,
+    finished: boolean
+}
+
+/**
+ * Generated factory for {@link Progress} record objects.
+ */
+export const Progress = (() => {
+    const defaults = () => ({
+    });
+    const create = (() => {
+        return uniffiCreateRecord<Progress, ReturnType<typeof defaults>>(defaults);
+    })();
+    return Object.freeze({
+        create,
+        new: create,
+        defaults: () => Object.freeze(defaults()) as Partial<Progress>,
+    });
+})();
+
+const FfiConverterTypeProgress = (() => {
+    type TypeName = Progress;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: Cursor): TypeName {
+            return {
+                requests: FfiConverterSequenceTypeRequest.readFromCursor(c), 
+                samples: FfiConverterSequenceTypeSample.readFromCursor(c), 
+                finished: FfiConverterBool.readFromCursor(c)
+            };
+        }
+        writeIntoCursor(value: TypeName, c: Cursor): void {
+            FfiConverterSequenceTypeRequest.writeIntoCursor(value.requests, c);
+            FfiConverterSequenceTypeSample.writeIntoCursor(value.samples, c);
+            FfiConverterBool.writeIntoCursor(value.finished, c);
+        }
+        allocationSize(value: TypeName): number {
+            return FfiConverterSequenceTypeRequest.allocationSize(value.requests) +
+             FfiConverterSequenceTypeSample.allocationSize(value.samples) +
+             FfiConverterBool.allocationSize(value.finished);
+            
+        }
+    };
+    return new FFIConverter();
+})();
+
 /**
  * One service-data entry: its 16-bit UUID and the bytes after it.
  */
@@ -843,6 +1349,333 @@ const FfiConverterTypeSourceSamples = (() => {
             
         }
     };
+    return new FFIConverter();
+})();
+
+
+// Enum: Event
+export enum Event_Tags {
+    Connected = "Connected",
+    Subscribed = "Subscribed",
+    Read = "Read",
+    Notified = "Notified",
+    Written = "Written",
+    MtuChanged = "MtuChanged"
+}
+export const Event = (() => {
+
+    type Connected__interface = {
+        tag: Event_Tags.Connected;
+        inner: 
+Readonly<{characteristics: Array<Characteristic>}>
+    };
+    /**
+     * Services are discovered; list every characteristic the watch has.
+     */
+    class Connected_ extends UniffiEnum implements Connected__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "Event";
+        readonly tag = Event_Tags.Connected;
+        readonly inner: 
+Readonly<{characteristics: Array<Characteristic>}>;
+        constructor(
+inner: {characteristics: Array<Characteristic> }) {
+            super("Event", "Connected");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {characteristics: Array<Characteristic> }): Connected_ {
+            return new Connected_(inner);
+        }
+
+        static instanceOf(obj: any): obj is Connected_ {
+            return obj.tag === Event_Tags.Connected;
+        }
+
+    }
+
+    type Subscribed__interface = {
+        tag: Event_Tags.Subscribed;
+        inner: 
+Readonly<{characteristic: Characteristic}>
+    };
+    class Subscribed_ extends UniffiEnum implements Subscribed__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "Event";
+        readonly tag = Event_Tags.Subscribed;
+        readonly inner: 
+Readonly<{characteristic: Characteristic}>;
+        constructor(
+inner: {characteristic: Characteristic }) {
+            super("Event", "Subscribed");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {characteristic: Characteristic }): Subscribed_ {
+            return new Subscribed_(inner);
+        }
+
+        static instanceOf(obj: any): obj is Subscribed_ {
+            return obj.tag === Event_Tags.Subscribed;
+        }
+
+    }
+
+    type Read__interface = {
+        tag: Event_Tags.Read;
+        inner: 
+Readonly<{characteristic: Characteristic; value: ArrayBuffer}>
+    };
+    class Read_ extends UniffiEnum implements Read__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "Event";
+        readonly tag = Event_Tags.Read;
+        readonly inner: 
+Readonly<{characteristic: Characteristic; value: ArrayBuffer}>;
+        constructor(
+inner: {characteristic: Characteristic; value: ArrayBuffer }) {
+            super("Event", "Read");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {characteristic: Characteristic; value: ArrayBuffer }): Read_ {
+            return new Read_(inner);
+        }
+
+        static instanceOf(obj: any): obj is Read_ {
+            return obj.tag === Event_Tags.Read;
+        }
+
+    }
+
+    type Notified__interface = {
+        tag: Event_Tags.Notified;
+        inner: 
+Readonly<{characteristic: Characteristic; value: ArrayBuffer}>
+    };
+    class Notified_ extends UniffiEnum implements Notified__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "Event";
+        readonly tag = Event_Tags.Notified;
+        readonly inner: 
+Readonly<{characteristic: Characteristic; value: ArrayBuffer}>;
+        constructor(
+inner: {characteristic: Characteristic; value: ArrayBuffer }) {
+            super("Event", "Notified");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {characteristic: Characteristic; value: ArrayBuffer }): Notified_ {
+            return new Notified_(inner);
+        }
+
+        static instanceOf(obj: any): obj is Notified_ {
+            return obj.tag === Event_Tags.Notified;
+        }
+
+    }
+
+    type Written__interface = {
+        tag: Event_Tags.Written;
+        inner: 
+Readonly<{characteristic: Characteristic}>
+    };
+    class Written_ extends UniffiEnum implements Written__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "Event";
+        readonly tag = Event_Tags.Written;
+        readonly inner: 
+Readonly<{characteristic: Characteristic}>;
+        constructor(
+inner: {characteristic: Characteristic }) {
+            super("Event", "Written");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {characteristic: Characteristic }): Written_ {
+            return new Written_(inner);
+        }
+
+        static instanceOf(obj: any): obj is Written_ {
+            return obj.tag === Event_Tags.Written;
+        }
+
+    }
+
+    type MtuChanged__interface = {
+        tag: Event_Tags.MtuChanged;
+        inner: 
+Readonly<{mtu: number}>
+    };
+    class MtuChanged_ extends UniffiEnum implements MtuChanged__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "Event";
+        readonly tag = Event_Tags.MtuChanged;
+        readonly inner: 
+Readonly<{mtu: number}>;
+        constructor(
+inner: {mtu: number }) {
+            super("Event", "MtuChanged");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {mtu: number }): MtuChanged_ {
+            return new MtuChanged_(inner);
+        }
+
+        static instanceOf(obj: any): obj is MtuChanged_ {
+            return obj.tag === Event_Tags.MtuChanged;
+        }
+
+    }
+
+    function instanceOf(obj: any): obj is Event {
+        return obj[uniffiTypeNameSymbol] === "Event";
+    }
+
+    return Object.freeze({
+        instanceOf,
+  Connected: Connected_, 
+  Subscribed: Subscribed_, 
+  Read: Read_, 
+  Notified: Notified_, 
+  Written: Written_, 
+  MtuChanged: MtuChanged_
+    });
+
+})();
+export type Event = InstanceType<
+    typeof Event['Connected' | 'Subscribed' | 'Read' | 'Notified' | 'Written' | 'MtuChanged']
+>;
+
+// FfiConverter for enum Event
+const FfiConverterTypeEvent = (() => {
+    type TypeName = Event;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: Cursor): TypeName {
+            switch (c.readI32()) {
+                case 1: return new Event.Connected({characteristics: FfiConverterSequenceTypeCharacteristic.readFromCursor(c) });
+                case 2: return new Event.Subscribed({characteristic: FfiConverterTypeCharacteristic.readFromCursor(c) });
+                case 3: return new Event.Read({characteristic: FfiConverterTypeCharacteristic.readFromCursor(c), value: FfiConverterArrayBuffer.readFromCursor(c) });
+                case 4: return new Event.Notified({characteristic: FfiConverterTypeCharacteristic.readFromCursor(c), value: FfiConverterArrayBuffer.readFromCursor(c) });
+                case 5: return new Event.Written({characteristic: FfiConverterTypeCharacteristic.readFromCursor(c) });
+                case 6: return new Event.MtuChanged({mtu: FfiConverterUInt16.readFromCursor(c) });
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        writeIntoCursor(value: TypeName, c: Cursor): void {
+            switch (value.tag) {
+                case Event_Tags.Connected: {
+                    c.writeI32(1);
+                    const inner = value.inner;
+                    FfiConverterSequenceTypeCharacteristic.writeIntoCursor(inner.characteristics, c);
+                    return;
+                }
+                case Event_Tags.Subscribed: {
+                    c.writeI32(2);
+                    const inner = value.inner;
+                    FfiConverterTypeCharacteristic.writeIntoCursor(inner.characteristic, c);
+                    return;
+                }
+                case Event_Tags.Read: {
+                    c.writeI32(3);
+                    const inner = value.inner;
+                    FfiConverterTypeCharacteristic.writeIntoCursor(inner.characteristic, c);
+                    FfiConverterArrayBuffer.writeIntoCursor(inner.value, c);
+                    return;
+                }
+                case Event_Tags.Notified: {
+                    c.writeI32(4);
+                    const inner = value.inner;
+                    FfiConverterTypeCharacteristic.writeIntoCursor(inner.characteristic, c);
+                    FfiConverterArrayBuffer.writeIntoCursor(inner.value, c);
+                    return;
+                }
+                case Event_Tags.Written: {
+                    c.writeI32(5);
+                    const inner = value.inner;
+                    FfiConverterTypeCharacteristic.writeIntoCursor(inner.characteristic, c);
+                    return;
+                }
+                case Event_Tags.MtuChanged: {
+                    c.writeI32(6);
+                    const inner = value.inner;
+                    FfiConverterUInt16.writeIntoCursor(inner.mtu, c);
+                    return;
+                }
+                default:
+                    // Throwing from here means that Event_Tags hasn't matched an ordinal.
+                    throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        allocationSize(value: TypeName): number {
+            switch (value.tag) {
+                case Event_Tags.Connected: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterSequenceTypeCharacteristic.allocationSize(inner.characteristics);
+                    return size;
+                }
+                case Event_Tags.Subscribed: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterTypeCharacteristic.allocationSize(inner.characteristic);
+                    return size;
+                }
+                case Event_Tags.Read: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterTypeCharacteristic.allocationSize(inner.characteristic);
+                    size += FfiConverterArrayBuffer.allocationSize(inner.value);
+                    return size;
+                }
+                case Event_Tags.Notified: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterTypeCharacteristic.allocationSize(inner.characteristic);
+                    size += FfiConverterArrayBuffer.allocationSize(inner.value);
+                    return size;
+                }
+                case Event_Tags.Written: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterTypeCharacteristic.allocationSize(inner.characteristic);
+                    return size;
+                }
+                case Event_Tags.MtuChanged: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterUInt16.allocationSize(inner.mtu);
+                    return size;
+                }
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+    }
     return new FFIConverter();
 })();
 
@@ -979,8 +1812,342 @@ const FfiConverterTypeProtocol = (() => {
     return new FFIConverter();
 })();
 
+
+// Error type: SessionError
+export enum SessionError_Tags {
+    InvalidUuid = "InvalidUuid",
+    Watch = "Watch",
+    Interrupted = "Interrupted"
+}
+export const SessionError = (() => {
+
+    type InvalidUuid__interface = {
+        tag: SessionError_Tags.InvalidUuid;
+        inner: 
+Readonly<{value: string}>
+    };
+    class InvalidUuid_ extends UniffiError implements InvalidUuid__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "SessionError";
+        readonly tag = SessionError_Tags.InvalidUuid;
+        readonly inner: 
+Readonly<{value: string}>;
+        constructor(
+inner: {value: string }) {
+            super("SessionError", "InvalidUuid");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {value: string }): InvalidUuid_ {
+            return new InvalidUuid_(inner);
+        }
+
+        static instanceOf(obj: any): obj is InvalidUuid_ {
+            return obj.tag === SessionError_Tags.InvalidUuid;
+        }
+        static hasInner(obj: any): obj is InvalidUuid_ {
+            return InvalidUuid_.instanceOf(obj);
+        }
+
+        static getInner(obj: InvalidUuid_): 
+Readonly<{value: string}> {
+            return obj.inner;
+        }
+
+    }
+
+    type Watch__interface = {
+        tag: SessionError_Tags.Watch;
+        inner: 
+Readonly<{message: string}>
+    };
+    class Watch_ extends UniffiError implements Watch__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "SessionError";
+        readonly tag = SessionError_Tags.Watch;
+        readonly inner: 
+Readonly<{message: string}>;
+        constructor(
+inner: {message: string }) {
+            super("SessionError", "Watch");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {message: string }): Watch_ {
+            return new Watch_(inner);
+        }
+
+        static instanceOf(obj: any): obj is Watch_ {
+            return obj.tag === SessionError_Tags.Watch;
+        }
+        static hasInner(obj: any): obj is Watch_ {
+            return Watch_.instanceOf(obj);
+        }
+
+        static getInner(obj: Watch_): 
+Readonly<{message: string}> {
+            return obj.inner;
+        }
+
+    }
+
+    type Interrupted__interface = {
+        tag: SessionError_Tags.Interrupted
+    };
+    /**
+     * An earlier call panicked; start a new session.
+     */
+    class Interrupted_ extends UniffiError implements Interrupted__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "SessionError";
+        readonly tag = SessionError_Tags.Interrupted;
+        constructor() {
+            super("SessionError", "Interrupted");
+        }
+
+        static new(): Interrupted_ {
+            return new Interrupted_();
+        }
+
+        static instanceOf(obj: any): obj is Interrupted_ {
+            return obj.tag === SessionError_Tags.Interrupted;
+        }
+        static hasInner(obj: any): obj is Interrupted_ {
+            return false;
+        }
+
+    }
+
+    function instanceOf(obj: any): obj is SessionError {
+        return obj[uniffiTypeNameSymbol] === "SessionError";
+    }
+
+    return Object.freeze({
+        instanceOf,
+  InvalidUuid: InvalidUuid_, 
+  Watch: Watch_, 
+  Interrupted: Interrupted_
+    });
+
+})();
+export type SessionError = InstanceType<
+    typeof SessionError['InvalidUuid' | 'Watch' | 'Interrupted']
+>;
+
+// FfiConverter for enum SessionError
+const FfiConverterTypeSessionError = (() => {
+    type TypeName = SessionError;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: Cursor): TypeName {
+            switch (c.readI32()) {
+                case 1: return new SessionError.InvalidUuid({value: FfiConverterString.readFromCursor(c) });
+                case 2: return new SessionError.Watch({message: FfiConverterString.readFromCursor(c) });
+                case 3: return new SessionError.Interrupted();
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        writeIntoCursor(value: TypeName, c: Cursor): void {
+            switch (value.tag) {
+                case SessionError_Tags.InvalidUuid: {
+                    c.writeI32(1);
+                    const inner = value.inner;
+                    FfiConverterString.writeIntoCursor(inner.value, c);
+                    return;
+                }
+                case SessionError_Tags.Watch: {
+                    c.writeI32(2);
+                    const inner = value.inner;
+                    FfiConverterString.writeIntoCursor(inner.message, c);
+                    return;
+                }
+                case SessionError_Tags.Interrupted: {
+                    c.writeI32(3);
+                    return;
+                }
+                default:
+                    // Throwing from here means that SessionError_Tags hasn't matched an ordinal.
+                    throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        allocationSize(value: TypeName): number {
+            switch (value.tag) {
+                case SessionError_Tags.InvalidUuid: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterString.allocationSize(inner.value);
+                    return size;
+                }
+                case SessionError_Tags.Watch: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterString.allocationSize(inner.message);
+                    return size;
+                }
+                case SessionError_Tags.Interrupted: {
+                    return 4;
+                }
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+    }
+    return new FFIConverter();
+})();
+
+/**
+ * One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+ */
+export interface WatchSessionLike {
+    
+    handle(event: Event) /*throws*/: Progress;
+}
+/**
+ * @deprecated Use `WatchSessionLike` instead.
+ */
+export type WatchSessionInterface = WatchSessionLike;
+
+
+/**
+ * One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+ */
+export class WatchSession extends UniffiAbstractObject implements WatchSessionLike {
+
+    readonly [uniffiTypeNameSymbol] = "WatchSession";
+    readonly [destructorGuardSymbol]: UniffiGcObject;
+    readonly [pointerLiteralSymbol]: UniffiHandle;
+    // No primary constructor declared for this class.
+private constructor(pointer: UniffiHandle) {
+    super();
+    this[pointerLiteralSymbol] = pointer;
+    this[destructorGuardSymbol] = uniffiTypeWatchSessionObjectFactory.bless(pointer);
+}
+
+    
+    static moyoung(config: MoyoungConfig): WatchSessionLike {
+    return FfiConverterTypeWatchSession.lift(uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_constructor_watchsession_moyoung(
+        FfiConverterTypeMoyoungConfig.lower(config, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    ));
+    }
+    
+
+    
+    handle(event: Event): Progress /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_method_watchsession_handle(
+                uniffiTypeWatchSessionObjectFactory.clonePointer(this),
+        FfiConverterTypeEvent.lower(event, nativeModule().rustbuffer_alloc),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeProgress.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
+
+    uniffiDestroy(): void {
+        const ptr = (this as any)[destructorGuardSymbol];
+        if (ptr !== undefined) {
+            const pointer = uniffiTypeWatchSessionObjectFactory.pointer(this);
+            uniffiTypeWatchSessionObjectFactory.freePointer(pointer);
+            uniffiTypeWatchSessionObjectFactory.unbless(ptr);
+            delete (this as any)[destructorGuardSymbol];
+        }
+    }
+
+    static instanceOf(obj_: any): obj_ is WatchSession {
+        return uniffiTypeWatchSessionObjectFactory.isConcreteType(obj_);
+    }
+
+    
+}
+
+const uniffiTypeWatchSessionObjectFactory: UniffiObjectFactory<WatchSessionLike> = (() => {
+    
+    return {
+    create(pointer: UniffiHandle): WatchSessionLike {
+        const instance = Object.create(WatchSession.prototype);
+        instance[pointerLiteralSymbol] = pointer;
+        instance[destructorGuardSymbol] = this.bless(pointer);
+        instance[uniffiTypeNameSymbol] = "WatchSession";
+        return instance;
+    },
+
+    
+    bless(p: UniffiHandle): UniffiGcObject {
+        return uniffiCaller.rustCall(
+            /*caller:*/ (status) =>
+                nativeModule().ubrn_uniffi_internal_fn_method_watchsession_ffi__bless_pointer(p, status),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    unbless(ptr_: UniffiGcObject) {
+        ptr_.markDestroyed();
+    },
+
+    pointer(obj_: WatchSessionLike): UniffiHandle {
+        if ((obj_ as any)[destructorGuardSymbol] === undefined) {
+            throw new UniffiInternalError.UnexpectedNullPointer();
+        }
+        return (obj_ as any)[pointerLiteralSymbol];
+    },
+
+    clonePointer(obj_: WatchSessionLike): UniffiHandle {
+        const pointer = this.pointer(obj_);
+        return uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => nativeModule().ubrn_uniffi_blerivo_fn_clone_watchsession(pointer, callStatus),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    freePointer(pointer: UniffiHandle): void {
+        uniffiCaller.rustCall(
+            /*caller:*/ (callStatus) => nativeModule().ubrn_uniffi_blerivo_fn_free_watchsession(pointer, callStatus),
+            /*liftString:*/ FfiConverterString.lift
+        );
+    },
+
+    isConcreteType(obj_: any): obj_ is WatchSessionLike {
+        return obj_[destructorGuardSymbol] && obj_[uniffiTypeNameSymbol] === "WatchSession";
+    },
+}})();
+const FfiConverterTypeWatchSession = new FfiConverterObject(uniffiTypeWatchSessionObjectFactory);
+
+// FfiConverter for bigint | undefined
+const FfiConverterOptionalUInt64 = new FfiConverterOptional(FfiConverterUInt64);
+
+// FfiConverter for number | undefined
+const FfiConverterOptionalUInt16 = new FfiConverterOptional(FfiConverterUInt16);
+
+// FfiConverter for Array<Request>
+const FfiConverterSequenceTypeRequest = new FfiConverterArray(FfiConverterTypeRequest);
+
 // FfiConverter for Array<Sample>
 const FfiConverterSequenceTypeSample = new FfiConverterArray(FfiConverterTypeSample);
+
+// FfiConverter for Array<Characteristic>
+const FfiConverterSequenceTypeCharacteristic = new FfiConverterArray(FfiConverterTypeCharacteristic);
 
 // FfiConverter for Array<ServiceData>
 const FfiConverterSequenceTypeServiceData = new FfiConverterArray(FfiConverterTypeServiceData);
@@ -1019,19 +2186,33 @@ function uniffiEnsureInitialized() {
     if (nativeModule().ubrn_uniffi_blerivo_checksum_func_merge() !== 61175) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_func_merge");
     }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_constructor_watchsession_moyoung() !== 49497) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_constructor_watchsession_moyoung");
+    }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_method_watchsession_handle() !== 58258) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_method_watchsession_handle");
+    }
 
     }
 
 export default Object.freeze({
   initialize: uniffiEnsureInitialized,
   converters: {
+    FfiConverterTypeCharacteristic,
+    FfiConverterTypeEvent,
+    FfiConverterTypeLocalDateTime,
     FfiConverterTypeMeasurement,
     FfiConverterTypeMergeError,
     FfiConverterTypeMergedSample,
+    FfiConverterTypeMoyoungConfig,
+    FfiConverterTypeProgress,
     FfiConverterTypeProtocol,
+    FfiConverterTypeRequest,
     FfiConverterTypeSample,
     FfiConverterTypeServiceData,
+    FfiConverterTypeSessionError,
     FfiConverterTypeSleepStage,
     FfiConverterTypeSourceSamples,
+    FfiConverterTypeWatchSession,
   }
 });
