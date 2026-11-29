@@ -9,6 +9,8 @@ pub enum Error {
     FrameTooShort { length: usize },
     LengthMismatch { declared: usize, actual: usize },
     ContinuationWithoutStart,
+    YearOutOfRange { year: u16 },
+    BcdOutOfRange { value: u8 },
 }
 
 impl fmt::Display for Error {
@@ -38,6 +40,12 @@ impl fmt::Display for Error {
             }
             Error::ContinuationWithoutStart => {
                 write!(formatter, "a continuation arrived before any frame start")
+            }
+            Error::YearOutOfRange { year } => {
+                write!(formatter, "year {year} is not 2000 to 2099")
+            }
+            Error::BcdOutOfRange { value } => {
+                write!(formatter, "{value} does not fit two BCD digits")
             }
         }
     }
