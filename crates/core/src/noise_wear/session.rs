@@ -673,21 +673,24 @@ mod tests {
         ("h1 reply cmd", "0000000820010500"),
         (
             "h1 reply 1",
-            "010030ac303036d9c17398fc4c7b6c99f0ab914163a93a605f211fb993d75bd47aa9f0b85533eb99c0fd986478b96267c62db19d6c4609964cb32e7d25",
+            "010030d3333036d9c17398fc4c7b6c99a5a8914163f239605f211fb993d75bd47aa9f0b85533eb99c0fd986478b96267c62db19d6c4609964cb32e7d25",
         ),
         (
             "h1 reply 2",
-            "0200b29723f64484e51acced2eff8278034396f0ee95dc82c95db1602076bc3bf28b00133aec8067b558bd330de78dfb778225d0098dfe21fd7bf69b74",
+            "0200b29723f64484e51acced2eff8278034396f0ee95dc82c95db1602076bc3bf28b00133aec8067b558bd330de78dfb138225d0098dfe21fd7bf69b74",
         ),
         (
             "h1 reply 3",
-            "030004caee7dd0b8741b08c81b1fac37f9a5a6c74d4ae9f0aa8cb2d371f23084c15a0c5a03b1e757b00521ae87793736795ae306194af8539fbe3430d5",
+            "030004caee7dd0b8741b08c81b1fac37d999a6ef484a42f0b0a989117e1ca06f8d403d480fda9c3655c26bd1eb0a56681042db5c1a4a35f0334c3a4268",
         ),
         (
             "h1 reply 4",
-            "04004ff98d679072a44bc329e024ec12bd0e95516cf8f50069ac6675eba88b4b8f4bda63e69d1e505e61c37259794ed7404e357742dc985e3888b6f352",
+            "0400b17c9a13ed6aae5ff211e2202d80d57f990203be9669992577d55eb29bc93cef8a8a8d9573e45c5b83629daf07ed2c5eb59c77c6c24c35f9ffa2f3",
         ),
-        ("h1 reply 5", "05006f4820"),
+        (
+            "h1 reply 5",
+            "05003054a519d61e15be3b7208a92e9aca5bfdf2b963678751382deed44d975cf152058670408816fcb33f3958cb155d",
+        ),
         ("h2 ready", "0000011110010800"),
         ("h2 done", "0000011110000800"),
         ("h2 reply cmd", "0000000920010100"),
@@ -874,6 +877,7 @@ mod tests {
         };
         let steps = |start, count| span(start, 300, Measurement::StepCount(count));
         let meters = |start, meters| span(start, 300, Measurement::Distance { meters });
+        let energy = |start, joules| span(start, 300, Measurement::EnergyBurned { joules });
         let stress = |start, score| span(start, 900, Measurement::Stress { score });
 
         assert_eq!(
@@ -885,6 +889,8 @@ mod tests {
                 meters(1_795_890_600, 0),
                 meters(1_795_890_900, 40),
                 meters(1_795_891_200, 25),
+                energy(1_795_890_900, 4_184),
+                energy(1_795_891_200, 8_996),
                 stress(1_795_919_400, 35),
                 stress(1_795_922_100, 100),
                 span(1_795_919_400, 300, Measurement::HeartRate { bpm: 72 }),
