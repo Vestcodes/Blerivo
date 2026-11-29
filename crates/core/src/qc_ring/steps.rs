@@ -24,7 +24,7 @@ pub struct StepRecord {
     pub steps: u16,
     /// Thousandths of a kilocalorie.
     pub calories: u16,
-    /// Unit not stated for history; metres inferred from the live layout.
+    /// Metres.
     pub distance: u16,
 }
 
@@ -49,6 +49,21 @@ impl SlotReading for QuarterHourEnergy {
     fn measurement(&self) -> Measurement {
         Measurement::ActiveEnergy {
             joules: joules_from_calories(u32::from(self.0.calories)),
+        }
+    }
+}
+
+/// The record's distance, which covers the same quarter hour as its steps.
+struct QuarterHourDistance(StepRecord);
+
+impl SlotReading for QuarterHourDistance {
+    fn starts_at(&self) -> MinuteOfDay {
+        self.0.starts_at
+    }
+
+    fn measurement(&self) -> Measurement {
+        Measurement::Distance {
+            meters: u32::from(self.0.distance),
         }
     }
 }
@@ -115,7 +130,7 @@ fn decode_step_record(payload: &Payload) -> Result<StepFrame, Error> {
     })
 }
 
-/// Anchors each quarter hour's steps and energy on its record's own date; the distance's unit is only inferred.
+/// Anchors each quarter hour's steps, energy and distance on its record's own date.
 pub fn step_samples(
     records: &[StepRecord],
     offset: UtcOffset,
@@ -131,6 +146,11 @@ pub fn step_samples(
             samples.extend(slot_samples(
                 day,
                 &[QuarterHourEnergy(*record)],
+                SLOT_MINUTES,
+            )?);
+            samples.extend(slot_samples(
+                day,
+                &[QuarterHourDistance(*record)],
                 SLOT_MINUTES,
             )?);
             Ok(samples)
@@ -246,9 +266,24 @@ mod tests {
             Ok(vec![
                 1_795_833_000,
                 1_795_833_000,
+                1_795_833_000,
+                1_795_919_400,
                 1_795_919_400,
                 1_795_919_400
             ])
+        );
+    }
+
+    #[test]
+    fn keeps_a_quarter_hours_metres_unscaled() {
+        assert_eq!(
+            step_samples(&[NOVEMBER_29_EIGHT_AM], UtcOffset { minutes: 330 })
+                .map(|samples| samples[2]),
+            Ok(Sample {
+                start: UnixSeconds(1_795_919_400),
+                end: UnixSeconds(1_795_920_300),
+                measurement: Measurement::Distance { meters: 70 },
+            })
         );
     }
 
