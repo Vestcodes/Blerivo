@@ -1,6 +1,7 @@
 use std::ops::RangeInclusive;
 
 use super::Error;
+use super::fields::whole_records;
 use crate::time::MinuteOfDay;
 
 /// One numbered reply of a day series that the watch splits across several replies.
@@ -10,17 +11,25 @@ pub struct DayPart<T> {
     pub values: Vec<T>,
 }
 
+/// An index byte, then one `N`-byte value per slot.
+pub(super) fn decode_fixed_width_part<const N: usize, T>(
+    payload: &[u8],
+    value: impl Fn([u8; N]) -> T,
+) -> Result<DayPart<T>, Error> {
+    let (&index, slots) = payload.split_first().ok_or(Error::EmptyPayload)?;
+    let values = whole_records::<N>(slots)?
+        .iter()
+        .map(|bytes| value(*bytes))
+        .collect();
+    Ok(DayPart { index, values })
+}
+
 /// An index byte, then one byte per slot; a value outside `valid` is a slot without a reading.
 pub(super) fn decode_byte_part(
     payload: &[u8],
     valid: RangeInclusive<u8>,
 ) -> Result<DayPart<Option<u8>>, Error> {
-    let (&index, slots) = payload.split_first().ok_or(Error::EmptyPayload)?;
-    let values = slots
-        .iter()
-        .map(|value| valid.contains(value).then_some(*value))
-        .collect();
-    Ok(DayPart { index, values })
+    decode_fixed_width_part(payload, |[value]| valid.contains(&value).then_some(value))
 }
 
 /// Joins parts in index order from local midnight, one slot every `slot_minutes`.
@@ -64,6 +73,30 @@ mod tests {
     #[test]
     fn rejects_an_empty_payload() {
         assert_eq!(decode_byte_part(&[], 40..=200), Err(Error::EmptyPayload));
+    }
+
+    #[test]
+    fn reads_wider_values_after_the_index() {
+        let part = decode_fixed_width_part(&[0x02, 0x10, 0x27, 0x01, 0x00], u16::from_le_bytes);
+
+        assert_eq!(
+            part,
+            Ok(DayPart {
+                index: 2,
+                values: vec![10_000, 1]
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_values_that_split_a_slot() {
+        assert_eq!(
+            decode_fixed_width_part(&[0x02, 0x10, 0x27, 0x01], u16::from_le_bytes),
+            Err(Error::InvalidRecordLength {
+                length: 3,
+                record_length: 2
+            })
+        );
     }
 
     #[test]

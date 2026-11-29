@@ -14,6 +14,7 @@ pub enum Error {
     EmptyPayload,
     PayloadTooShort { length: usize, minimum: usize },
     UnexpectedSubcommand { subcommand: u8 },
+    InvalidDay { day: u8 },
 }
 
 impl fmt::Display for Error {
@@ -62,6 +63,7 @@ impl fmt::Display for Error {
                     "subcommand {subcommand:#04x} is not handled here"
                 )
             }
+            Error::InvalidDay { day } => write!(formatter, "day {day} is outside the stored days"),
         }
     }
 }

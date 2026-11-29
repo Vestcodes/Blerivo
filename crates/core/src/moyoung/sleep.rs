@@ -1,9 +1,15 @@
+use super::fields::whole_records;
 use super::{Error, encode_frame};
 use crate::readings::{InstantOutOfRange, Measurement, Sample, SleepStage};
 use crate::time::{LocalDay, MinuteOfDay, UnixSeconds};
 
 const SLEEP_TODAY_COMMAND: u8 = 0x32;
 const RECORD_LENGTH: usize = 3;
+const PACKED_RECORD_LENGTH: usize = 2;
+const PACKED_STAGE_MASK: u16 = 0x000F;
+const PACKED_HOUR_SHIFT: u16 = 4;
+const PACKED_MINUTE_SHIFT: u16 = 10;
+const PACKED_SIX_BIT_MASK: u16 = 0x003F;
 const HOURS_PER_DAY: u16 = 24;
 const MINUTES_PER_DAY: u32 = 24 * 60;
 
@@ -18,24 +24,34 @@ pub fn sleep_today_request() -> Vec<u8> {
     encode_frame(SLEEP_TODAY_COMMAND, &[]).expect("an empty payload always fits a frame")
 }
 
+/// Three bytes per record: stage, hour, minute.
 pub fn decode_sleep_records(payload: &[u8]) -> Result<Vec<SleepRecord>, Error> {
-    if !payload.len().is_multiple_of(RECORD_LENGTH) {
-        return Err(Error::InvalidRecordLength {
-            length: payload.len(),
-            record_length: RECORD_LENGTH,
-        });
-    }
-    let (records, _) = payload.as_chunks::<RECORD_LENGTH>();
-    Ok(records.iter().map(sleep_record).collect())
+    Ok(whole_records::<RECORD_LENGTH>(payload)?
+        .iter()
+        .map(|[stage, hour, minute]| sleep_record(*stage, u16::from(*hour), u16::from(*minute)))
+        .collect())
+}
+
+/// The 0xB6 01 form: one u16 LE per record, stage in bits 0-3, hour in 4-9 and minute in 10-15.
+pub(super) fn decode_packed_sleep_records(bytes: &[u8]) -> Result<Vec<SleepRecord>, Error> {
+    Ok(whole_records::<PACKED_RECORD_LENGTH>(bytes)?
+        .iter()
+        .map(|bytes| packed_sleep_record(u16::from_le_bytes(*bytes)))
+        .collect())
+}
+
+fn packed_sleep_record(packed: u16) -> SleepRecord {
+    let stage = (packed & PACKED_STAGE_MASK) as u8;
+    let hour = (packed >> PACKED_HOUR_SHIFT) & PACKED_SIX_BIT_MASK;
+    let minute = (packed >> PACKED_MINUTE_SHIFT) & PACKED_SIX_BIT_MASK;
+    sleep_record(stage, hour, minute)
 }
 
 /// The hour is taken modulo 24, as the vendor SDK does.
-fn sleep_record([stage, hour, minute]: &[u8; RECORD_LENGTH]) -> SleepRecord {
-    let hour = u16::from(*hour) % HOURS_PER_DAY;
-    let minute = u16::from(*minute);
+fn sleep_record(stage: u8, hour: u16, minute: u16) -> SleepRecord {
     SleepRecord {
-        stage: SleepStage::from(*stage),
-        starts_at: MinuteOfDay::at(hour, minute),
+        stage: SleepStage::from(stage),
+        starts_at: MinuteOfDay::at(hour % HOURS_PER_DAY, minute),
     }
 }
 
@@ -47,18 +63,34 @@ pub fn sleep_samples(
     records: &[SleepRecord],
     woke_at: UnixSeconds,
 ) -> Result<Vec<Sample>, InstantOutOfRange> {
+    let last_end = records
+        .last()
+        .filter(|record| record.stage != SleepStage::Awake)
+        .map(|_| woke_at);
+    samples_until(night, records, last_end)
+}
+
+/// Like `sleep_samples` for an earlier night from 0x33, which the vendor app never extends: the last record
+/// only ends the one before it.
+pub fn past_sleep_samples(
+    night: LocalDay,
+    records: &[SleepRecord],
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    samples_until(night, records, None)
+}
+
+fn samples_until(
+    night: LocalDay,
+    records: &[SleepRecord],
+    last_end: Option<UnixSeconds>,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
     let starts = record_instants(night, records)?;
     let ends = starts
         .iter()
         .skip(1)
         .copied()
         .map(Some)
-        .chain(std::iter::once(
-            records
-                .last()
-                .filter(|record| record.stage != SleepStage::Awake)
-                .map(|_| woke_at),
-        ));
+        .chain(std::iter::once(last_end));
     Ok(records
         .iter()
         .zip(starts.iter().copied())
@@ -216,6 +248,53 @@ mod tests {
             Err(Error::InvalidRecordLength {
                 length: 2,
                 record_length: 3
+            })
+        );
+    }
+
+    #[test]
+    fn ends_an_earlier_night_at_its_last_record() {
+        let records = [
+            record(SleepStage::Light, 1_390),
+            record(SleepStage::Deep, 65),
+        ];
+
+        assert_eq!(
+            past_sleep_samples(NOVEMBER_28_2026_IN_INDIA, &records),
+            Ok(vec![Sample {
+                start: UnixSeconds(1_795_887_600),
+                end: UnixSeconds(1_795_894_500),
+                measurement: Measurement::Sleep(SleepStage::Light),
+            }])
+        );
+    }
+
+    #[test]
+    fn unpacks_stage_hour_and_minute_from_each_u16() {
+        let records = decode_packed_sleep_records(&[0x72, 0x29, 0x11, 0x14]);
+
+        assert_eq!(
+            records,
+            Ok(vec![
+                SleepRecord {
+                    stage: SleepStage::Deep,
+                    starts_at: MinuteOfDay(1_390)
+                },
+                SleepRecord {
+                    stage: SleepStage::Light,
+                    starts_at: MinuteOfDay(65)
+                },
+            ])
+        );
+    }
+
+    #[test]
+    fn rejects_packed_bytes_that_split_a_record() {
+        assert_eq!(
+            decode_packed_sleep_records(&[0x72, 0x29, 0x11]),
+            Err(Error::InvalidRecordLength {
+                length: 3,
+                record_length: 2
             })
         );
     }
