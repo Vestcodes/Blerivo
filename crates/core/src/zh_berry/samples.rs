@@ -1,7 +1,7 @@
 use std::ops::{RangeFrom, RangeInclusive};
 
 use super::Error;
-use super::records::{DailyActivity, HeartRateDay, Spo2Day, SpotSpo2, StressDay};
+use super::records::{DailyActivity, HeartRateDay, SleepRecord, Spo2Day, SpotSpo2, StressDay};
 use crate::readings::{
     InstantOutOfRange, Measurement, Sample, day_long_sample, joules_from_kilocalories,
 };
@@ -16,6 +16,9 @@ const HEART_RATE_READINGS: RangeInclusive<u8> = 1..=254;
 const READINGS: RangeFrom<u8> = 1..;
 /// A stress score runs 0 to 100, and 0 means the slot holds no reading.
 const STRESS_SCORES: RangeInclusive<u8> = 1..=100;
+/// The facts give the breath rate's unit by its field name only; this is the plausible breaths per minute.
+const BREATHS_PER_MINUTE: RangeInclusive<f32> = 4.0..=60.0;
+const ROUNDING_HALF: f32 = 0.5;
 
 impl DailyActivity {
     /// The steps, then the distance in metres, then the energy in kilocalories of each hour of the record's local
@@ -93,6 +96,26 @@ impl HeartRateDay {
     }
 }
 
+impl SleepRecord {
+    /// The stage spans, then the session's average breath rate over its whole span, when it is plausible.
+    pub fn samples(&self) -> Vec<Sample> {
+        let mut samples = self.session.samples();
+        samples.extend(self.respiratory_sample());
+        samples
+    }
+
+    fn respiratory_sample(&self) -> Option<Sample> {
+        let rate = self.average_breath_rate;
+        BREATHS_PER_MINUTE.contains(&rate).then_some(Sample {
+            start: self.session.starts_at,
+            end: self.session.ends_at,
+            measurement: Measurement::RespiratoryRate {
+                breaths_per_minute: (rate + ROUNDING_HALF) as u8,
+            },
+        })
+    }
+}
+
 impl Spo2Day {
     pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
         let slots = DaySlots::of_minutes(self.recorded_at, offset, u32::from(self.frequency));
@@ -133,6 +156,8 @@ impl SpotSpo2 {
 mod tests {
     use super::*;
     use crate::time::{LocalDateTime, UnixSeconds};
+    use crate::zh_berry::records::{SleepType, StageTotal};
+    use crate::zh_common::SleepSession;
 
     const INDIA: UtcOffset = UtcOffset { minutes: 330 };
 
@@ -448,5 +473,93 @@ mod tests {
                 value: 300
             })
         );
+    }
+
+    const NO_TOTAL: StageTotal = StageTotal {
+        time: 0,
+        percent: 0,
+    };
+
+    fn sleep_with_breath_rate(average_breath_rate: f32) -> SleepRecord {
+        SleepRecord {
+            session: SleepSession {
+                starts_at: UnixSeconds(1_795_888_800),
+                ends_at: UnixSeconds(1_795_914_000),
+                stages: Vec::new(),
+            },
+            duration: 0,
+            score: 0,
+            awake: NO_TOTAL,
+            light: NO_TOTAL,
+            deep: NO_TOTAL,
+            rem: NO_TOTAL,
+            sleep_type: SleepType::Night,
+            readiness_score: 0.0,
+            average_breath_rate,
+        }
+    }
+
+    fn breaths_per_minute(rate: f32) -> Option<u8> {
+        sleep_with_breath_rate(rate)
+            .samples()
+            .into_iter()
+            .find_map(|sample| match sample.measurement {
+                Measurement::RespiratoryRate { breaths_per_minute } => Some(breaths_per_minute),
+                _ => None,
+            })
+    }
+
+    #[test]
+    fn spans_the_sleep_session_with_its_breath_rate() {
+        assert_eq!(
+            sleep_with_breath_rate(14.0).samples(),
+            vec![sample(
+                1_795_888_800,
+                1_795_914_000,
+                Measurement::RespiratoryRate {
+                    breaths_per_minute: 14
+                }
+            )]
+        );
+    }
+
+    #[test]
+    fn rounds_a_breath_rate_half_up() {
+        assert_eq!(breaths_per_minute(14.5), Some(15));
+    }
+
+    #[test]
+    fn rounds_a_breath_rate_below_half_down() {
+        assert_eq!(breaths_per_minute(14.25), Some(14));
+    }
+
+    #[test]
+    fn keeps_a_breath_rate_at_the_lower_bound() {
+        assert_eq!(breaths_per_minute(4.0), Some(4));
+    }
+
+    #[test]
+    fn keeps_a_breath_rate_at_the_upper_bound() {
+        assert_eq!(breaths_per_minute(60.0), Some(60));
+    }
+
+    #[test]
+    fn skips_a_breath_rate_below_four() {
+        assert_eq!(breaths_per_minute(3.9), None);
+    }
+
+    #[test]
+    fn skips_a_breath_rate_above_sixty() {
+        assert_eq!(breaths_per_minute(60.1), None);
+    }
+
+    #[test]
+    fn skips_a_breath_rate_that_is_not_a_number() {
+        assert_eq!(breaths_per_minute(f32::NAN), None);
+    }
+
+    #[test]
+    fn skips_an_infinite_breath_rate() {
+        assert_eq!(breaths_per_minute(f32::INFINITY), None);
     }
 }

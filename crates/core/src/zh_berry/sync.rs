@@ -124,7 +124,7 @@ impl DailyUpload {
 fn record_samples(record: &[u8], offset: UtcOffset) -> Result<Option<Vec<Sample>>, SessionError> {
     let samples = match decode_fitness_record(record) {
         Ok(FitnessRecord::Daily(day)) => day.samples(offset)?,
-        Ok(FitnessRecord::Sleep(sleep)) => sleep.session.samples(),
+        Ok(FitnessRecord::Sleep(sleep)) => sleep.samples(),
         Ok(FitnessRecord::SpotSpo2(spot)) => vec![spot.sample()?],
         Ok(FitnessRecord::ContinuousHeartRate(day)) => day.samples(offset)?,
         Ok(FitnessRecord::ContinuousSpo2(day)) => day.samples(offset)?,

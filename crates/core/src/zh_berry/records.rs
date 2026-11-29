@@ -191,7 +191,7 @@ pub struct StageTotal {
     pub percent: u16,
 }
 
-/// One sleep session; the facts give no unit for durations nor a scale for readiness and breath.
+/// One sleep session; the facts give no unit for durations nor a scale for readiness, and breath is per minute by name only.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SleepRecord {
     pub session: SleepSession,
