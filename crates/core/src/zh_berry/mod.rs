@@ -2,14 +2,23 @@
 
 mod error;
 mod frame;
+mod history;
 mod private;
 mod sewear;
+mod sport;
+mod transfer;
 
 pub use crate::zh_common::{BatteryStatus, ChargeState};
 pub use error::Error;
 pub use frame::{
     Ask, ChunkKind, Event, FileChunk, FileHeader, FileType, Frame, Initiator, Packet, StreamReader,
     encode_ask, encode_private_frame, encode_sewear_frame,
+};
+pub use history::{
+    FitnessKind, FitnessRecordId, SportRecordId, UploadOutcome, UploadStatus,
+    daily_id_list_command, decode_fitness_id_list, decode_sport_id_list, decode_upload_status,
+    delete_daily_records_command, delete_sport_records_command, request_daily_upload_command,
+    request_sport_upload_command, sport_id_list_command,
 };
 pub use private::{
     BindStatus, Binding, DeviceIdentity, ProtocolInfo, SUPPORTED_PROTOCOL_VERSION, UserIdentity,
@@ -20,3 +29,5 @@ pub use sewear::{
     CommandId, DeviceInfo, decode_battery, decode_device_info, get_battery_command,
     get_device_info_command, set_time_command, unbind_command,
 };
+pub use sport::{SportDataType, SportId, SportRecord, split_sport_file};
+pub use transfer::{LargeFile, LargeFileReceiver};
