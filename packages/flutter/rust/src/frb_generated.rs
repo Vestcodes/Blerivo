@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 187301471;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 144932509;
 
 // Section: executor
 
@@ -274,6 +274,38 @@ fn wire__crate__api__session__WatchSession_ido_impl(
         },
     )
 }
+fn wire__crate__api__session__WatchSession_jstyle_j1860_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "WatchSession_jstyle_j1860",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_settings = <crate::api::session::SyncSettings>::sse_decode(&mut deserializer);
+            let api_saved_state = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, crate::api::session::SessionError>((move || {
+                let output_ok =
+                    crate::api::session::WatchSession::jstyle_j1860(api_settings, api_saved_state)?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__session__WatchSession_kaha_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -416,6 +448,42 @@ fn wire__crate__api__session__WatchSession_qc_ring_impl(
             transform_result_sse::<_, crate::api::session::SessionError>((move || {
                 let output_ok =
                     crate::api::session::WatchSession::qc_ring(api_settings, api_saved_state)?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__session__WatchSession_rt_thread_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "WatchSession_rt_thread",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_settings = <crate::api::session::SyncSettings>::sse_decode(&mut deserializer);
+            let api_saved_state = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
+            let api_account_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, crate::api::session::SessionError>((move || {
+                let output_ok = crate::api::session::WatchSession::rt_thread(
+                    api_settings,
+                    api_saved_state,
+                    api_account_id,
+                )?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -639,6 +707,76 @@ fn wire__crate__api__session__WatchSession_yc_ute_impl(
             transform_result_sse::<_, crate::api::session::SessionError>((move || {
                 let output_ok =
                     crate::api::session::WatchSession::yc_ute(api_settings, api_saved_state)?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__session__WatchSession_zh_apricot_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "WatchSession_zh_apricot",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_settings = <crate::api::session::SyncSettings>::sse_decode(&mut deserializer);
+            let api_saved_state = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, crate::api::session::SessionError>((move || {
+                let output_ok =
+                    crate::api::session::WatchSession::zh_apricot(api_settings, api_saved_state)?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__session__WatchSession_zh_berry_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "WatchSession_zh_berry",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_settings = <crate::api::session::SyncSettings>::sse_decode(&mut deserializer);
+            let api_saved_state = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
+            let api_phone_name = <String>::sse_decode(&mut deserializer);
+            let api_system_version = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, crate::api::session::SessionError>((move || {
+                let output_ok = crate::api::session::WatchSession::zh_berry(
+                    api_settings,
+                    api_saved_state,
+                    api_phone_name,
+                    api_system_version,
+                )?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -1651,8 +1789,8 @@ fn pde_ffi_dispatcher_primary_impl(
 ) {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        19 => wire__crate__api__init_app_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__aggregate__merge_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__init_app_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__aggregate__merge_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1671,18 +1809,22 @@ fn pde_ffi_dispatcher_sync_impl(
         4 => wire__crate__api__session__WatchSession_fitcloud_impl(ptr, rust_vec_len, data_len),
         5 => wire__crate__api__session__WatchSession_handle_impl(ptr, rust_vec_len, data_len),
         6 => wire__crate__api__session__WatchSession_ido_impl(ptr, rust_vec_len, data_len),
-        7 => wire__crate__api__session__WatchSession_kaha_impl(ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__session__WatchSession_moyoung_impl(ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__session__WatchSession_noise_wear_impl(ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__session__WatchSession_qc_ring_impl(ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__session__WatchSession_ryeex_impl(ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__session__WatchSession_saved_state_impl(ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__session__WatchSession_sma_impl(ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__session__WatchSession_touchgui_impl(ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__session__WatchSession_wiiteer_impl(ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__session__WatchSession_yc_ute_impl(ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__session__WatchSession_zh_navplus_impl(ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__identify__identify_impl(ptr, rust_vec_len, data_len),
+        7 => wire__crate__api__session__WatchSession_jstyle_j1860_impl(ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__session__WatchSession_kaha_impl(ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__session__WatchSession_moyoung_impl(ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__session__WatchSession_noise_wear_impl(ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__session__WatchSession_qc_ring_impl(ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__session__WatchSession_rt_thread_impl(ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__session__WatchSession_ryeex_impl(ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__session__WatchSession_saved_state_impl(ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__session__WatchSession_sma_impl(ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__session__WatchSession_touchgui_impl(ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__session__WatchSession_wiiteer_impl(ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__session__WatchSession_yc_ute_impl(ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__session__WatchSession_zh_apricot_impl(ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__session__WatchSession_zh_berry_impl(ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__session__WatchSession_zh_navplus_impl(ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__identify__identify_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }

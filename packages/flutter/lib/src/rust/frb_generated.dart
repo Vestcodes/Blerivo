@@ -69,7 +69,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 187301471;
+  int get rustContentHash => 144932509;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -117,6 +117,11 @@ abstract class RustLibApi extends BaseApi {
     Uint8List? savedState,
   });
 
+  WatchSession crateApiSessionWatchSessionJstyleJ1860({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  });
+
   WatchSession crateApiSessionWatchSessionKaha({
     required SyncSettings settings,
     Uint8List? savedState,
@@ -140,6 +145,12 @@ abstract class RustLibApi extends BaseApi {
   WatchSession crateApiSessionWatchSessionQcRing({
     required SyncSettings settings,
     Uint8List? savedState,
+  });
+
+  WatchSession crateApiSessionWatchSessionRtThread({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    required String accountId,
   });
 
   WatchSession crateApiSessionWatchSessionRyeex({
@@ -174,6 +185,18 @@ abstract class RustLibApi extends BaseApi {
   WatchSession crateApiSessionWatchSessionYcUte({
     required SyncSettings settings,
     Uint8List? savedState,
+  });
+
+  WatchSession crateApiSessionWatchSessionZhApricot({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  });
+
+  WatchSession crateApiSessionWatchSessionZhBerry({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    required String phoneName,
+    required String systemVersion,
   });
 
   WatchSession crateApiSessionWatchSessionZhNavplus({
@@ -413,6 +436,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  WatchSession crateApiSessionWatchSessionJstyleJ1860({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sync_settings(settings, serializer);
+          sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 7)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession,
+          decodeErrorData: sse_decode_session_error,
+        ),
+        constMeta: kCrateApiSessionWatchSessionJstyleJ1860ConstMeta,
+        argValues: [settings, savedState],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSessionWatchSessionJstyleJ1860ConstMeta =>
+      const TaskConstMeta(
+        debugName: "WatchSession_jstyle_j1860",
+        argNames: ["settings", "savedState"],
+      );
+
+  @override
   WatchSession crateApiSessionWatchSessionKaha({
     required SyncSettings settings,
     Uint8List? savedState,
@@ -427,7 +481,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
           sse_encode_kaha_phone_type_command(phoneTypeCommand, serializer);
           sse_encode_list_kaha_history(histories, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 7)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 8)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -460,7 +514,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_box_autoadd_sync_settings(settings, serializer);
           sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
           sse_encode_opt_box_autoadd_u_16(functionBits, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 8)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 9)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -495,7 +549,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
           sse_encode_box_autoadd_noise_wear_time_zone(timeZone, serializer);
           sse_encode_hour_format(hourFormat, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 9)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 10)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -526,7 +580,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_sync_settings(settings, serializer);
           sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 10)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -547,6 +601,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  WatchSession crateApiSessionWatchSessionRtThread({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    required String accountId,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sync_settings(settings, serializer);
+          sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
+          sse_encode_String(accountId, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession,
+          decodeErrorData: sse_decode_session_error,
+        ),
+        constMeta: kCrateApiSessionWatchSessionRtThreadConstMeta,
+        argValues: [settings, savedState, accountId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSessionWatchSessionRtThreadConstMeta =>
+      const TaskConstMeta(
+        debugName: "WatchSession_rt_thread",
+        argNames: ["settings", "savedState", "accountId"],
+      );
+
+  @override
   WatchSession crateApiSessionWatchSessionRyeex({
     required SyncSettings settings,
     Uint8List? savedState,
@@ -561,7 +648,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
           sse_encode_opt_list_prim_u_8_strict(bluetoothAddress, serializer);
           sse_encode_box_autoadd_ryeex_time_zone(timeZone, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 13)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -593,7 +680,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_opt_list_prim_u_8_strict,
@@ -623,7 +710,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_sync_settings(settings, serializer);
           sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 13)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -654,7 +741,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_sync_settings(settings, serializer);
           sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -691,7 +778,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(timeZoneId, serializer);
           sse_encode_hour_format(hourFormat, serializer);
           sse_encode_box_autoadd_wiiteer_device_type(deviceType, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -728,7 +815,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_sync_settings(settings, serializer);
           sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -749,6 +836,72 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  WatchSession crateApiSessionWatchSessionZhApricot({
+    required SyncSettings settings,
+    Uint8List? savedState,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sync_settings(settings, serializer);
+          sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 19)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession,
+          decodeErrorData: sse_decode_session_error,
+        ),
+        constMeta: kCrateApiSessionWatchSessionZhApricotConstMeta,
+        argValues: [settings, savedState],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSessionWatchSessionZhApricotConstMeta =>
+      const TaskConstMeta(
+        debugName: "WatchSession_zh_apricot",
+        argNames: ["settings", "savedState"],
+      );
+
+  @override
+  WatchSession crateApiSessionWatchSessionZhBerry({
+    required SyncSettings settings,
+    Uint8List? savedState,
+    required String phoneName,
+    required String systemVersion,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_sync_settings(settings, serializer);
+          sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
+          sse_encode_String(phoneName, serializer);
+          sse_encode_String(systemVersion, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 20)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession,
+          decodeErrorData: sse_decode_session_error,
+        ),
+        constMeta: kCrateApiSessionWatchSessionZhBerryConstMeta,
+        argValues: [settings, savedState, phoneName, systemVersion],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSessionWatchSessionZhBerryConstMeta =>
+      const TaskConstMeta(
+        debugName: "WatchSession_zh_berry",
+        argNames: ["settings", "savedState", "phoneName", "systemVersion"],
+      );
+
+  @override
   WatchSession crateApiSessionWatchSessionZhNavplus({
     required SyncSettings settings,
     Uint8List? savedState,
@@ -759,7 +912,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_sync_settings(settings, serializer);
           sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 21)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -786,7 +939,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_service_data(serviceData, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 22)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_opt_box_autoadd_protocol,
@@ -811,7 +964,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 23,
             port: port_,
           );
         },
@@ -841,7 +994,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 24,
             port: port_,
           );
         },
