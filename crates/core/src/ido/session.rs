@@ -8,11 +8,14 @@ use super::{
     encrypted_code_request, is_bind_refusal, set_time_request, transfer_abort_status,
 };
 use crate::readings::Sample;
-use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError};
+use crate::session::{Characteristic, Event, Progress, Request, SavedState, Session, SessionError};
 use crate::time::{LocalDateTime, UtcOffset};
 
 const REQUIRED_CHARACTERISTICS: [u16; 3] = [COMMANDS, NOTIFY, HEALTH_NOTIFY];
 const SUBSCRIPTION_ORDER: [u16; 2] = [NOTIFY, HEALTH_NOTIFY];
+const SAVED_STATE_VERSION: u8 = 1;
+const SAVED_BOUND: u8 = 1;
+const SAVED_BOUND_WITH_CHALLENGE: u8 = 2;
 
 /// How the watch and this phone were bound before this connect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +26,25 @@ pub enum Pairing {
     Bound,
     /// Bound by answering the watch's 12-byte challenge, which the watch wants answered on every connect.
     BoundWithChallenge,
+}
+
+impl Pairing {
+    pub fn to_saved_state(self) -> Option<SavedState> {
+        let code = match self {
+            Pairing::Unbound => return None,
+            Pairing::Bound => SAVED_BOUND,
+            Pairing::BoundWithChallenge => SAVED_BOUND_WITH_CHALLENGE,
+        };
+        Some(SavedState(vec![SAVED_STATE_VERSION, code]))
+    }
+
+    pub fn from_saved_state(state: &SavedState) -> Result<Self, Error> {
+        match state.0.as_slice() {
+            [SAVED_STATE_VERSION, SAVED_BOUND] => Ok(Pairing::Bound),
+            [SAVED_STATE_VERSION, SAVED_BOUND_WITH_CHALLENGE] => Ok(Pairing::BoundWithChallenge),
+            _ => Err(Error::InvalidSavedState),
+        }
+    }
 }
 
 /// What the phone knows before it connects.
@@ -41,6 +63,7 @@ pub struct IdoSession {
     config: SessionConfig,
     replies: Replies,
     step: Step,
+    bound_as: Pairing,
 }
 
 enum Step {
@@ -61,6 +84,7 @@ impl IdoSession {
             config,
             replies: Replies::default(),
             step: Step::AwaitingServices,
+            bound_as: Pairing::Unbound,
         }
     }
 
@@ -120,7 +144,7 @@ impl IdoSession {
         }
     }
 
-    fn take_short(&self, step: Step, frame: &ShortFrame) -> Advance {
+    fn take_short(&mut self, step: Step, frame: &ShortFrame) -> Advance {
         match step {
             Step::Binding if is_bind_refusal(frame) => Err(Error::BindRefused.into()),
             Step::Binding if frame.answers(&bind_request()) => {
@@ -131,6 +155,7 @@ impl IdoSession {
             }
             Step::AnsweringChallenge(sent) if frame.answers(&sent) => {
                 decode_encrypted_auth_reply(&frame.payload)?;
+                self.bound_as = Pairing::BoundWithChallenge;
                 Ok(one_request(self.set_clock()))
             }
             Step::SettingClock if frame.answers(&self.set_time()) => Ok(self.start_sync()),
@@ -144,9 +169,12 @@ impl IdoSession {
         syncing(sync, Vec::new())
     }
 
-    fn bound(&self, reply: BindReply) -> Advance {
+    fn bound(&mut self, reply: BindReply) -> Advance {
         match reply {
-            BindReply::Bound => Ok(one_request(self.set_clock())),
+            BindReply::Bound => {
+                self.bound_as = Pairing::Bound;
+                Ok(one_request(self.set_clock()))
+            }
             BindReply::Challenge(code) => Ok(answer(&code)),
             BindReply::CodeRequired { digits } => Err(Error::BindCodeRequired { digits }.into()),
             BindReply::Failed => Err(Error::BindFailed.into()),
@@ -161,6 +189,10 @@ impl Session for IdoSession {
         let (step, progress) = self.advance(step, event)?;
         self.step = step;
         Ok(progress)
+    }
+
+    fn saved_state(&self) -> Option<SavedState> {
+        self.bound_as.to_saved_state()
     }
 }
 
@@ -432,6 +464,39 @@ mod tests {
         assert_eq!(
             error_after(UNBOUND_WATCH, &[&[0x04, 0x01, 0x01]]),
             Some(Error::BindFailed)
+        );
+    }
+
+    #[test]
+    fn saves_a_plain_bind_once_the_watch_accepts_it() {
+        let (mut session, _) = connected_session(UNBOUND_WATCH);
+        let _ = session.handle(notified(&[0x04, 0x01, 0x00, 0x00]));
+
+        assert_eq!(session.saved_state(), Some(SavedState(vec![0x01, 0x01])));
+    }
+
+    #[test]
+    fn keeps_no_state_before_an_unbound_watch_answers() {
+        let (session, _) = connected_session(UNBOUND_WATCH);
+
+        assert_eq!(session.saved_state(), None);
+    }
+
+    #[test]
+    fn reads_back_a_saved_challenge_pairing() {
+        let saved = Pairing::BoundWithChallenge.to_saved_state();
+
+        assert_eq!(
+            saved.map(|state| Pairing::from_saved_state(&state)),
+            Some(Ok(Pairing::BoundWithChallenge))
+        );
+    }
+
+    #[test]
+    fn rejects_a_saved_pairing_it_does_not_know() {
+        assert_eq!(
+            Pairing::from_saved_state(&SavedState(vec![0x01, 0x09])),
+            Err(Error::InvalidSavedState)
         );
     }
 
