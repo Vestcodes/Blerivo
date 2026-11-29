@@ -1,5 +1,5 @@
 use super::{Error, KeyFlag, request_frame};
-use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use crate::readings::{InstantOutOfRange, Measurement, Sample, divide_rounding_half_up};
 use crate::time::{UnixSeconds, UtcOffset};
 
 const DATA_COMMAND: u8 = 0x05;
@@ -13,6 +13,7 @@ const BLOOD_OXYGEN_RECORD_LENGTH: usize = 6;
 const STRESS_RECORD_LENGTH: usize = 6;
 const HIGHEST_STRESS: u8 = 100;
 const ACTIVITY_RECORD_LENGTH: usize = 16;
+const TEN_THOUSANDTHS_PER_UNIT: u32 = 10_000;
 const SLEEP_RECORD_LENGTH: usize = 7;
 
 /// A stored history the watch keeps until the phone deletes it.
@@ -155,11 +156,46 @@ impl StressRecord {
     }
 }
 
-/// Steps are the running total for the day at `at`; consecutive records give the steps in between.
+/// The running calories and distance of the day, in ten-thousandths of a kcal and of a meter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DailyTotals {
+    pub calories: i32,
+    pub distance: i32,
+}
+
+impl DailyTotals {
+    const AT_MIDNIGHT: DailyTotals = DailyTotals {
+        calories: 0,
+        distance: 0,
+    };
+
+    fn since(&self, baseline: DailyTotals) -> Vec<Measurement> {
+        let calories =
+            increase(self.calories, baseline.calories).map(|calories| Measurement::ActiveEnergy {
+                kilocalories: divide_rounding_half_up(calories, TEN_THOUSANDTHS_PER_UNIT),
+            });
+        let distance =
+            increase(self.distance, baseline.distance).map(|distance| Measurement::Distance {
+                meters: divide_rounding_half_up(distance, TEN_THOUSANDTHS_PER_UNIT),
+            });
+        [distance, calories].into_iter().flatten().collect()
+    }
+}
+
+/// A negative total is no total, and a total that fell has no increase.
+fn increase(total: i32, baseline: i32) -> Option<u32> {
+    u32::try_from(total)
+        .ok()?
+        .checked_sub(u32::try_from(baseline).ok()?)
+}
+
+/// Steps, calories and distance are the running totals for the day at `at`; consecutive records give what
+/// came in between. A state saved before the calories and distance were read has no totals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActivityRecord {
     pub at: DeviceTime,
     pub daily_steps: u32,
+    pub daily_totals: Option<DailyTotals>,
 }
 
 impl ActivityRecord {
@@ -171,24 +207,60 @@ impl ActivityRecord {
         previous: Option<ActivityRecord>,
         offset: UtcOffset,
     ) -> Result<Option<Sample>, InstantOutOfRange> {
-        let baseline = previous
-            .filter(|previous| previous.at.midnight() == self.at.midnight())
-            .unwrap_or(self.day_start());
+        let baseline = self.baseline(previous);
         let steps = self.daily_steps.checked_sub(baseline.daily_steps);
         match steps {
-            Some(steps) if baseline.at <= self.at => Ok(Some(Sample {
-                start: baseline.at.checked_instant(offset)?,
-                end: self.at.checked_instant(offset)?,
-                measurement: Measurement::StepCount(steps),
-            })),
-            _ => Ok(None),
+            Some(steps) => self.sample_since(baseline, Measurement::StepCount(steps), offset),
+            None => Ok(None),
         }
+    }
+
+    /// Distance and active energy since the previous record of the same day, on the interval of its steps.
+    ///
+    /// A total that fell, or that the previous record never had, gives no sample.
+    pub fn totals_since(
+        &self,
+        previous: Option<ActivityRecord>,
+        offset: UtcOffset,
+    ) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let baseline = self.baseline(previous);
+        let Some((totals, baseline_totals)) = self.daily_totals.zip(baseline.daily_totals) else {
+            return Ok(Vec::new());
+        };
+        totals
+            .since(baseline_totals)
+            .into_iter()
+            .filter_map(|measurement| self.sample_since(baseline, measurement, offset).transpose())
+            .collect()
+    }
+
+    fn baseline(&self, previous: Option<ActivityRecord>) -> ActivityRecord {
+        previous
+            .filter(|previous| previous.at.midnight() == self.at.midnight())
+            .unwrap_or(self.day_start())
+    }
+
+    fn sample_since(
+        &self,
+        baseline: ActivityRecord,
+        measurement: Measurement,
+        offset: UtcOffset,
+    ) -> Result<Option<Sample>, InstantOutOfRange> {
+        if baseline.at > self.at {
+            return Ok(None);
+        }
+        Ok(Some(Sample {
+            start: baseline.at.checked_instant(offset)?,
+            end: self.at.checked_instant(offset)?,
+            measurement,
+        }))
     }
 
     fn day_start(&self) -> ActivityRecord {
         ActivityRecord {
             at: self.at.midnight(),
             daily_steps: 0,
+            daily_totals: Some(DailyTotals::AT_MIDNIGHT),
         }
     }
 }
@@ -269,6 +341,10 @@ pub fn decode_activity_records(payload: &[u8]) -> Result<Vec<ActivityRecord>, Er
     fixed_records::<ACTIVITY_RECORD_LENGTH, _>(payload, |record| ActivityRecord {
         at: device_time(record),
         daily_steps: u32::from_be_bytes([0, record[5], record[6], record[7]]),
+        daily_totals: Some(DailyTotals {
+            calories: i32::from_be_bytes([record[8], record[9], record[10], record[11]]),
+            distance: i32::from_be_bytes([record[12], record[13], record[14], record[15]]),
+        }),
     })
 }
 
@@ -336,7 +412,18 @@ mod tests {
     ];
 
     fn steps(at: DeviceTime, daily_steps: u32) -> ActivityRecord {
-        ActivityRecord { at, daily_steps }
+        ActivityRecord {
+            at,
+            daily_steps,
+            daily_totals: None,
+        }
+    }
+
+    fn with_totals(at: DeviceTime, calories: i32, distance: i32) -> ActivityRecord {
+        ActivityRecord {
+            daily_totals: Some(DailyTotals { calories, distance }),
+            ..steps(at, 0)
+        }
     }
 
     fn step_sample(start: UnixSeconds, steps: u32) -> Option<Sample> {
@@ -432,11 +519,23 @@ mod tests {
         ];
 
         assert_eq!(
-            decode_activity_records(&payload),
-            Ok(vec![ActivityRecord {
-                at: NOVEMBER_29_2026_08_00_LOCAL,
-                daily_steps: 100_000
-            }])
+            decode_activity_records(&payload).map(|records| records[0].daily_steps),
+            Ok(100_000)
+        );
+    }
+
+    #[test]
+    fn decodes_the_running_calories_and_distance_as_i32_big_endian() {
+        let payload = [
+            0x32, 0x9E, 0x98, 0x00, 0x08, 0, 0, 0, 0x00, 0x03, 0xD0, 0x90, 0x00, 0x7A, 0x12, 0x00,
+        ];
+
+        assert_eq!(
+            decode_activity_records(&payload).map(|records| records[0].daily_totals),
+            Ok(Some(DailyTotals {
+                calories: 250_000,
+                distance: 8_000_000
+            }))
         );
     }
 
@@ -722,5 +821,105 @@ mod tests {
         let record = steps(NOVEMBER_29_2026_07_00_LOCAL, 1_200);
 
         assert_eq!(record.steps_since(Some(previous), INDIA), Ok(None));
+    }
+
+    fn interval(start: UnixSeconds, measurement: Measurement) -> Sample {
+        Sample {
+            start,
+            end: EIGHT_AM_INSTANT,
+            measurement,
+        }
+    }
+
+    #[test]
+    fn counts_the_first_distance_and_energy_of_a_day_from_midnight() {
+        let record = with_totals(NOVEMBER_29_2026_08_00_LOCAL, 250_000, 8_000_000);
+
+        assert_eq!(
+            record.totals_since(None, INDIA),
+            Ok(vec![
+                interval(MIDNIGHT_INSTANT, Measurement::Distance { meters: 800 }),
+                interval(
+                    MIDNIGHT_INSTANT,
+                    Measurement::ActiveEnergy { kilocalories: 25 }
+                ),
+            ])
+        );
+    }
+
+    #[test]
+    fn counts_distance_and_energy_since_the_previous_record_of_the_day() {
+        let previous = with_totals(NOVEMBER_29_2026_07_00_LOCAL, 250_000, 8_000_000);
+        let record = with_totals(NOVEMBER_29_2026_08_00_LOCAL, 305_000, 9_500_000);
+
+        assert_eq!(
+            record.totals_since(Some(previous), INDIA),
+            Ok(vec![
+                interval(SEVEN_AM_INSTANT, Measurement::Distance { meters: 150 }),
+                interval(
+                    SEVEN_AM_INSTANT,
+                    Measurement::ActiveEnergy { kilocalories: 6 }
+                ),
+            ])
+        );
+    }
+
+    #[test]
+    fn rounds_half_a_unit_up() {
+        let previous = with_totals(NOVEMBER_29_2026_07_00_LOCAL, 0, 0);
+        let record = with_totals(NOVEMBER_29_2026_08_00_LOCAL, 5_000, 4_999);
+
+        assert_eq!(
+            record
+                .totals_since(Some(previous), INDIA)
+                .map(|samples| samples.iter().map(|sample| sample.measurement).collect()),
+            Ok(vec![
+                Measurement::Distance { meters: 0 },
+                Measurement::ActiveEnergy { kilocalories: 1 },
+            ])
+        );
+    }
+
+    #[test]
+    fn drops_only_the_total_that_falls() {
+        let previous = with_totals(NOVEMBER_29_2026_07_00_LOCAL, 250_000, 8_000_000);
+        let record = with_totals(NOVEMBER_29_2026_08_00_LOCAL, 305_000, 7_000_000);
+
+        assert_eq!(
+            record.totals_since(Some(previous), INDIA),
+            Ok(vec![interval(
+                SEVEN_AM_INSTANT,
+                Measurement::ActiveEnergy { kilocalories: 6 }
+            )])
+        );
+    }
+
+    #[test]
+    fn drops_a_negative_total() {
+        let record = with_totals(NOVEMBER_29_2026_08_00_LOCAL, -1, 8_000_000);
+
+        assert_eq!(
+            record.totals_since(None, INDIA),
+            Ok(vec![interval(
+                MIDNIGHT_INSTANT,
+                Measurement::Distance { meters: 800 }
+            )])
+        );
+    }
+
+    #[test]
+    fn gives_no_totals_after_a_record_saved_without_them() {
+        let previous = steps(NOVEMBER_29_2026_07_00_LOCAL, 1_000);
+        let record = with_totals(NOVEMBER_29_2026_08_00_LOCAL, 305_000, 9_500_000);
+
+        assert_eq!(record.totals_since(Some(previous), INDIA), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn gives_no_totals_for_a_record_older_than_the_previous_one() {
+        let previous = with_totals(NOVEMBER_29_2026_08_00_LOCAL, 250_000, 8_000_000);
+        let record = with_totals(NOVEMBER_29_2026_07_00_LOCAL, 305_000, 9_500_000);
+
+        assert_eq!(record.totals_since(Some(previous), INDIA), Ok(Vec::new()));
     }
 }

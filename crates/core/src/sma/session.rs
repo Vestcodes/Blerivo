@@ -633,10 +633,10 @@ mod tests {
             (
                 "activity batch of two",
                 notified(&[
-                    0xAB, 0x11, 0x00, 0x23, 0xB1, 0x2E, 0x05, 0x02, 0x10, 0x32, 0x9E, 0x89, 0xF0,
-                    0x08, 0x00, 0x03, 0xE8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x32,
-                    0x9E, 0x98, 0x00, 0x08, 0x00, 0x04, 0xB0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                    0x00, 0x00,
+                    0xAB, 0x11, 0x00, 0x23, 0x78, 0x34, 0x05, 0x02, 0x10, 0x32, 0x9E, 0x89, 0xF0,
+                    0x08, 0x00, 0x03, 0xE8, 0x00, 0x03, 0xD0, 0x90, 0x00, 0x7A, 0x12, 0x00, 0x32,
+                    0x9E, 0x98, 0x00, 0x08, 0x00, 0x04, 0xB0, 0x00, 0x04, 0xA7, 0x68, 0x00, 0x90,
+                    0xF5, 0x60,
                 ]),
             ),
             (
@@ -646,8 +646,8 @@ mod tests {
             (
                 "activity batch of one",
                 notified(&[
-                    0xAB, 0x11, 0x00, 0x13, 0x90, 0x4A, 0x05, 0x02, 0x10, 0x32, 0x9E, 0xA6, 0x10,
-                    0x08, 0x00, 0x05, 0xDC, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                    0xAB, 0x11, 0x00, 0x13, 0x3C, 0x3D, 0x05, 0x02, 0x10, 0x32, 0x9E, 0xA6, 0x10,
+                    0x08, 0x00, 0x05, 0xDC, 0x00, 0x05, 0xAD, 0x20, 0x00, 0xB7, 0x1B, 0x00,
                 ]),
             ),
             (
@@ -840,8 +840,26 @@ mod tests {
             samples,
             Ok(vec![
                 sample(MIDNIGHT, SEVEN_AM, Measurement::StepCount(1_000)),
+                sample(MIDNIGHT, SEVEN_AM, Measurement::Distance { meters: 800 }),
+                sample(
+                    MIDNIGHT,
+                    SEVEN_AM,
+                    Measurement::ActiveEnergy { kilocalories: 25 }
+                ),
                 sample(SEVEN_AM, EIGHT_AM, Measurement::StepCount(200)),
+                sample(SEVEN_AM, EIGHT_AM, Measurement::Distance { meters: 150 }),
+                sample(
+                    SEVEN_AM,
+                    EIGHT_AM,
+                    Measurement::ActiveEnergy { kilocalories: 6 }
+                ),
                 sample(EIGHT_AM, NINE_AM, Measurement::StepCount(300)),
+                sample(EIGHT_AM, NINE_AM, Measurement::Distance { meters: 250 }),
+                sample(
+                    EIGHT_AM,
+                    NINE_AM,
+                    Measurement::ActiveEnergy { kilocalories: 7 }
+                ),
                 sample(1_795_887_000, 1_795_887_900, sleep(SleepStage::Light)),
                 sample(1_795_887_900, 1_795_897_800, sleep(SleepStage::Deep)),
                 sample(1_795_897_800, 1_795_908_600, sleep(SleepStage::Light)),
