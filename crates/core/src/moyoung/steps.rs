@@ -1,6 +1,6 @@
 use super::Error;
 use super::fields::{require_length, u24_le};
-use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use crate::readings::{InstantOutOfRange, Measurement, Sample, day_long_sample};
 use crate::time::LocalDay;
 
 const TOTALS_LENGTH: usize = 9;
@@ -11,7 +11,6 @@ const SLOTTED_TOTALS_LENGTH: usize = 12;
 const SLOTTED_TOTALS_WITH_ACTIVE_TIME_LENGTH: usize = 16;
 const ACTIVE_TIME_FIELD: usize = 3;
 const UNSET_FIELD: u32 = 0x00FF_FFFF;
-const MINUTES_PER_DAY: u32 = 1_440;
 
 /// A day's totals; active time comes only in the longer forms, and its unit is not stated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,13 +43,13 @@ impl ActivityTotals {
         if self.distance_metres == 0 {
             return Ok(None);
         }
-        Ok(Some(Sample {
-            start: day.instant(0).ok_or(InstantOutOfRange)?,
-            end: day.instant(MINUTES_PER_DAY).ok_or(InstantOutOfRange)?,
-            measurement: Measurement::Distance {
+        day_long_sample(
+            day,
+            Measurement::Distance {
                 meters: self.distance_metres,
             },
-        }))
+        )
+        .map(Some)
     }
 }
 

@@ -1,12 +1,13 @@
 use super::records::{ActivityItem, OffsetValue};
-use crate::readings::{InstantOutOfRange, Measurement, Sample, joules_from_kilocalories};
+use crate::readings::{
+    InstantOutOfRange, Measurement, Sample, day_long_sample, joules_from_kilocalories,
+};
 use crate::time::{LocalDay, UnixSeconds};
 
 const OFFSETS_WITHOUT_SAMPLE: [u8; 2] = [0, 255];
 const CARRIED_OFFSET: u32 = 255;
 const ACTIVITY_ITEM_MINUTES: u32 = 15;
 const SECONDS_PER_MINUTE: u32 = 60;
-const MINUTES_PER_DAY: u32 = 24 * 60;
 const NO_RESTING_RATE: u8 = 0;
 
 /// How far one day's items have run from 00:00 local on the head's date, in the unit of the history's items.
@@ -132,15 +133,7 @@ pub(super) fn resting_heart_rate_sample(
     day: LocalDay,
     bpm: u8,
 ) -> Option<Result<Sample, InstantOutOfRange>> {
-    (bpm != NO_RESTING_RATE).then(|| {
-        let start = day.instant(0).ok_or(InstantOutOfRange)?;
-        let end = day.instant(MINUTES_PER_DAY).ok_or(InstantOutOfRange)?;
-        Ok(Sample {
-            start,
-            end,
-            measurement: Measurement::RestingHeartRate { bpm },
-        })
-    })
+    (bpm != NO_RESTING_RATE).then(|| day_long_sample(day, Measurement::RestingHeartRate { bpm }))
 }
 
 #[cfg(test)]

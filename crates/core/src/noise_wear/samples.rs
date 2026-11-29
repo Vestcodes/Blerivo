@@ -1,10 +1,10 @@
 use super::{Activity, ActivityData, HeartRate};
-use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use crate::readings::{InstantOutOfRange, Measurement, Sample, day_long_sample};
 use crate::ryeex_family::{
     heart_rate_measurement, oxygen_measurement, reading_samples, series_samples, sleep_samples,
     step_samples, stress_samples,
 };
-use crate::time::{UnixSeconds, UtcOffset};
+use crate::time::{LocalDay, UnixSeconds, UtcOffset};
 
 const SECONDS_PER_DAY: i64 = 86_400;
 const SECONDS_PER_MINUTE: i64 = 60;
@@ -22,7 +22,11 @@ pub fn activity_samples(
     match &activity.data {
         ActivityData::Steps(series) => step_samples(series, midnight),
         ActivityData::Distance(series) => series_samples(series, midnight, meters),
-        ActivityData::HeartRate(heart_rate) => heart_rate_samples(heart_rate, midnight),
+        ActivityData::HeartRate(heart_rate) => heart_rate_samples(
+            heart_rate,
+            midnight,
+            LocalDay::containing(activity.at, offset),
+        ),
         ActivityData::Stress(stress) => stress_samples(&stress.readings, midnight),
         ActivityData::BloodOxygen(readings) => {
             reading_samples(readings, midnight, oxygen_measurement)
@@ -37,29 +41,20 @@ pub fn activity_samples(
 fn heart_rate_samples(
     heart_rate: &HeartRate,
     midnight: i64,
+    day: LocalDay,
 ) -> Result<Vec<Sample>, InstantOutOfRange> {
     let mut samples = reading_samples(&heart_rate.readings, midnight, heart_rate_measurement)?;
     let resting = u8::try_from(heart_rate.resting_bpm)
         .ok()
         .filter(|bpm| *bpm != NO_RESTING_HEART_RATE);
     if let Some(bpm) = resting {
-        samples.push(Sample {
-            start: instant(midnight)?,
-            end: instant(midnight + SECONDS_PER_DAY)?,
-            measurement: Measurement::RestingHeartRate { bpm },
-        });
+        samples.push(day_long_sample(day, Measurement::RestingHeartRate { bpm })?);
     }
     Ok(samples)
 }
 
 fn meters(meters: u32) -> Measurement {
     Measurement::Distance { meters }
-}
-
-fn instant(seconds: i64) -> Result<UnixSeconds, InstantOutOfRange> {
-    u32::try_from(seconds)
-        .map(UnixSeconds)
-        .map_err(|_| InstantOutOfRange)
 }
 
 fn local_midnight(at: UnixSeconds, offset: UtcOffset) -> i64 {

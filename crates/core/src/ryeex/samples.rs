@@ -1,12 +1,11 @@
 use super::{HealthData, HealthRecord};
-use crate::readings::{InstantOutOfRange, Measurement, Sample};
+use crate::readings::{InstantOutOfRange, Measurement, Sample, day_long_sample};
 use crate::ryeex_family::{
     heart_rate_measurement, oxygen_measurement, reading_samples, sleep_samples, step_samples,
     stress_samples,
 };
 use crate::time::{LocalDay, UtcOffset};
 
-const MINUTES_PER_DAY: u32 = 24 * 60;
 const NO_RESTING_RATE: u8 = 0;
 
 /// Steps, heart rate with its resting rate, SpO2, stress and sleep as samples; the other kinds lack a documented
@@ -43,11 +42,7 @@ fn resting_sample(bpm: u32, day: LocalDay) -> Result<Option<Sample>, InstantOutO
     let Some(bpm) = u8::try_from(bpm).ok().filter(|&bpm| bpm != NO_RESTING_RATE) else {
         return Ok(None);
     };
-    Ok(Some(Sample {
-        start: day.instant(0).ok_or(InstantOutOfRange)?,
-        end: day.instant(MINUTES_PER_DAY).ok_or(InstantOutOfRange)?,
-        measurement: Measurement::RestingHeartRate { bpm },
-    }))
+    day_long_sample(day, Measurement::RestingHeartRate { bpm }).map(Some)
 }
 
 #[cfg(test)]
