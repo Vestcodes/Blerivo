@@ -8,17 +8,32 @@
     "node": ">=22.23.4"
   },
   "scripts": {
-    "dev": "astro dev",
-    "build": "astro build",
-    "preview": "astro preview",
-    "typecheck": "astro check"
+    "dev": "next dev --port 4322",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "fumadocs-mdx && next typegen && tsc --noEmit",
+    "postinstall": "fumadocs-mdx"
   },
   "dependencies": {
-    "@astrojs/starlight": "0.43.1",
-    "astro": "7.4.12"
+    "fumadocs-core": "16.19.3",
+    "fumadocs-mdx": "15.6.2",
+    "fumadocs-ui": "16.19.3",
+    "geist": "1.9.2",
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "unist-util-visit": "5.2.0",
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "@astrojs/check": "^0.9.4",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/mdast": "4.0.4",
+    "@types/mdx": "2.0.14",
+    "@types/node": "^24.0.0",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "shiki": "4.6.0",
+    "tailwindcss": "4.3.5",
     "typescript": "^6.0.3"
   }
 }
