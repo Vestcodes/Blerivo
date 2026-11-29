@@ -4,8 +4,8 @@ use super::features::{EB_STEPS_AND_EC_SLEEP, SECTIONS_SLEEP};
 use super::frame::{DATE_LENGTH, date_at, require_length, u16_at, unexpected};
 use super::history::history_request;
 use super::{Command, Error, FeatureBits};
-use crate::readings::SleepStage;
-use crate::time::{LocalDate, LocalDateTime, MinuteOfDay};
+use crate::readings::{InstantOutOfRange, Measurement, Sample, SleepStage};
+use crate::time::{LocalDate, LocalDateTime, LocalDay, MinuteOfDay, UtcOffset};
 
 const SECTIONS_SLEEP_COMMAND: u8 = 0x31;
 const SECTIONS_SEGMENTS: u8 = 0x32;
@@ -26,6 +26,7 @@ const SEGMENT_MINUTES_OFFSET: usize = 4;
 const SECTION_END_STAGE: u8 = 0xFF;
 const LAST_HOUR: u8 = 23;
 const LAST_MINUTE: u8 = 59;
+const NOON: MinuteOfDay = MinuteOfDay(720);
 
 /// The sleep layout the feature bits pick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,7 +75,7 @@ fn evening_start(date: LocalDate) -> LocalDateTime {
     }
 }
 
-/// One night as the watch dates it; whether the date names the evening or the morning is not stated.
+/// One night, dated by the morning it ends.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SleepNight {
     pub date: LocalDate,
@@ -225,9 +226,59 @@ fn sleep_stage(code: u8) -> SleepStage {
     }
 }
 
+/// boAt lays each section's segments end to end from its first start; later start bytes are not used.
+pub fn sleep_samples(
+    nights: &[SleepNight],
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    let mut samples = Vec::new();
+    for night in nights {
+        for section in &night.sections {
+            samples.extend(section_samples(night.date, section, offset)?);
+        }
+    }
+    Ok(samples)
+}
+
+fn section_samples(
+    night: LocalDate,
+    section: &[SleepSegment],
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    let Some(first) = section.first() else {
+        return Ok(Vec::new());
+    };
+    let day = LocalDay {
+        date: day_of(night, first.starts_at),
+        offset,
+    };
+    let mut minute = u32::from(first.starts_at.0);
+    let mut samples = Vec::with_capacity(section.len());
+    for segment in section {
+        let end = minute + u32::from(segment.minutes);
+        samples.push(Sample {
+            start: day.instant(minute).ok_or(InstantOutOfRange)?,
+            end: day.instant(end).ok_or(InstantOutOfRange)?,
+            measurement: Measurement::Sleep(segment.stage),
+        });
+        minute = end;
+    }
+    Ok(samples)
+}
+
+/// A start from 12:00 falls on the evening before the morning that dates the night.
+fn day_of(night: LocalDate, starts_at: MinuteOfDay) -> LocalDate {
+    if starts_at < NOON {
+        night
+    } else {
+        night.days_before(1)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::time::UnixSeconds;
     use crate::yc_ute::features::DATED_HISTORY;
 
     const NOVEMBER_28_2026: LocalDate = LocalDate {
@@ -452,6 +503,91 @@ mod tests {
             Err(Error::UnexpectedFrame {
                 frame: vec![0xEC, 0x03]
             })
+        );
+    }
+
+    const INDIA: UtcOffset = UtcOffset { minutes: 330 };
+
+    fn night_of(sections: Vec<Vec<SleepSegment>>) -> Vec<SleepNight> {
+        vec![SleepNight {
+            date: LocalDate {
+                day: 29,
+                ..NOVEMBER_28_2026
+            },
+            sections,
+        }]
+    }
+
+    fn sleep(start: u32, end: u32, stage: SleepStage) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(end),
+            measurement: Measurement::Sleep(stage),
+        }
+    }
+
+    #[test]
+    fn places_a_start_at_noon_on_the_day_before_the_night_date() {
+        let nights = night_of(vec![vec![light(720, 30)]]);
+
+        assert_eq!(
+            sleep_samples(&nights, INDIA),
+            Ok(vec![sleep(1_795_847_400, 1_795_849_200, SleepStage::Light)])
+        );
+    }
+
+    #[test]
+    fn places_a_start_before_noon_on_the_night_date() {
+        let nights = night_of(vec![vec![light(719, 30)]]);
+
+        assert_eq!(
+            sleep_samples(&nights, INDIA),
+            Ok(vec![sleep(1_795_933_740, 1_795_935_540, SleepStage::Light)])
+        );
+    }
+
+    #[test]
+    fn lays_later_segments_end_to_end_from_the_first_start() {
+        let deep_with_a_stray_start = SleepSegment {
+            starts_at: MinuteOfDay(300),
+            minutes: 90,
+            stage: SleepStage::Deep,
+        };
+        let nights = night_of(vec![vec![light(1_380, 50), deep_with_a_stray_start]]);
+
+        assert_eq!(
+            sleep_samples(&nights, INDIA),
+            Ok(vec![
+                sleep(1_795_887_000, 1_795_890_000, SleepStage::Light),
+                sleep(1_795_890_000, 1_795_895_400, SleepStage::Deep),
+            ])
+        );
+    }
+
+    #[test]
+    fn anchors_each_nap_section_at_its_own_first_start() {
+        let nights = night_of(vec![vec![light(1_320, 60)], vec![light(780, 40)]]);
+
+        assert_eq!(
+            sleep_samples(&nights, INDIA).map(|samples| samples[1]),
+            Ok(sleep(1_795_851_000, 1_795_853_400, SleepStage::Light))
+        );
+    }
+
+    #[test]
+    fn rejects_a_night_that_starts_before_1970() {
+        let nights = vec![SleepNight {
+            date: LocalDate {
+                year: 1970,
+                month: 1,
+                day: 1,
+            },
+            sections: vec![vec![light(720, 10)]],
+        }];
+
+        assert_eq!(
+            sleep_samples(&nights, UtcOffset { minutes: 0 }),
+            Err(InstantOutOfRange)
         );
     }
 }

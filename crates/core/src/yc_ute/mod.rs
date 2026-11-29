@@ -31,7 +31,9 @@ pub use heart_rate::{
 pub use history::{BlockEnd, BlockStep};
 pub use minutes::{MinuteDay, MinuteReading, MinuteSync, minute_samples};
 pub use session::{SessionConfig, YcUteSession};
-pub use sleep::{SleepFormat, SleepNight, SleepSegment, SleepSync, sleep_history_request};
+pub use sleep::{
+    SleepFormat, SleepNight, SleepSegment, SleepSync, sleep_history_request, sleep_samples,
+};
 pub use spo2::{Spo2Block, Spo2BlockSync, Spo2Format, spo2_block_samples, spo2_history_request};
 pub use steps::{
     HourSteps, StepBout, StepDetail, StepFormat, StepSync, step_history_request, step_samples,
