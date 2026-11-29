@@ -28,3 +28,23 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: pnpm install --frozen-lockfile
       - run: pnpm run ci
+
+  flutter:
+    name: Flutter package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: 3.47.8
+      - name: Build the Rust library the tests load
+        run: cargo build -p blerivo-flutter
+      - name: Analyze and test
+        working-directory: packages/flutter
+        env:
+          BLERIVO_FLUTTER_LIBRARY: ${{ github.workspace }}/target/debug/libblerivo_flutter.so
+        run: flutter pub get && flutter analyze && flutter test
