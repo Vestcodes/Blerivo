@@ -2,12 +2,14 @@ use std::iter;
 
 use super::link::Link;
 use super::{
-    BINDING, BindOutcome, CONNECT_STATUS, DEVICE, Error, Message, MessageAssembler, Sequence,
+    BINDING, BindOutcome, CONNECT_STATUS, DEVICE, Error, Message, MessageAssembler, Sequence, TIME,
     WatchTime, bind_request, decode_bind_reply, decode_transfer_size, device_info_request,
     set_time_request, transfer_size_request,
 };
 use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError};
 use crate::time::{LocalDateTime, UtcOffset};
+
+const SUCCESS: u8 = 0;
 
 /// The app's user id; the watch keeps the id it was bound with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,8 +26,7 @@ pub struct SessionConfig {
     pub user_id: UserId,
 }
 
-/// One Creek connect: bind, read the device info and transfer size, then set the clock; no record has a documented
-/// time base, so no history is pulled.
+/// One Creek connect: bind, read the device info and transfer size, then set the clock.
 pub struct CreekSession {
     config: SessionConfig,
     replies: MessageAssembler,
@@ -76,16 +77,12 @@ impl CreekSession {
         Ok((Step::Linked(link, Stage::Binding), requesting(requests)))
     }
 
-    fn take_link_event(&mut self, mut link: Link, stage: Stage, event: Event) -> Advance {
+    fn take_link_event(&mut self, link: Link, stage: Stage, event: Event) -> Advance {
         match event {
             Event::Notified {
                 characteristic,
                 value,
             } if link.carries_replies(characteristic) => self.join_packet(link, stage, &value),
-            Event::Written(characteristic) if link.writes_to(characteristic) => {
-                link.written();
-                finish_once_clock_is_written(link, stage)
-            }
             _ => unchanged(Step::Linked(link, stage)),
         }
     }
@@ -111,6 +108,7 @@ impl CreekSession {
                 let transfer_size = decode_transfer_size(&message.payload)?;
                 self.set_clock(link.with_transfer_size(transfer_size)?)
             }
+            Stage::SettingClock if message.command == TIME => clock_set(message.code),
             stage => unchanged(Step::Linked(link, stage)),
         }
     }
@@ -152,11 +150,12 @@ fn bound(link: Link, outcome: BindOutcome) -> Advance {
     }
 }
 
-/// The clock takes no documented reply, so the session ends once its last packet is written.
-fn finish_once_clock_is_written(link: Link, stage: Stage) -> Advance {
-    match stage {
-        Stage::SettingClock if link.is_idle() => Ok((Step::Finished, finished())),
-        stage => unchanged(Step::Linked(link, stage)),
+/// The watch answers the clock with the header's result code alone; NoiseFit fails on anything but success.
+fn clock_set(code: u8) -> Advance {
+    if code == SUCCESS {
+        Ok((Step::Finished, finished()))
+    } else {
+        Err(Error::ClockRejected { code }.into())
     }
 }
 
@@ -214,6 +213,13 @@ mod tests {
         0xAB, 0xCD,
     ];
     const BIND_FLAG_INDEX: usize = 14;
+    const DEVICE_INFO: [u8; 15] = [
+        0xC1, 0x01, 0x01, 0x01, 0x00, 0x01, 0x0D, 0x00, 0x00, 0x00, 0x00, 0x08, 0x4D, 0xAB, 0xCD,
+    ];
+    const TRANSFER_SIZE: [u8; 17] = [
+        0xC1, 0x02, 0x01, 0x01, 0x00, 0x22, 0x0F, 0x00, 0x00, 0x00, 0x00, 0x08, 0x01, 0x10, 0x17,
+        0xAB, 0xCD,
+    ];
     const DEVICE_INFO_REQUEST: [u8; 13] = [
         0xC1, 0x01, 0x01, 0x01, 0x00, 0x01, 0x0B, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     ];
@@ -252,6 +258,24 @@ mod tests {
         let _ = session.handle(Event::Connected {
             characteristics: vec![COMMANDS, REPLIES],
         });
+        session
+    }
+
+    fn clock_reply(code: u8) -> [u8; 13] {
+        [
+            0xC1, 0x04, 0x01, 0x01, 0x00, 0x02, 0x0B, 0x00, 0x00, 0x00, code, 0xAB, 0xCD,
+        ]
+    }
+
+    fn clock_setting_session() -> CreekSession {
+        let mut session = binding_session();
+        for reply in [
+            BOUND_REPLY.to_vec(),
+            DEVICE_INFO.to_vec(),
+            TRANSFER_SIZE.to_vec(),
+        ] {
+            let _ = session.handle(notified(&reply));
+        }
         session
     }
 
@@ -324,6 +348,14 @@ mod tests {
         assert_eq!(creek_error(result), Some(Error::MissingField { number: 2 }));
     }
 
+    #[test]
+    fn fails_when_the_watch_rejects_the_clock() {
+        let mut session = clock_setting_session();
+        let result = session.handle(notified(&clock_reply(3)));
+
+        assert_eq!(creek_error(result), Some(Error::ClockRejected { code: 3 }));
+    }
+
     fn conversation_events() -> Vec<(&'static str, Event)> {
         vec![
             (
@@ -362,16 +394,11 @@ mod tests {
                 "device info end",
                 notified(&[0xC3, 0x01, 0x01, 0x18, 0x02, 0x20, 0x03, 0xAB, 0xCD]),
             ),
-            (
-                "transfer size",
-                notified(&[
-                    0xC1, 0x02, 0x01, 0x01, 0x00, 0x22, 0x0F, 0x00, 0x00, 0x00, 0x00, 0x08, 0x01,
-                    0x10, 0x17, 0xAB, 0xCD,
-                ]),
-            ),
+            ("transfer size", notified(&TRANSFER_SIZE)),
             ("late inquiry written", Event::Written(COMMANDS)),
             ("first clock packet written", Event::Written(COMMANDS)),
             ("last clock packet written", Event::Written(COMMANDS)),
+            ("clock set", notified(&clock_reply(0))),
         ]
     }
 
@@ -458,6 +485,7 @@ mod tests {
             "device info start",
             "late inquiry written",
             "first clock packet written",
+            "last clock packet written",
         ];
 
         assert_eq!(
@@ -467,10 +495,7 @@ mod tests {
     }
 
     #[test]
-    fn conversation_finishes_without_samples_once_the_last_clock_packet_is_written() {
-        assert_eq!(
-            progress_after("last clock packet written"),
-            Some(finished())
-        );
+    fn conversation_finishes_without_samples_once_the_watch_acknowledges_the_clock() {
+        assert_eq!(progress_after("clock set"), Some(finished()));
     }
 }
