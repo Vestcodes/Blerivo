@@ -1,6 +1,7 @@
 use std::fmt;
 
 use crate::protobuf;
+use crate::readings::InstantOutOfRange;
 use crate::session::Characteristic;
 use crate::zh_common;
 
@@ -54,6 +55,7 @@ pub enum Error {
     BindRefused,
     TokenRejected,
     ClockOutOfRange,
+    RecordTimeOutOfRange,
 }
 
 impl fmt::Display for Error {
@@ -117,6 +119,9 @@ impl fmt::Display for Error {
             Error::BindRefused => write!(formatter, "wearer did not accept the bind on the watch"),
             Error::TokenRejected => write!(formatter, "watch does not hold the saved token"),
             Error::ClockOutOfRange => write!(formatter, "time is outside the watch clock range"),
+            Error::RecordTimeOutOfRange => {
+                write!(formatter, "record time is outside 1970 to 2106")
+            }
         }
     }
 }
@@ -126,6 +131,12 @@ impl std::error::Error for Error {}
 impl From<protobuf::Error> for Error {
     fn from(error: protobuf::Error) -> Self {
         Error::Protobuf(error)
+    }
+}
+
+impl From<InstantOutOfRange> for Error {
+    fn from(_: InstantOutOfRange) -> Self {
+        Error::RecordTimeOutOfRange
     }
 }
 
