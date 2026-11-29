@@ -22,5 +22,6 @@ pub mod touchgui;
 pub mod wiiteer;
 pub mod yc_ute;
 pub mod zh_apricot;
+pub mod zh_berry;
 pub mod zh_common;
 pub mod zh_navplus;
