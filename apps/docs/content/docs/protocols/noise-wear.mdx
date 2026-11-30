@@ -1,6 +1,6 @@
 ---
 title: Noise_Wear
-description: Syncs steps, distance, heart rate, resting heart rate, SpO2, stress and sleep.
+description: Syncs steps, distance, heart rate, resting heart rate, SpO2, stress, skin temperature and sleep.
 type: reference
 ---
 
@@ -15,6 +15,7 @@ Found in watches on Noise's own protocol. Brand names describe compatibility onl
 - Resting heart rate
 - SpO2
 - Stress
+- Skin temperature
 - Sleep
 
 ## How a sync runs
@@ -39,4 +40,7 @@ Besides `settings` and `saved_state`:
   An interval with 0 is skipped.
 - A stress of 0 means no value and is skipped, as is a stress above 100.
 - The resting heart rate covers the whole local day of its record; 0 is skipped.
+- Skin temperature items are read as hundredths of a degree Celsius, the scale of Noise's other watch protocols, over
+  the same intervals as the steps. The protocol does not state the scale, so a value outside 25 to 45 °C is skipped:
+  a wrong scale drops readings rather than inventing them.
 - The watch, not the phone, decides which days of history it holds.

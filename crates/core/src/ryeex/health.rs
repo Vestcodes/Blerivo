@@ -5,7 +5,7 @@ use crate::protobuf::{Field, decode_fields, find_all_bytes, find_bytes};
 use crate::readings::SleepStage;
 use crate::ryeex_family::{
     HeartRate, Reading, Readings, Series, Sleep, SleepDurations, SleepSegment, Stress, Summary,
-    Temperature, number, numbers, text,
+    Temperature, int32s, number, numbers, text,
 };
 use crate::time::{LocalDate, UnixSeconds};
 
@@ -239,7 +239,7 @@ fn sleep_stage(code: u8) -> SleepStage {
 fn decode_temperature(fields: &[Field<'_>]) -> Result<Temperature, Error> {
     Ok(Temperature {
         summary: decode_summary(fields)?,
-        items: numbers(fields, READINGS_FIELD, "items")?,
+        items: int32s(fields, READINGS_FIELD, "items")?,
     })
 }
 
@@ -448,6 +448,20 @@ mod tests {
             HealthData::Temperature(Temperature {
                 summary: summary(600, 16, 10, 14),
                 items: vec![10, 16],
+            })
+        );
+    }
+
+    #[test]
+    fn keeps_a_negative_temperature_item() {
+        assert_eq!(
+            only_data(concat!(
+                "0a3252300a0c417369612f4b6f6c6b6174611a08323032363131323920d8042810300a380e400a",
+                "401040ecffffffffffffffff01"
+            )),
+            HealthData::Temperature(Temperature {
+                summary: summary(600, 16, 10, 14),
+                items: vec![10, 16, -20],
             })
         );
     }

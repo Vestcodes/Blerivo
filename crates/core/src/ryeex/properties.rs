@@ -54,7 +54,7 @@ const KILOGRAMS: u64 = 0;
 const ENABLED: u64 = 1;
 const DISABLED: u64 = 0;
 const AUTO_LOCATION_ENABLED: u64 = 1;
-const BODY_TEMPERATURE_BASE_DECI_CELSIUS: i32 = 350;
+pub(super) const BODY_TEMPERATURE_BASE_DECI_CELSIUS: i32 = 350;
 
 /// RC4: PROP_GET of the battery.
 pub fn read_battery() -> Request {

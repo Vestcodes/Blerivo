@@ -1,9 +1,11 @@
-use super::{Readings, Series, Sleep};
+use super::{Readings, Series, Sleep, Temperature};
 use crate::readings::{InstantOutOfRange, Measurement, Sample, joules_from_calories};
 use crate::time::UnixSeconds;
 
 const LOWEST_STRESS_SCORE: u32 = 1;
 const HIGHEST_STRESS_SCORE: u32 = 100;
+const LOWEST_SKIN_DECI_CELSIUS: u16 = 250;
+const HIGHEST_SKIN_DECI_CELSIUS: u16 = 450;
 
 /// Item `i` covers `[i × interval, (i + 1) × interval)`; without an interval the items have no time.
 pub(crate) fn step_samples(
@@ -27,6 +29,36 @@ pub(crate) fn series_samples(
         .zip(&series.items)
         .map(|(index, &value)| span(midnight + index * interval, interval, measurement(value)))
         .collect()
+}
+
+/// The same layout as steps, with `deci_celsius` giving each raw item's scale (`None` for no reading); a value
+/// outside 25 to 45 °C is no reading either, so a wrong scale drops readings rather than inventing them.
+pub(crate) fn temperature_samples(
+    temperature: &Temperature,
+    midnight: i64,
+    deci_celsius: fn(i32) -> Option<i32>,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    let interval = i64::from(temperature.summary.interval_seconds);
+    if interval == 0 {
+        return Ok(Vec::new());
+    }
+    (0..)
+        .zip(&temperature.items)
+        .filter_map(|(index, &raw)| {
+            deci_celsius(raw)
+                .and_then(skin_temperature)
+                .map(|measurement| span(midnight + index * interval, interval, measurement))
+        })
+        .collect()
+}
+
+fn skin_temperature(deci_celsius: i32) -> Option<Measurement> {
+    u16::try_from(deci_celsius)
+        .ok()
+        .filter(|deci_celsius| {
+            (LOWEST_SKIN_DECI_CELSIUS..=HIGHEST_SKIN_DECI_CELSIUS).contains(deci_celsius)
+        })
+        .map(|deci_celsius| Measurement::SkinTemperature { deci_celsius })
 }
 
 /// Calories per interval as energy of unstated kind; an interval with none burned gives no sample.
