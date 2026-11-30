@@ -21,7 +21,6 @@ pub enum Error {
     UnknownMeasurement { kind: u8 },
     PayloadTooShort { length: usize, minimum: usize },
     InvalidRecordLength { length: usize, record_length: usize },
-    ZeroSlotLength,
     MissingCharacteristic { uuid: Uuid },
 }
 
@@ -93,7 +92,6 @@ impl fmt::Display for Error {
                     "{length} bytes are not whole {record_length}-byte records"
                 )
             }
-            Error::ZeroSlotLength => write!(formatter, "a series slot cannot last zero minutes"),
             Error::MissingCharacteristic { uuid } => {
                 write!(formatter, "ring lacks characteristic {:032X}", uuid.0)
             }

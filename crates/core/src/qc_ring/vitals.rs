@@ -119,7 +119,12 @@ pub fn decode_temperature_series(payload: &[u8]) -> Result<TemperatureDay, Error
         });
     };
     if *slot_minutes == 0 {
-        return Err(Error::ZeroSlotLength);
+        // A zero-minute slot gives no reading a time; the vendor app keeps one undated value.
+        return Ok(TemperatureDay {
+            day_offset: *day_offset,
+            slot_minutes: 0,
+            readings: Vec::new(),
+        });
     }
     let slots_per_day = usize::from(MINUTES_PER_DAY / u16::from(*slot_minutes));
     let readings = values
@@ -235,10 +240,10 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_zero_minute_slot() {
+    fn reads_no_temperature_from_a_zero_minute_slot() {
         assert_eq!(
-            decode_temperature_series(&[0, 0, 150]),
-            Err(Error::ZeroSlotLength)
+            decode_temperature_series(&[0, 0, 150]).map(|day| day.readings),
+            Ok(Vec::new())
         );
     }
 
