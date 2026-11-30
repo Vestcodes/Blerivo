@@ -9,7 +9,7 @@ const SAMPLES_FIELD: u32 = 4;
 const START_UPLOAD: u64 = 1;
 const UPLOADING: u64 = 2;
 const END_UPLOAD: u64 = 3;
-const SAMPLE_RATE_HZ: u16 = 250;
+pub(super) const SAMPLE_RATE_HZ: u16 = 250;
 
 /// One reply of a stored ECG upload: a start, the samples over several replies, then an end.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,7 +26,7 @@ pub enum EcgUploadReply {
 pub(super) fn ecg_upload_reply(fields: &[Field<'_>]) -> Result<EcgUploadReply, Error> {
     match find_varint(fields, UPLOAD_COMMAND_FIELD).unwrap_or(0) {
         START_UPLOAD => Ok(EcgUploadReply::Started),
-        UPLOADING => ecg_samples(fields).map(EcgUploadReply::Samples),
+        UPLOADING => ecg_samples(fields, SAMPLES_FIELD).map(EcgUploadReply::Samples),
         END_UPLOAD => Ok(EcgUploadReply::Ended {
             recorded_at: record_time(fields)?,
         }),
@@ -37,9 +37,9 @@ pub(super) fn ecg_upload_reply(fields: &[Field<'_>]) -> Result<EcgUploadReply, E
     }
 }
 
-/// Signed 16-bit big-endian samples.
-fn ecg_samples(fields: &[Field<'_>]) -> Result<Vec<i16>, Error> {
-    Ok(big_endian_series(fields, SAMPLES_FIELD, "ecg_data")?
+/// Signed 16-bit big-endian samples in `field`.
+pub(super) fn ecg_samples(fields: &[Field<'_>], field: u32) -> Result<Vec<i16>, Error> {
+    Ok(big_endian_series(fields, field, "ecg_data")?
         .into_iter()
         .map(u16::cast_signed)
         .collect())

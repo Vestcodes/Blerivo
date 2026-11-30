@@ -589,7 +589,6 @@ impl WatchSession {
         settings: SyncSettings,
         saved_state: Option<Vec<u8>>,
     ) -> Result<Self, SessionError> {
-        settings.require_history()?;
         let pairing = match read_saved_state(saved_state, zh_apricot::WatchToken::from_saved_state)?
         {
             Some(token) => zh_apricot::Pairing::Bound(token),
@@ -602,7 +601,10 @@ impl WatchSession {
             offset: settings.offset(),
             pairing,
         };
-        Ok(Self::driving(zh_apricot::ZhApricotSession::new(config)))
+        Ok(Self::driving(match settings.live() {
+            None => zh_apricot::ZhApricotSession::new(config),
+            Some(live) => zh_apricot::ZhApricotSession::live(config, live)?,
+        }))
     }
 }
 
@@ -1095,6 +1097,21 @@ mod tests {
                     "00000050-0000-1000-8000-00805f9b34fb"
                 )
             }))
+        );
+    }
+
+    #[test]
+    fn refuses_a_zh_apricot_live_measurement_it_cannot_stream() {
+        let settings = SyncSettings {
+            live_measurement: Some(LiveMeasurement::Stress),
+            ..SETTINGS
+        };
+
+        assert_eq!(
+            WatchSession::zh_apricot(settings, None).err(),
+            Some(SessionError::UnsupportedMeasurement {
+                measurement: LiveMeasurement::Stress
+            })
         );
     }
 
