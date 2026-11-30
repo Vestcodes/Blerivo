@@ -4,6 +4,7 @@ mod error;
 mod frame;
 mod history;
 mod link;
+mod live;
 mod private;
 mod records;
 mod samples;

@@ -116,10 +116,7 @@ pub fn decode_battery(sewear: &[u8]) -> Result<BatteryStatus, Error> {
 /// Checks the reply repeats `expected` and carries no error code; absent fields read as zero.
 pub(super) fn reply_fields(sewear: &[u8], expected: CommandId) -> Result<Vec<Field<'_>>, Error> {
     let fields = decode_fields(sewear)?;
-    let actual = CommandId::new(
-        find_varint(&fields, TYPE_FIELD).unwrap_or(0),
-        find_varint(&fields, ID_FIELD).unwrap_or(0),
-    );
+    let actual = command_id(&fields);
     if actual != expected {
         return Err(Error::UnexpectedCommand { expected, actual });
     }
@@ -128,6 +125,14 @@ pub(super) fn reply_fields(sewear: &[u8], expected: CommandId) -> Result<Vec<Fie
         return Err(Error::DeviceError { code });
     }
     Ok(fields)
+}
+
+/// Absent fields read as zero.
+pub(super) fn command_id(fields: &[Field<'_>]) -> CommandId {
+    CommandId::new(
+        find_varint(fields, TYPE_FIELD).unwrap_or(0),
+        find_varint(fields, ID_FIELD).unwrap_or(0),
+    )
 }
 
 fn text(fields: &[Field<'_>], number: u32) -> String {

@@ -17,6 +17,7 @@ const HOUR_FIELD: u32 = 4;
 const MINUTE_FIELD: u32 = 5;
 const SECOND_FIELD: u32 = 6;
 const MINUTES_PER_QUARTER_HOUR: i16 = 15;
+const SERIES_VALUE_LENGTH: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChargeState {
@@ -82,6 +83,26 @@ pub(crate) fn number<T: TryFrom<u64>>(
 ) -> Result<T, Error> {
     let value = find_varint(fields, field_number).unwrap_or(0);
     T::try_from(value).map_err(|_| Error::ValueOutOfRange { field: name, value })
+}
+
+/// Unsigned 16-bit big-endian values packed in a bytes field.
+pub(crate) fn big_endian_series(
+    fields: &[Field<'_>],
+    number: u32,
+    name: &'static str,
+) -> Result<Vec<u16>, Error> {
+    let bytes = find_bytes(fields, number).unwrap_or_default();
+    if !bytes.len().is_multiple_of(SERIES_VALUE_LENGTH) {
+        return Err(Error::OddSeriesLength {
+            field: name,
+            length: bytes.len(),
+        });
+    }
+    let (values, _) = bytes.as_chunks::<SERIES_VALUE_LENGTH>();
+    Ok(values
+        .iter()
+        .map(|value| u16::from_be_bytes(*value))
+        .collect())
 }
 
 pub(crate) fn nested<'a>(

@@ -67,6 +67,13 @@ pub enum Error {
         code: u8,
     },
     ClockOutOfRange,
+    OddSeriesLength {
+        field: &'static str,
+        length: usize,
+    },
+    EcgRefused {
+        respond: u64,
+    },
     InvalidSavedState,
     UploadFailed {
         outcome: UploadOutcome,
@@ -133,6 +140,15 @@ impl fmt::Display for Error {
                 write!(formatter, "watch refused the bind with status {code}")
             }
             Error::ClockOutOfRange => write!(formatter, "phone time is outside 1970 to 2106"),
+            Error::OddSeriesLength { field, length } => {
+                write!(
+                    formatter,
+                    "{field} has {length} bytes, not whole u16 values"
+                )
+            }
+            Error::EcgRefused { respond } => {
+                write!(formatter, "watch refused the ECG with answer {respond}")
+            }
             Error::InvalidSavedState => write!(formatter, "saved state is not a zh berry token"),
             Error::UploadFailed { outcome } => {
                 write!(formatter, "watch did not send the daily file: {outcome:?}")
@@ -163,6 +179,10 @@ impl From<zh_common::Error> for Error {
             zh_common::Error::ValueOutOfRange { field, value } => {
                 Error::ValueOutOfRange { field, value }
             }
+            zh_common::Error::OddSeriesLength { field, length } => {
+                Error::OddSeriesLength { field, length }
+            }
+            zh_common::Error::EcgRefused { respond } => Error::EcgRefused { respond },
         }
     }
 }

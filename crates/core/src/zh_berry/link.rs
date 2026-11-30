@@ -74,6 +74,11 @@ impl Link {
         Ok(self.writes(&frame))
     }
 
+    /// The serial of the frame sent last, which the watch's acknowledgement echoes.
+    pub(super) fn last_serial(&self) -> u8 {
+        self.next_serial.wrapping_sub(1)
+    }
+
     /// Acknowledges a watch frame by its serial.
     pub(super) fn ask(&self, serial: u8) -> Vec<Request> {
         self.writes(&encode_ask(serial))

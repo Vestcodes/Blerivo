@@ -9,7 +9,7 @@ use super::vitals::{
 use crate::protobuf::{Field, decode_fields, find_all_bytes, find_bytes};
 use crate::readings::SleepStage;
 use crate::time::{LocalDateTime, UnixSeconds};
-use crate::zh_common::{SleepSession, SleepSpan, decode_time, nested, number};
+use crate::zh_common::{SleepSession, SleepSpan, big_endian_series, decode_time, nested, number};
 
 const REQUEST_FITNESS_RECORD: u64 = 0x71;
 const FITNESS_FIELD: u32 = 9;
@@ -45,7 +45,6 @@ const SPAN_STAGE_FIELD: u32 = 3;
 const HEART_RATE_FIELD: u32 = 3;
 const RESTING_HEART_RATE_FIELD: u32 = 6;
 const HEART_RATE_FREQUENCY_VERSION_FIELD: u32 = 9;
-const SERIES_VALUE_LENGTH: usize = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FitnessRecord {
@@ -221,25 +220,6 @@ pub(super) fn record_time(fields: &[Field<'_>]) -> Result<LocalDateTime, Error> 
         RECORD_TIME_FIELD,
         "time",
     )?)?)
-}
-
-pub(super) fn big_endian_series(
-    fields: &[Field<'_>],
-    number: u32,
-    name: &'static str,
-) -> Result<Vec<u16>, Error> {
-    let bytes = find_bytes(fields, number).unwrap_or_default();
-    if !bytes.len().is_multiple_of(SERIES_VALUE_LENGTH) {
-        return Err(Error::OddSeriesLength {
-            field: name,
-            length: bytes.len(),
-        });
-    }
-    let (values, _) = bytes.as_chunks::<SERIES_VALUE_LENGTH>();
-    Ok(values
-        .iter()
-        .map(|value| u16::from_be_bytes(*value))
-        .collect())
 }
 
 #[cfg(test)]

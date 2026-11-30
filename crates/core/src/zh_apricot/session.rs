@@ -1591,6 +1591,14 @@ mod tests {
     }
 
     #[test]
+    fn ignores_a_basic_data_report_without_totals() {
+        assert_eq!(
+            live_samples(LiveMeasurement::Activity, &[0x08, 0xA5, 0x01]),
+            Some(vec![])
+        );
+    }
+
+    #[test]
     fn starts_the_basic_data_report_for_activity() {
         let progress = live_progress(LiveMeasurement::Activity, start_ready());
 

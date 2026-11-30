@@ -93,7 +93,7 @@ export const platforms: Platform[] = [
     name: 'ZH Berry',
     foundIn: 'ZH Berry watches and rings',
     syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Respiratory rate', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Spot SpO2'],
-    streams: [],
+    streams: ['Steps', 'ECG'],
     note: 'Watches are Android only, over classic Bluetooth; rings use BLE.',
   },
   {
