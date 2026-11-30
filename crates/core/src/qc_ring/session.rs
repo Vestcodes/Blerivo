@@ -1,8 +1,12 @@
 use super::link::{Link, Outgoing, Replies, Reply};
+use super::live::{LiveChannel, LiveMoment};
 use super::sync::{HistoryDays, HistorySync, PhoneClock};
 use super::{CommandFrame, bind_command, decode_features, set_time_command};
 use crate::readings::Sample;
-use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError, TimerId};
+use crate::session::{
+    Characteristic, Clock, Event, LiveSettings, Progress, Request, Session, SessionError, TimerId,
+    UnsupportedMeasurement,
+};
 use crate::time::{LocalDateTime, UtcOffset};
 
 /// What the phone knows before it connects.
@@ -24,17 +28,43 @@ impl SessionConfig {
     }
 }
 
-/// One QC ring sync: subscribe, send the bind-success frame, set the clock, then pull the history.
+/// One QC ring session: subscribe, send the bind-success frame, set the clock, then pull the history or stream
+/// a live measurement.
 pub struct QcRingSession {
     config: SessionConfig,
+    purpose: Purpose,
     replies: Replies,
     step: Step,
 }
 
+#[derive(Clone, Copy)]
+enum Purpose {
+    History,
+    Live(LiveStream),
+}
+
+/// A live channel, and the clock that dates its readings.
+#[derive(Clone, Copy)]
+struct LiveStream {
+    channel: LiveChannel,
+    clock: Clock,
+}
+
 enum Step {
     AwaitingServices,
-    SettingClock { link: Link, request: Vec<u8> },
+    SettingClock {
+        link: Link,
+        request: Vec<u8>,
+    },
     Syncing(Link, HistorySync),
+    /// `last_value` is the raw value of the latest measurement reading, which the stop frame echoes.
+    Streaming {
+        link: Link,
+        stream: LiveStream,
+        last_value: u8,
+    },
+    /// Waits until the stop frame is written; the ring does not answer it.
+    Closing,
     Finished,
 }
 
@@ -44,9 +74,22 @@ impl QcRingSession {
     pub fn new(config: SessionConfig) -> Self {
         QcRingSession {
             config,
+            purpose: Purpose::History,
             replies: Replies::default(),
             step: Step::AwaitingServices,
         }
+    }
+
+    /// Streams heart rate, SpO2 or stress until stopped, or the day's activity totals the ring pushes.
+    pub fn live(config: SessionConfig, live: LiveSettings) -> Result<Self, UnsupportedMeasurement> {
+        let stream = LiveStream {
+            channel: LiveChannel::try_from(live.measurement)?,
+            clock: live.clock,
+        };
+        Ok(QcRingSession {
+            purpose: Purpose::Live(stream),
+            ..Self::new(config)
+        })
     }
 
     fn advance(&mut self, step: Step, event: Event) -> Advance {
@@ -65,6 +108,7 @@ impl QcRingSession {
             (Step::Syncing(link, history), Event::TimerFired(timer)) => {
                 time_out(link, history, timer)
             }
+            (Step::Closing, Event::Written(_)) => Ok((Step::Finished, finished())),
             (step, _) => unchanged(step),
         }
     }
@@ -88,13 +132,65 @@ impl QcRingSession {
             (Step::SettingClock { link, request }, Some(Reply::Command(frame)))
                 if frame.answers(&request) =>
             {
-                self.start_history(link, &frame)
+                self.start(link, &frame)
             }
             (Step::Syncing(link, history), Some(reply)) => {
                 take_history_reply(link, history, &reply)
             }
+            (
+                Step::Streaming {
+                    link,
+                    stream,
+                    last_value,
+                },
+                Some(Reply::Command(frame)),
+            ) => self.take_live_frame(link, stream, last_value, &frame),
             (step, _) => unchanged(step),
         }
+    }
+
+    fn start(&self, link: Link, set_time_reply: &CommandFrame) -> Advance {
+        match self.purpose {
+            Purpose::History => self.start_history(link, set_time_reply),
+            Purpose::Live(stream) => {
+                let requests = stream
+                    .channel
+                    .start_request()
+                    .map(|frame| link.send(Outgoing::Command(frame)))
+                    .unwrap_or_default();
+                let step = Step::Streaming {
+                    link,
+                    stream,
+                    last_value: 0,
+                };
+                Ok((step, requesting(requests)))
+            }
+        }
+    }
+
+    /// A failed measurement fails the session; frames that are not the channel's readings go by unread.
+    fn take_live_frame(
+        &self,
+        link: Link,
+        stream: LiveStream,
+        last_value: u8,
+        frame: &CommandFrame,
+    ) -> Advance {
+        let moment = LiveMoment {
+            now: (stream.clock)(),
+            offset: self.config.offset,
+        };
+        let taken = stream.channel.take(frame, moment)?;
+        let step = Step::Streaming {
+            link,
+            stream,
+            last_value: taken.value.unwrap_or(last_value),
+        };
+        let progress = Progress {
+            samples: taken.samples,
+            ..Progress::default()
+        };
+        Ok((step, progress))
     }
 
     /// The vendor ignores the reply's error flag; its feature flags decide whether temperature is synced.
@@ -115,6 +211,23 @@ impl Session for QcRingSession {
         let (step, progress) = self.advance(step, event)?;
         self.step = step;
         Ok(progress)
+    }
+
+    /// A live measurement closes once its stop frame is written; the activity totals need no stop.
+    fn stop(&mut self) -> Result<Progress, SessionError> {
+        let Step::Streaming {
+            link,
+            stream,
+            last_value,
+        } = std::mem::replace(&mut self.step, Step::Finished)
+        else {
+            return Ok(finished());
+        };
+        let Some(stop) = stream.channel.stop_request(last_value) else {
+            return Ok(finished());
+        };
+        self.step = Step::Closing;
+        Ok(requesting(link.send(Outgoing::Command(stop))))
     }
 }
 
@@ -185,7 +298,11 @@ mod tests {
     use crate::qc_ring::link::fixtures::{
         COMMANDS, LARGE_DATA_REPLIES, LARGE_DATA_REQUESTS, REPLIES, RING,
     };
-    use crate::readings::{Measurement, SleepStage};
+    use crate::qc_ring::{
+        RingMeasurement, encode_command_frame, start_measurement_command, stop_measurement_command,
+    };
+    use crate::readings::{Measurement, Sample, SleepStage};
+    use crate::session::LiveMeasurement;
     use crate::time::UnixSeconds;
 
     const NOVEMBER_29_2026_10_AM: LocalDateTime = LocalDateTime {
@@ -776,6 +893,276 @@ mod tests {
                     Measurement::HeartRateVariability { milliseconds: 65 }
                 ),
             ])
+        );
+    }
+
+    fn session_clock() -> UnixSeconds {
+        UnixSeconds(1_796_000_000)
+    }
+
+    fn live_session(measurement: LiveMeasurement) -> QcRingSession {
+        let live = LiveSettings {
+            measurement,
+            clock: session_clock,
+        };
+        QcRingSession::live(CONFIG, live).expect("the measurement is streamed")
+    }
+
+    /// A live session whose ring has answered the clock, so it has asked for the measurement.
+    fn streaming(measurement: LiveMeasurement) -> QcRingSession {
+        let mut session = live_session(measurement);
+        for event in [
+            Event::Connected {
+                characteristics: RING.to_vec(),
+            },
+            replied(&SET_TIME_REPLY_WITH_TEMPERATURE_STRESS_AND_HRV),
+        ] {
+            session.handle(event).expect("the handshake goes through");
+        }
+        session
+    }
+
+    fn live_reply(command: u8, payload: &[u8]) -> Event {
+        replied(&encode_command_frame(command, payload).expect("the payload fits a frame"))
+    }
+
+    fn measurement_reply(kind: u8, status: u8, value: u8) -> Event {
+        live_reply(0x69, &[kind, status, value])
+    }
+
+    fn live_samples(measurement: LiveMeasurement, event: Event) -> Option<Vec<Sample>> {
+        let mut session = streaming(measurement);
+        session.handle(event).ok().map(|progress| progress.samples)
+    }
+
+    fn instant(measurement: Measurement) -> Sample {
+        Sample {
+            start: session_clock(),
+            end: session_clock(),
+            measurement,
+        }
+    }
+
+    const LIVE_ACTIVITY_TOTALS: [u8; 10] =
+        [0x12, 0x00, 0x04, 0xD2, 0x00, 0x03, 0xE8, 0x00, 0x03, 0x84];
+
+    #[test]
+    fn starts_the_heart_rate_once_the_ring_answers_the_clock() {
+        let mut session = live_session(LiveMeasurement::HeartRate);
+        let _ = session.handle(Event::Connected {
+            characteristics: RING.to_vec(),
+        });
+
+        assert_eq!(
+            session
+                .handle(replied(&SET_TIME_REPLY_WITH_TEMPERATURE_STRESS_AND_HRV))
+                .map(|progress| progress.requests)
+                .ok(),
+            Some(vec![command(&start_measurement_command(
+                RingMeasurement::HeartRate
+            ))])
+        );
+    }
+
+    #[test]
+    fn dates_a_live_heart_rate_by_the_clock() {
+        assert_eq!(
+            live_samples(LiveMeasurement::HeartRate, measurement_reply(0x01, 0, 72)),
+            Some(vec![instant(Measurement::HeartRate { bpm: 72 })])
+        );
+    }
+
+    #[test]
+    fn skips_a_heart_rate_of_zero() {
+        assert_eq!(
+            live_samples(LiveMeasurement::HeartRate, measurement_reply(0x01, 0, 0)),
+            Some(Vec::new())
+        );
+    }
+
+    #[test]
+    fn gives_a_live_oxygen_saturation() {
+        assert_eq!(
+            live_samples(
+                LiveMeasurement::OxygenSaturation,
+                measurement_reply(0x03, 0, 97)
+            ),
+            Some(vec![instant(Measurement::OxygenSaturation { percent: 97 })])
+        );
+    }
+
+    #[test]
+    fn keeps_a_low_oxygen_saturation() {
+        assert_eq!(
+            live_samples(
+                LiveMeasurement::OxygenSaturation,
+                measurement_reply(0x03, 0, 88)
+            ),
+            Some(vec![instant(Measurement::OxygenSaturation { percent: 88 })])
+        );
+    }
+
+    #[test]
+    fn gives_a_live_stress_score() {
+        assert_eq!(
+            live_samples(LiveMeasurement::Stress, measurement_reply(0x08, 0, 42)),
+            Some(vec![instant(Measurement::Stress { score: 42 })])
+        );
+    }
+
+    #[test]
+    fn skips_a_stress_score_of_zero() {
+        assert_eq!(
+            live_samples(LiveMeasurement::Stress, measurement_reply(0x08, 0, 0)),
+            Some(Vec::new())
+        );
+    }
+
+    #[test]
+    fn gives_no_reading_for_another_measurement_type() {
+        assert_eq!(
+            live_samples(LiveMeasurement::HeartRate, measurement_reply(0x03, 0, 97)),
+            Some(Vec::new())
+        );
+    }
+
+    #[test]
+    fn fails_when_the_ring_reports_a_failed_measurement() {
+        let mut session = streaming(LiveMeasurement::HeartRate);
+
+        assert_eq!(
+            error_after(&mut session, measurement_reply(0x01, 2, 0)),
+            Some(Error::MeasurementFailed {
+                kind: 0x01,
+                status: 2
+            })
+        );
+    }
+
+    #[test]
+    fn stops_with_the_last_value_received() {
+        let mut session = streaming(LiveMeasurement::HeartRate);
+        let _ = session.handle(measurement_reply(0x01, 0, 72));
+
+        assert_eq!(
+            session.stop().map(|progress| progress.requests).ok(),
+            Some(vec![command(&stop_measurement_command(
+                RingMeasurement::HeartRate,
+                72
+            ))])
+        );
+    }
+
+    #[test]
+    fn stays_open_until_the_stop_is_written() {
+        let stopped = streaming(LiveMeasurement::HeartRate).stop();
+
+        assert_eq!(stopped.map(|progress| progress.finished).ok(), Some(false));
+    }
+
+    #[test]
+    fn finishes_once_the_stop_is_written() {
+        let mut session = streaming(LiveMeasurement::HeartRate);
+        session.stop().expect("the stop goes out");
+
+        assert_eq!(
+            session
+                .handle(Event::Written(COMMANDS))
+                .map(|progress| progress.finished)
+                .ok(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn stays_open_for_a_reading_that_arrives_after_the_stop() {
+        let mut session = streaming(LiveMeasurement::HeartRate);
+        session.stop().expect("the stop goes out");
+
+        assert_eq!(
+            session
+                .handle(measurement_reply(0x01, 0, 72))
+                .map(|progress| progress.finished)
+                .ok(),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn finishes_at_once_when_stopped_before_streaming() {
+        let mut session = live_session(LiveMeasurement::HeartRate);
+
+        assert_eq!(
+            session.stop().map(|progress| progress.finished).ok(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn asks_for_nothing_to_stream_the_activity_totals() {
+        let mut session = live_session(LiveMeasurement::Activity);
+        let _ = session.handle(Event::Connected {
+            characteristics: RING.to_vec(),
+        });
+
+        assert_eq!(
+            session
+                .handle(replied(&SET_TIME_REPLY_WITH_TEMPERATURE_STRESS_AND_HRV))
+                .map(|progress| progress.requests)
+                .ok(),
+            Some(Vec::new())
+        );
+    }
+
+    #[test]
+    fn gives_the_day_totals_from_local_midnight_to_now() {
+        let at = |measurement| Sample {
+            start: UnixSeconds(1_795_977_000),
+            end: session_clock(),
+            measurement,
+        };
+
+        assert_eq!(
+            live_samples(
+                LiveMeasurement::Activity,
+                live_reply(0x73, &LIVE_ACTIVITY_TOTALS)
+            ),
+            Some(vec![
+                at(Measurement::StepCount(1_234)),
+                at(Measurement::Distance { meters: 900 }),
+                at(Measurement::ActiveEnergy { joules: 4_184 }),
+            ])
+        );
+    }
+
+    #[test]
+    fn gives_no_totals_for_another_notification_type() {
+        assert_eq!(
+            live_samples(
+                LiveMeasurement::Activity,
+                live_reply(0x73, &[0x01, 0, 4, 0xD2])
+            ),
+            Some(Vec::new())
+        );
+    }
+
+    #[test]
+    fn finishes_at_once_when_stopped_while_streaming_the_activity_totals() {
+        let stopped = streaming(LiveMeasurement::Activity).stop();
+
+        assert_eq!(stopped.map(|progress| progress.finished).ok(), Some(true));
+    }
+
+    #[test]
+    fn refuses_a_live_measurement_the_ring_cannot_stream() {
+        let live = LiveSettings {
+            measurement: LiveMeasurement::Ecg,
+            clock: session_clock,
+        };
+
+        assert_eq!(
+            QcRingSession::live(CONFIG, live).err(),
+            Some(UnsupportedMeasurement(LiveMeasurement::Ecg))
         );
     }
 }

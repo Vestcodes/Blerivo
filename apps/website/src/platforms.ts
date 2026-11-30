@@ -37,7 +37,7 @@ export const platforms: Platform[] = [
     name: 'QC ring',
     foundIn: 'the boAt Smart Ring Active and other QRing rings',
     syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'Temperature', 'SpO2', 'Stress', 'Heart-rate variability'],
-    streams: [],
+    streams: ['Heart rate', 'SpO2', 'Stress', 'Steps', 'Distance', 'Active energy'],
   },
   {
     name: 'RT-Thread',

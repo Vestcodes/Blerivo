@@ -497,14 +497,16 @@ impl WatchSession {
         settings: SyncSettings,
         saved_state: Option<Vec<u8>>,
     ) -> Result<Self, SessionError> {
-        settings.require_history()?;
         refuse_saved_state(saved_state)?;
         let config = qc_ring::SessionConfig {
             now: settings.local_now(),
             offset: settings.offset(),
             history_days: qc_ring::HistoryDays::new(settings.history_days),
         };
-        Ok(Self::driving(qc_ring::QcRingSession::new(config)))
+        Ok(Self::driving(match settings.live() {
+            None => qc_ring::QcRingSession::new(config),
+            Some(live) => qc_ring::QcRingSession::live(config, live)?,
+        }))
     }
 
     #[uniffi::constructor]
@@ -980,6 +982,21 @@ mod tests {
                 "00000ff0-0000-1000-8000-00805f9b34fb",
                 "00000002-0000-1000-8000-00805f9b34fb"
             )))
+        );
+    }
+
+    #[test]
+    fn refuses_a_qc_ring_live_measurement_it_cannot_stream() {
+        let settings = SyncSettings {
+            live_measurement: Some(LiveMeasurement::Ecg),
+            ..SETTINGS
+        };
+
+        assert_eq!(
+            WatchSession::qc_ring(settings, None).err(),
+            Some(SessionError::UnsupportedMeasurement {
+                measurement: LiveMeasurement::Ecg
+            })
         );
     }
 
