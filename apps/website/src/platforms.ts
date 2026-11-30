@@ -11,12 +11,12 @@ export const platforms: Platform[] = [
   {
     name: 'Moyoung V2',
     foundIn: 'many Fire-Boltt, Noise, Boult and Zebronics watches',
-    syncs: ['Sleep', 'Steps', 'Distance', 'Active energy', 'Heart rate', 'SpO2', 'Blood pressure', 'Stress', 'Respiratory rate', 'Skin temperature', 'Stored ECG'],
+    syncs: ['Sleep', 'Steps', 'Distance', 'Active energy', 'Heart rate', 'SpO2', 'Blood pressure', 'Stress', 'Heart-rate variability', 'Respiratory rate', 'Skin temperature', 'Stored ECG'],
   },
   {
     name: 'KaHa',
     foundIn: 'many boAt watches',
-    syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'Blood pressure', 'Skin temperature', 'SpO2', 'Stress'],
+    syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'Blood pressure', 'Skin temperature', 'SpO2', 'Stress', 'Heart-rate variability'],
   },
   {
     name: 'SMA',
@@ -31,7 +31,7 @@ export const platforms: Platform[] = [
   {
     name: 'QC ring',
     foundIn: 'the boAt Smart Ring Active and other QRing rings',
-    syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'Temperature', 'SpO2', 'Stress'],
+    syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'Temperature', 'SpO2', 'Stress', 'Heart-rate variability'],
   },
   {
     name: 'RT-Thread',
