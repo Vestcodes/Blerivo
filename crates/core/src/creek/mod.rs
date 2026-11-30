@@ -34,10 +34,11 @@ pub use live::{
     decode_blood_pressure_page, decode_measure_result, decode_realtime_totals, realtime_request,
 };
 pub use records::{
-    ActivityHead, ActivityItem, DayHead, HeartRateHead, HeartRateZone, HrvHead, LowHeartRate,
-    OffsetValue, SeriesHead, SleepHead, SleepItem, Spo2Head, Spo2ItemForm, Spo2PulseItem,
-    decode_activity_head, decode_activity_items, decode_heart_rate_head, decode_hrv_head,
-    decode_low_heart_rates, decode_offset_values, decode_series_head, decode_sleep_head,
-    decode_sleep_items, decode_spo2_head, decode_spo2_pulse_items,
+    ActivityHead, ActivityItem, BodyTemperatureItem, DayHead, HeartRateHead, HeartRateZone,
+    HrvHead, LowHeartRate, OffsetValue, SeriesHead, SleepHead, SleepItem, Spo2Head, Spo2ItemForm,
+    Spo2PulseItem, decode_activity_head, decode_activity_items, decode_body_temperature_head,
+    decode_body_temperature_items, decode_heart_rate_head, decode_hrv_head, decode_low_heart_rates,
+    decode_offset_values, decode_series_head, decode_sleep_head, decode_sleep_items,
+    decode_spo2_head, decode_spo2_pulse_items,
 };
 pub use session::{CreekSession, SessionConfig, UserId};
