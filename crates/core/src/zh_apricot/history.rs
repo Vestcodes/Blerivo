@@ -26,6 +26,7 @@ pub enum FitnessKind {
     OfflineStress,
     ContinuousTemperature,
     OfflineEcg,
+    RespiratoryRate,
     Other(u64),
 }
 
@@ -42,6 +43,7 @@ impl From<u64> for FitnessKind {
             7 => FitnessKind::OfflineStress,
             8 => FitnessKind::ContinuousTemperature,
             10 => FitnessKind::OfflineEcg,
+            19 => FitnessKind::RespiratoryRate,
             other => FitnessKind::Other(other),
         }
     }

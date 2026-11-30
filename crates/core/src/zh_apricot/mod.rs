@@ -35,6 +35,6 @@ pub use sewear::{
     inquiry_binding_status_command, mtu_request_command, set_time_command,
 };
 pub use vitals::{
-    ContinuousSpo2Day, SleepHrv, SpotMeasurement, StressDay, TemperatureDay,
+    ContinuousSpo2Day, RespiratoryRateDay, SleepHrv, SpotMeasurement, StressDay, TemperatureDay,
     heart_rate_spot_samples, spo2_spot_samples, stress_spot_samples,
 };

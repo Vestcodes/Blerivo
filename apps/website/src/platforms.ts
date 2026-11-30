@@ -99,7 +99,7 @@ export const platforms: Platform[] = [
   {
     name: 'ZH Apricot',
     foundIn: 'many Noise watches',
-    syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Temperature', 'Spot heart rate', 'Spot SpO2', 'Spot stress', 'Stored ECG'],
+    syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Temperature', 'Respiratory rate', 'Spot heart rate', 'Spot SpO2', 'Spot stress', 'Stored ECG'],
     streams: [],
   },
   {
