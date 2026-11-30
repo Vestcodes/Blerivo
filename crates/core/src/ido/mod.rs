@@ -23,10 +23,11 @@ pub use activity::{
     decode_workout,
 };
 pub use commands::{
-    BasicInfo, BatteryInfo, BatteryStatus, BindReply, ChallengeCode, basic_info_request,
-    battery_info_request, bind_request, decode_basic_info, decode_battery_info, decode_bind_reply,
-    decode_encrypted_auth_reply, decode_encrypted_code, encrypted_auth_request,
-    encrypted_code_request, is_bind_refusal, set_time_request,
+    BasicInfo, BatteryInfo, BatteryStatus, BindReply, ChallengeCode, TimeZoneFormat,
+    basic_info_request, battery_info_request, bind_request, decode_basic_info, decode_battery_info,
+    decode_bind_reply, decode_encrypted_auth_reply, decode_encrypted_code, decode_time_zone_format,
+    encrypted_auth_request, encrypted_code_request, extended_function_table_request,
+    function_table_request, has_extended_function_table, is_bind_refusal, set_time_request,
 };
 pub use day_series::{
     DaySeries, HeartRateDay, HeartRateZone, SeriesItem, decode_heart_rate_day, decode_hrv_day,

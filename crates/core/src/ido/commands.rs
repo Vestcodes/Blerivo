@@ -6,7 +6,9 @@ const GET_COMMAND: u8 = 0x02;
 const SET_COMMAND: u8 = 0x03;
 const BIND_COMMAND: u8 = 0x04;
 const BASIC_INFO_KEY: u8 = 0x01;
+const FUNCTION_TABLE_KEY: u8 = 0x02;
 const BATTERY_INFO_KEY: u8 = 0x05;
+const EXTENDED_FUNCTION_TABLE_KEY: u8 = 0x07;
 const TIME_KEY: u8 = 0x01;
 const BIND_KEY: u8 = 0x01;
 const BIND_REFUSED_KEY: u8 = 0x04;
@@ -33,7 +35,14 @@ const CHALLENGE_HALF: usize = CHALLENGE_LENGTH / 2;
 const AUTH_ACCEPTED: u8 = 0;
 
 const RESERVED_TIME_BYTES: [u8; 4] = [0; 4];
-const MINUTES_PER_HOUR: i16 = 60;
+const MINUTES_PER_HOUR: i32 = 60;
+const HUNDREDTHS_PER_HOUR: i32 = 100;
+const WEST_BIAS_HOURS: i32 = 12;
+
+const EXTENDED_TABLE_FLAG_OFFSET: usize = 3;
+const EXTENDED_TABLE_FLAG: u8 = 0x40;
+const HUNDREDTHS_ZONE_FLAG_OFFSET: usize = 1;
+const HUNDREDTHS_ZONE_FLAG: u8 = 0x04;
 
 const DEVICE_ID_OFFSET: usize = 0;
 const FIRMWARE_VERSION_OFFSET: usize = 2;
@@ -103,6 +112,34 @@ pub struct BatteryInfo {
     pub level_percent: u8,
     pub raw_voltage: u16,
     pub last_charged_at: LocalDateTime,
+}
+
+/// How the watch takes the zone of a set time; IDO's SDK docs call hundredths `setTimeZoneFloat`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimeZoneFormat {
+    WholeHours,
+    Hundredths,
+}
+
+impl TimeZoneFormat {
+    fn units_per_hour(self) -> i32 {
+        match self {
+            TimeZoneFormat::WholeHours => 1,
+            TimeZoneFormat::Hundredths => HUNDREDTHS_PER_HOUR,
+        }
+    }
+
+    /// Truncated toward zero; east as is, west as 12 hours plus its magnitude, per IDO's SDK docs.
+    fn encode_offset(self, offset: UtcOffset) -> u16 {
+        let units_per_hour = self.units_per_hour();
+        let zone = i32::from(offset.minutes) * units_per_hour / MINUTES_PER_HOUR;
+        let west_bias = if zone < 0 {
+            WEST_BIAS_HOURS * units_per_hour
+        } else {
+            0
+        };
+        u16::try_from(west_bias + zone.abs()).expect("any i16 offset encodes within a u16")
+    }
 }
 
 /// Starts binding with the values the vendor SDK sends, which also ask the watch to clear its data.
@@ -179,14 +216,18 @@ pub fn decode_encrypted_auth_reply(payload: &[u8]) -> Result<(), Error> {
     }
 }
 
-/// Local time, weekday and a whole-hour zone; half-hour zones such as India's are truncated, as the vendor does.
-pub fn set_time_request(time: LocalDateTime, offset: UtcOffset) -> Vec<u8> {
+/// Local time, weekday and the zone in the format the watch reports.
+pub fn set_time_request(
+    time: LocalDateTime,
+    offset: UtcOffset,
+    zone_format: TimeZoneFormat,
+) -> Vec<u8> {
     let date = LocalDate {
         year: time.year,
         month: time.month,
         day: time.day,
     };
-    let zone_hours = offset.minutes / MINUTES_PER_HOUR;
+    let zone = zone_format.encode_offset(offset);
     let payload = [
         &time.year.to_le_bytes()[..],
         &[
@@ -198,10 +239,45 @@ pub fn set_time_request(time: LocalDateTime, offset: UtcOffset) -> Vec<u8> {
             date.weekday().days_from_monday(),
         ],
         &RESERVED_TIME_BYTES,
-        &zone_hours.to_le_bytes(),
+        &zone.to_le_bytes(),
     ]
     .concat();
     encode_short_frame(SET_COMMAND, TIME_KEY, &payload).expect("a set time request fits a frame")
+}
+
+pub fn function_table_request() -> Vec<u8> {
+    encode_short_frame(GET_COMMAND, FUNCTION_TABLE_KEY, &[]).expect("an empty payload fits a frame")
+}
+
+/// Read only when the function table lists it.
+pub fn extended_function_table_request() -> Vec<u8> {
+    encode_short_frame(GET_COMMAND, EXTENDED_FUNCTION_TABLE_KEY, &[])
+        .expect("an empty payload fits a frame")
+}
+
+pub fn has_extended_function_table(function_table: &[u8]) -> bool {
+    has_flag(
+        function_table,
+        EXTENDED_TABLE_FLAG_OFFSET,
+        EXTENDED_TABLE_FLAG,
+    )
+}
+
+pub fn decode_time_zone_format(extended_function_table: &[u8]) -> TimeZoneFormat {
+    if has_flag(
+        extended_function_table,
+        HUNDREDTHS_ZONE_FLAG_OFFSET,
+        HUNDREDTHS_ZONE_FLAG,
+    ) {
+        TimeZoneFormat::Hundredths
+    } else {
+        TimeZoneFormat::WholeHours
+    }
+}
+
+/// A table too short to hold the flag lacks it.
+fn has_flag(table: &[u8], offset: usize, flag: u8) -> bool {
+    byte_at(table, offset).is_ok_and(|byte| byte & flag != 0)
 }
 
 pub fn basic_info_request() -> Vec<u8> {
@@ -241,6 +317,17 @@ mod tests {
             0x10, 0x21, 0x32, 0x43, 0x54, 0x65, 0x76, 0x87, 0x98, 0xA9, 0xBA, 0xCB,
         ],
     };
+    const EVENING: LocalDateTime = LocalDateTime {
+        year: 2026,
+        month: 11,
+        day: 29,
+        hour: 19,
+        minute: 30,
+        second: 15,
+    };
+    const INDIA: UtcOffset = UtcOffset { minutes: 330 };
+    const NEWFOUNDLAND: UtcOffset = UtcOffset { minutes: -210 };
+    const ZONE_FIELD: usize = 14;
 
     #[test]
     fn builds_the_documented_bind_request() {
@@ -256,9 +343,17 @@ mod tests {
             [
                 encrypted_code_request(),
                 basic_info_request(),
-                battery_info_request()
+                battery_info_request(),
+                function_table_request(),
+                extended_function_table_request()
             ],
-            [vec![0x04, 0x06], vec![0x02, 0x01], vec![0x02, 0x05]]
+            [
+                vec![0x04, 0x06],
+                vec![0x02, 0x01],
+                vec![0x02, 0x05],
+                vec![0x02, 0x02],
+                vec![0x02, 0x07]
+            ]
         );
     }
 
@@ -354,18 +449,9 @@ mod tests {
     }
 
     #[test]
-    fn sets_time_with_weekday_and_india_truncated_to_whole_hours() {
-        let evening = LocalDateTime {
-            year: 2026,
-            month: 11,
-            day: 29,
-            hour: 19,
-            minute: 30,
-            second: 15,
-        };
-
+    fn sets_time_with_weekday_and_india_in_whole_hours() {
         assert_eq!(
-            set_time_request(evening, UtcOffset { minutes: 330 }),
+            set_time_request(EVENING, INDIA, TimeZoneFormat::WholeHours),
             vec![
                 0x03, 0x01, 0xEA, 0x07, 0x0B, 0x1D, 0x13, 0x1E, 0x0F, 0x06, 0x00, 0x00, 0x00, 0x00,
                 0x05, 0x00
@@ -374,20 +460,37 @@ mod tests {
     }
 
     #[test]
-    fn truncates_a_negative_half_hour_zone_towards_zero() {
-        let morning = LocalDateTime {
-            year: 2026,
-            month: 11,
-            day: 30,
-            hour: 8,
-            minute: 0,
-            second: 0,
-        };
-
+    fn sets_india_in_hundredths_of_an_hour() {
         assert_eq!(
-            set_time_request(morning, UtcOffset { minutes: -210 })[14..],
-            [0xFD, 0xFF]
+            set_time_request(EVENING, INDIA, TimeZoneFormat::Hundredths)[ZONE_FIELD..],
+            550_u16.to_le_bytes()
         );
+    }
+
+    #[test]
+    fn sets_a_west_zone_in_whole_hours_after_the_west_bias() {
+        assert_eq!(
+            set_time_request(EVENING, NEWFOUNDLAND, TimeZoneFormat::WholeHours)[ZONE_FIELD..],
+            15_u16.to_le_bytes()
+        );
+    }
+
+    #[test]
+    fn sets_a_west_zone_in_hundredths_after_the_west_bias() {
+        assert_eq!(
+            set_time_request(EVENING, NEWFOUNDLAND, TimeZoneFormat::Hundredths)[ZONE_FIELD..],
+            1550_u16.to_le_bytes()
+        );
+    }
+
+    #[test]
+    fn finds_no_extended_table_in_a_function_table_too_short_for_the_flag() {
+        assert!(!has_extended_function_table(&[0xFF; 3]));
+    }
+
+    #[test]
+    fn reads_whole_hours_from_an_extended_table_too_short_for_the_flag() {
+        assert_eq!(decode_time_zone_format(&[0xFF]), TimeZoneFormat::WholeHours);
     }
 
     #[test]
