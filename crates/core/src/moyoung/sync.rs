@@ -38,6 +38,7 @@ use crate::time::{LocalDateTime, LocalDay, MinuteOfDay, UnixSeconds, UtcOffset};
 const TODAY: u8 = 0;
 const YESTERDAY: u8 = 1;
 const MOST_HISTORY_DAYS: u8 = 6;
+const SLEEP_DAY_START: MinuteOfDay = MinuteOfDay(20 * 60);
 const LEGACY_DAY_CODE_LENGTH: usize = 1;
 const HISTORY_HEADER_LENGTH: usize = 2;
 const SCHEDULED_HEART_RATE_PARTS: usize = 4;
@@ -85,6 +86,16 @@ impl PhoneClock {
 
     fn minute(&self) -> MinuteOfDay {
         self.now.minute_of_day()
+    }
+
+    /// From 20:00 the watch has started the next sleep day, so night N ended N - 1 days ago.
+    fn days_since_night_ended(&self, nights_ago: u8) -> u16 {
+        let nights_ago = u16::from(nights_ago);
+        if self.minute() >= SLEEP_DAY_START {
+            nights_ago.saturating_sub(1)
+        } else {
+            nights_ago
+        }
     }
 
     fn instant(&self) -> Result<UnixSeconds, InstantOutOfRange> {
@@ -397,7 +408,7 @@ fn take_earlier_night(days_ago: u8, reply: &Frame, plan: Plan) -> Result<Taken, 
     };
     let night = plan
         .clock
-        .day(u16::from(days_ago) + midnights_crossed(&records));
+        .day(plan.clock.days_since_night_ended(days_ago) + midnights_crossed(&records));
     Ok(Taken::Answered {
         samples: past_sleep_samples(night, &records)?,
         next: plan.after_night(days_ago),
@@ -922,6 +933,36 @@ mod tests {
                 end: UnixSeconds(1_795_811_400),
                 measurement: Measurement::Sleep(SleepStage::Light),
             }]))
+        );
+    }
+
+    #[test]
+    fn dates_an_earlier_night_one_day_later_from_20_00() {
+        let mut sync = HistorySync::new(clock_at(20, 0), HistoryDays::new(1), None);
+        answer(&mut sync, &[empty_last_night()]);
+        let light_at_23_00_deep_at_02_00 = reply(0x33, &[0x03, 0x01, 23, 0, 0x02, 2, 0]);
+
+        assert_eq!(
+            take_samples(&mut sync, &light_at_23_00_deep_at_02_00),
+            Some(Some(vec![Sample {
+                start: UnixSeconds(1_795_887_000),
+                end: UnixSeconds(1_795_897_800),
+                measurement: Measurement::Sleep(SleepStage::Light),
+            }]))
+        );
+    }
+
+    #[test]
+    fn keeps_the_sleep_day_until_19_59() {
+        let mut sync = HistorySync::new(clock_at(19, 59), HistoryDays::new(1), None);
+        answer(&mut sync, &[empty_last_night()]);
+        let light_at_23_00_deep_at_02_00 = reply(0x33, &[0x03, 0x01, 23, 0, 0x02, 2, 0]);
+
+        assert_eq!(
+            take_samples(&mut sync, &light_at_23_00_deep_at_02_00)
+                .flatten()
+                .map(|samples| samples[0].start),
+            Some(UnixSeconds(1_795_800_600))
         );
     }
 
