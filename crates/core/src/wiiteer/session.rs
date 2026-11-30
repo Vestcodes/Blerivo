@@ -1,13 +1,18 @@
 use super::Error;
 use super::commands::{
     HourFormat, TimeAck, band_info_request, battery_request, decode_time_ack,
-    set_local_time_command, set_phone_os_command, set_utc_time_command, sleep_token_request,
+    heart_rate_switch_request, set_local_time_command, set_phone_os_command, set_utc_time_command,
+    sleep_token_request,
 };
 use super::frame::{Frame, decode_frame};
 use super::history::{HistoryKind, history_request};
 use super::link::Link;
+use super::live::LiveStream;
 use super::sync::{HistorySync, PhoneClock, quiet_window};
-use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError, Uuid};
+use crate::session::{
+    Characteristic, Event, LiveSettings, Progress, Request, Session, SessionError,
+    UnsupportedMeasurement, Uuid,
+};
 use crate::time::{LocalDateTime, UnixSeconds, UtcOffset};
 
 const VENDOR_BASE_UUID: u128 = 0x0000_0000_BDA5_4672_84FF_AB1F_98E3_49B6;
@@ -82,17 +87,31 @@ impl SessionConfig {
 }
 
 /// One Wiiteer V1 sync: raise the MTU, send the handshake, set the clock, then take the history the watch streams.
+/// A live session sets the clock, then streams one measurement instead.
 pub struct WiiteerSession {
     config: SessionConfig,
+    purpose: Purpose,
     step: Step,
+}
+
+#[derive(Clone, Copy)]
+enum Purpose {
+    History,
+    Live(LiveStream),
 }
 
 enum Step {
     AwaitingServices,
     ExchangingMtu(Link),
     Handshaking(Link),
-    SettingClock { link: Link, set_time: Vec<u8> },
+    SettingClock {
+        link: Link,
+        set_time: Vec<u8>,
+    },
     Listening(Link, HistorySync),
+    Streaming(Link, LiveStream),
+    /// Waits until the watch reports the heart-rate switch off.
+    Closing,
     Finished,
 }
 
@@ -102,8 +121,18 @@ impl WiiteerSession {
     pub fn new(config: SessionConfig) -> Self {
         WiiteerSession {
             config,
+            purpose: Purpose::History,
             step: Step::AwaitingServices,
         }
+    }
+
+    /// Streams heart rate until stopped, or today's running totals once.
+    pub fn live(config: SessionConfig, live: LiveSettings) -> Result<Self, UnsupportedMeasurement> {
+        let purpose = Purpose::Live(LiveStream::new(live, config.offset)?);
+        Ok(WiiteerSession {
+            purpose,
+            ..Self::new(config)
+        })
     }
 
     fn advance(&self, step: Step, event: Event) -> Advance {
@@ -113,6 +142,10 @@ impl WiiteerSession {
                 connect(&characteristics)
             }
             (Step::ExchangingMtu(link), Event::MtuChanged { .. }) => handshake(link),
+            (Step::Streaming(link, stream), Event::TimerFired(timer)) => {
+                let requests = stream.keep_alive(link, timer);
+                Ok((Step::Streaming(link, stream), requesting(requests)))
+            }
             (
                 Step::Listening(link, sync),
                 Event::Notified {
@@ -146,6 +179,10 @@ impl WiiteerSession {
             Step::Listening(link, sync) if reply.answers(&battery_request()) => {
                 window_closed(link, sync)
             }
+            Step::Streaming(link, stream) => take_live(link, stream, &reply),
+            Step::Closing if reply.answers(&heart_rate_switch_request(false)) => {
+                Ok((Step::Finished, finished()))
+            }
             step => unchanged(step),
         }
     }
@@ -169,6 +206,12 @@ impl WiiteerSession {
     }
 
     fn listen(&self, link: Link) -> Advance {
+        if let Purpose::Live(stream) = self.purpose {
+            return Ok((
+                Step::Streaming(link, stream),
+                requesting(stream.start(link)),
+            ));
+        }
         let Some(history_request) = self.config.device_type.history_request() else {
             return Ok((Step::Finished, finished()));
         };
@@ -186,6 +229,19 @@ impl Session for WiiteerSession {
         let (step, progress) = self.advance(step, event)?;
         self.step = step;
         Ok(progress)
+    }
+
+    /// A heart-rate measurement closes once the watch has reported the switch off; anything else ends at once.
+    fn stop(&mut self) -> Result<Progress, SessionError> {
+        let Step::Streaming(link, stream) = std::mem::replace(&mut self.step, Step::Finished)
+        else {
+            return Ok(finished());
+        };
+        let Some(stop_frame) = stream.stop_frame() else {
+            return Ok(finished());
+        };
+        self.step = Step::Closing;
+        Ok(requesting(link.send(stop_frame)))
     }
 }
 
@@ -226,6 +282,21 @@ fn take_history(link: Link, mut sync: HistorySync, notification: &[u8]) -> Advan
         ..Progress::default()
     };
     Ok((Step::Listening(link, sync), progress))
+}
+
+fn take_live(link: Link, stream: LiveStream, reply: &Frame) -> Advance {
+    let update = stream.take(reply)?;
+    let progress = Progress {
+        samples: update.samples,
+        finished: update.is_final,
+        ..Progress::default()
+    };
+    let step = if update.is_final {
+        Step::Finished
+    } else {
+        Step::Streaming(link, stream)
+    };
+    Ok((step, progress))
 }
 
 fn window_closed(link: Link, sync: HistorySync) -> Advance {
@@ -278,6 +349,7 @@ fn finished() -> Progress {
 mod tests {
     use super::*;
     use crate::readings::{Measurement, Sample, SleepStage};
+    use crate::session::{LiveMeasurement, TimerId};
     use crate::time::UnixSeconds;
     use crate::wiiteer::encode_frame;
 
@@ -534,6 +606,285 @@ mod tests {
                 .map(|progress| progress.finished),
             Some(true)
         );
+    }
+
+    const LIVE_CLOCK_SECONDS: u32 = 1_796_000_000;
+    const LOCAL_MIDNIGHT_SECONDS: u32 = 1_795_977_000;
+    const HEART_RATE_ON: [u8; 6] = [0x00, 0x02, 0x14, 0x01, 0x16, 0xFC];
+    const HEART_RATE_OFF: [u8; 6] = [0x00, 0x02, 0x14, 0x00, 0x06, 0xDD];
+    const KEEP_ALIVE: TimerId = TimerId(1);
+
+    fn live_clock() -> UnixSeconds {
+        UnixSeconds(LIVE_CLOCK_SECONDS)
+    }
+
+    fn live_session(
+        measurement: LiveMeasurement,
+        device_type: DeviceType,
+    ) -> Result<WiiteerSession, UnsupportedMeasurement> {
+        let live = LiveSettings {
+            measurement,
+            clock: live_clock,
+        };
+        WiiteerSession::live(config(device_type), live)
+    }
+
+    /// Plays the handshake up to the watch taking the clock; hands back the session and what that asked for.
+    fn start_live(
+        measurement: LiveMeasurement,
+        device_type: DeviceType,
+    ) -> (WiiteerSession, Progress) {
+        let mut session = live_session(measurement, device_type).expect("a supported measurement");
+        for event in [
+            connected(),
+            Event::MtuChanged { mtu: 230 },
+            reply(&PHONE_STATE_READY),
+        ] {
+            session.handle(event).expect("the handshake goes through");
+        }
+        let progress = session
+            .handle(reply(&TIME_TAKEN))
+            .expect("the clock is taken");
+        (session, progress)
+    }
+
+    fn streaming(measurement: LiveMeasurement) -> WiiteerSession {
+        start_live(measurement, DeviceType::N02).0
+    }
+
+    fn live_reading(command: u8, payload: &[u8]) -> Event {
+        notified(C1214, command, payload)
+    }
+
+    fn live_heart_rate(bpm: u8) -> Event {
+        live_reading(0x13, &[bpm])
+    }
+
+    fn live_progress(measurement: LiveMeasurement, event: Event) -> Progress {
+        streaming(measurement)
+            .handle(event)
+            .expect("the event is taken")
+    }
+
+    fn live_sample(measurement: Measurement) -> Sample {
+        Sample {
+            start: live_clock(),
+            end: live_clock(),
+            measurement,
+        }
+    }
+
+    #[test]
+    fn refuses_a_live_measurement_the_watch_cannot_stream() {
+        assert_eq!(
+            live_session(LiveMeasurement::Stress, DeviceType::N02).err(),
+            Some(UnsupportedMeasurement(LiveMeasurement::Stress))
+        );
+    }
+
+    #[test]
+    fn switches_heart_rate_on_and_starts_the_keep_alive_once_the_clock_is_taken() {
+        assert_eq!(
+            start_live(LiveMeasurement::HeartRate, DeviceType::N02)
+                .1
+                .requests,
+            vec![
+                Request::Pause { milliseconds: 800 },
+                write(&HEART_RATE_ON),
+                Request::StartTimer {
+                    id: KEEP_ALIVE,
+                    milliseconds: 180_000
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn streams_heart_rate_from_a_c16_t_without_a_history() {
+        let device_type = DeviceType::C16T {
+            standard_offset: INDIA,
+        };
+
+        assert_eq!(
+            start_live(LiveMeasurement::HeartRate, device_type)
+                .1
+                .requests
+                .get(1),
+            Some(&write(&HEART_RATE_ON))
+        );
+    }
+
+    #[test]
+    fn dates_a_live_heart_rate_by_the_clock() {
+        let progress = live_progress(LiveMeasurement::HeartRate, live_heart_rate(72));
+
+        assert_eq!(
+            progress.samples,
+            vec![live_sample(Measurement::HeartRate { bpm: 72 })]
+        );
+    }
+
+    #[test]
+    fn keeps_streaming_after_a_live_heart_rate() {
+        let progress = live_progress(LiveMeasurement::HeartRate, live_heart_rate(72));
+
+        assert!(!progress.finished);
+    }
+
+    #[test]
+    fn skips_a_live_heart_rate_of_zero_which_means_no_reading() {
+        let progress = live_progress(LiveMeasurement::HeartRate, live_heart_rate(0));
+
+        assert_eq!(progress.samples, Vec::new());
+    }
+
+    #[test]
+    fn ignores_a_battery_reply_while_streaming() {
+        let progress = live_progress(LiveMeasurement::HeartRate, reply(&BATTERY_FULL));
+
+        assert_eq!(progress.samples, Vec::new());
+    }
+
+    #[test]
+    fn reads_the_battery_and_restarts_the_timer_when_the_keep_alive_fires() {
+        let progress = streaming(LiveMeasurement::HeartRate)
+            .handle(Event::TimerFired(KEEP_ALIVE))
+            .expect("the timer is taken");
+
+        assert_eq!(
+            progress.requests,
+            vec![
+                Request::Pause { milliseconds: 800 },
+                write(&BATTERY_REQUEST),
+                Request::StartTimer {
+                    id: KEEP_ALIVE,
+                    milliseconds: 180_000
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn ignores_a_timer_that_is_not_the_keep_alive() {
+        let progress = streaming(LiveMeasurement::HeartRate)
+            .handle(Event::TimerFired(TimerId(9)))
+            .expect("the timer is taken");
+
+        assert_eq!(progress.requests, Vec::new());
+    }
+
+    #[test]
+    fn switches_heart_rate_off_once_stopped_while_streaming() {
+        let stopped = streaming(LiveMeasurement::HeartRate).stop();
+
+        assert_eq!(
+            stopped.map(|progress| progress.requests).ok(),
+            Some(vec![
+                Request::Pause { milliseconds: 800 },
+                write(&HEART_RATE_OFF)
+            ])
+        );
+    }
+
+    #[test]
+    fn finishes_once_the_watch_reports_the_switch_off() {
+        let mut session = streaming(LiveMeasurement::HeartRate);
+        session.stop().expect("the stop goes out");
+
+        assert_eq!(
+            session
+                .handle(notified(C1214, 0x14, &[0]))
+                .map(|progress| progress.finished)
+                .ok(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn waits_for_the_switch_off_report_after_stopping() {
+        let mut session = streaming(LiveMeasurement::HeartRate);
+        session.stop().expect("the stop goes out");
+
+        assert_eq!(
+            session
+                .handle(reply(&BATTERY_FULL))
+                .map(|progress| progress.finished)
+                .ok(),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn finishes_at_once_when_stopped_before_streaming() {
+        let mut session =
+            live_session(LiveMeasurement::HeartRate, DeviceType::N02).expect("heart rate streams");
+
+        assert_eq!(
+            session.stop().map(|progress| progress.finished).ok(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn asks_for_the_running_totals_once_the_clock_is_taken() {
+        assert_eq!(
+            start_live(LiveMeasurement::Activity, DeviceType::N02)
+                .1
+                .requests,
+            vec![
+                Request::Pause { milliseconds: 800 },
+                write(&[0x00, 0x02, 0x11, 0x00, 0xE3, 0xC2])
+            ]
+        );
+    }
+
+    fn running_totals() -> Event {
+        live_reading(
+            0x11,
+            &[
+                0x00, 0x00, 0x1F, 0x40, 0x00, 0x04, 0x93, 0xE0, 0x00, 0x00, 0x17, 0x70,
+            ],
+        )
+    }
+
+    #[test]
+    fn covers_the_running_totals_from_local_midnight_to_now() {
+        let progress = live_progress(LiveMeasurement::Activity, running_totals());
+        let since_midnight = |measurement| Sample {
+            start: UnixSeconds(LOCAL_MIDNIGHT_SECONDS),
+            end: live_clock(),
+            measurement,
+        };
+
+        assert_eq!(
+            progress.samples,
+            vec![
+                since_midnight(Measurement::StepCount(8_000)),
+                since_midnight(Measurement::Distance { meters: 6_000 }),
+                since_midnight(Measurement::ActiveEnergy { joules: 1_255_200 }),
+            ]
+        );
+    }
+
+    #[test]
+    fn finishes_once_the_running_totals_arrive() {
+        let progress = live_progress(LiveMeasurement::Activity, running_totals());
+
+        assert!(progress.finished);
+    }
+
+    #[test]
+    fn finishes_at_once_when_stopped_while_waiting_for_the_totals() {
+        let stopped = streaming(LiveMeasurement::Activity).stop();
+
+        assert_eq!(stopped.map(|progress| progress.finished).ok(), Some(true));
+    }
+
+    #[test]
+    fn ignores_live_heart_rate_while_waiting_for_the_totals() {
+        let progress = live_progress(LiveMeasurement::Activity, live_heart_rate(72));
+
+        assert_eq!(progress.samples, Vec::new());
     }
 
     const BATTERY_REQUEST: [u8; 6] = [0x00, 0x02, 0x12, 0x00, 0xBF, 0x37];

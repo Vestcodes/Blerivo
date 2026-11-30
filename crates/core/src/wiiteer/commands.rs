@@ -5,6 +5,8 @@ use crate::time::{UnixSeconds, UtcOffset};
 const SET_TIME: u8 = 0x10;
 const GET_REALTIME_ACTIVITY: u8 = 0x11;
 const GET_BATTERY: u8 = 0x12;
+pub(super) const LIVE_HEART_RATE: u8 = 0x13;
+const HEART_RATE_SWITCH: u8 = 0x14;
 const GET_DEVICE_INFO: u8 = 0x18;
 const SET_PHONE_OS: u8 = 0x20;
 const GET_BAND_INFO: u8 = 0x21;
@@ -92,6 +94,11 @@ pub fn band_info_request() -> Vec<u8> {
 /// Sent in every vendor sync; only the legacy type-1 parser reads the reply.
 pub fn sleep_token_request() -> Vec<u8> {
     query(GET_SLEEP_TOKEN, QUERY)
+}
+
+/// While on, the watch sends a live heart-rate frame for each reading.
+pub fn heart_rate_switch_request(enabled: bool) -> Vec<u8> {
+    query(HEART_RATE_SWITCH, u8::from(enabled))
 }
 
 pub fn realtime_activity_request() -> Vec<u8> {
@@ -342,6 +349,20 @@ mod tests {
                 length: 0,
                 minimum: 1
             })
+        );
+    }
+
+    #[test]
+    fn switches_the_heart_rate_measurement_on_and_off() {
+        assert_eq!(
+            [
+                heart_rate_switch_request(true),
+                heart_rate_switch_request(false)
+            ],
+            [
+                vec![0x00, 0x02, 0x14, 0x01, 0x16, 0xFC],
+                vec![0x00, 0x02, 0x14, 0x00, 0x06, 0xDD]
+            ]
         );
     }
 
