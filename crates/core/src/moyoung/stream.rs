@@ -4,13 +4,12 @@ use super::blood_pressure::{
     BLOOD_PRESSURE_COMMAND, blood_pressure_start, blood_pressure_stop, decode_blood_pressure_result,
 };
 use super::ecg::{EcgFrontEnd, ecg_recording, ecg_start_command, ecg_stop_command, is_ecg_status};
-use super::heart_rate::VALID_BPM;
 use super::live::{
     DYNAMIC_HEART_RATE_COMMAND, DynamicHeartRateReply, decode_dynamic_heart_rate,
     dynamic_heart_rate_start, dynamic_heart_rate_stop,
 };
 use super::spo2::{
-    SPO2_COMMAND, VALID_PERCENT, decode_spo2_result, spo2_measurement_start, spo2_measurement_stop,
+    SPO2_COMMAND, decode_spo2_result, spo2_measurement_start, spo2_measurement_stop,
 };
 use super::steps::decode_today_activity;
 use super::temperature::{
@@ -104,13 +103,13 @@ impl LiveChannel {
         matches!(self, LiveChannel::Ecg(_)) && is_ecg_status(frame)
     }
 
-    /// The channel's reading in a reply; a value outside the facts' valid range is no reading.
+    /// The channel's reading in a reply; a zero, or a value outside the reply's stated range, is no reading.
     fn reading(self, frame: &Frame) -> Result<Option<Measurement>, Error> {
         let payload = &frame.payload;
         let measurement = match self {
             LiveChannel::HeartRate if frame.command == DYNAMIC_HEART_RATE_COMMAND => {
                 match decode_dynamic_heart_rate(payload)? {
-                    DynamicHeartRateReply::HeartRate { bpm } if VALID_BPM.contains(&bpm) => {
+                    DynamicHeartRateReply::HeartRate { bpm } if bpm != 0 => {
                         Some(Measurement::HeartRate { bpm })
                     }
                     _ => None,
@@ -118,9 +117,7 @@ impl LiveChannel {
             }
             LiveChannel::OxygenSaturation if frame.command == SPO2_COMMAND => {
                 let percent = decode_spo2_result(payload)?.percent;
-                VALID_PERCENT
-                    .contains(&percent)
-                    .then_some(Measurement::OxygenSaturation { percent })
+                (percent != 0).then_some(Measurement::OxygenSaturation { percent })
             }
             // The vendor SDK accepts a pressure only as exactly three bytes and ignores any other reply.
             LiveChannel::BloodPressure if frame.command == BLOOD_PRESSURE_COMMAND => {
@@ -324,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    fn skips_a_dynamic_heart_rate_outside_40_to_200() {
+    fn skips_a_zero_dynamic_heart_rate() {
         assert_eq!(
             measurement(LiveChannel::HeartRate, &reply(0x68, &[0, 0x00])),
             None
@@ -348,10 +345,26 @@ mod tests {
     }
 
     #[test]
-    fn skips_a_spo2_below_90() {
+    fn skips_a_zero_spo2() {
         assert_eq!(
             measurement(LiveChannel::OxygenSaturation, &reply(0x6B, &[0])),
             None
+        );
+    }
+
+    #[test]
+    fn keeps_a_live_spo2_below_90() {
+        assert_eq!(
+            measurement(LiveChannel::OxygenSaturation, &reply(0x6B, &[88])),
+            Some(Measurement::OxygenSaturation { percent: 88 })
+        );
+    }
+
+    #[test]
+    fn keeps_a_dynamic_heart_rate_above_200() {
+        assert_eq!(
+            measurement(LiveChannel::HeartRate, &reply(0x68, &[210, 0x00])),
+            Some(Measurement::HeartRate { bpm: 210 })
         );
     }
 
