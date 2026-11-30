@@ -59,6 +59,12 @@ pub enum Error {
     FrameRefused {
         sequence: u16,
     },
+    TemperatureFailed {
+        status: u8,
+    },
+    EcgStartFailed {
+        status: u8,
+    },
 }
 
 impl fmt::Display for Error {
@@ -137,6 +143,15 @@ impl fmt::Display for Error {
             }
             Error::FrameRefused { sequence } => {
                 write!(formatter, "watch refused frame {sequence} on every attempt")
+            }
+            Error::TemperatureFailed { status } => {
+                write!(
+                    formatter,
+                    "watch failed the temperature measurement with status {status}"
+                )
+            }
+            Error::EcgStartFailed { status } => {
+                write!(formatter, "watch did not start the ECG, status {status}")
             }
         }
     }

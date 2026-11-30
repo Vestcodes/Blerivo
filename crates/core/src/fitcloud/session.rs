@@ -1,13 +1,17 @@
 use std::num::NonZeroU8;
 
-use super::link::{COMMANDS, Inbound, Link, REPLIES};
+use super::link::{
+    COMMANDS, HISTORY_STREAM_END_HEADER, Inbound, LIVE_ECG_END_HEADER, Link, REPLIES,
+};
+use super::live_ecg::LiveEcg;
 use super::packet::answer;
 use super::sync::HistorySync;
 use super::{
-    DeviceInfo, Error, Feature, HealthTypes, MacAddress, Packet, SessionKey, UserId, bind_request,
-    config_request, decode_bind_result, decode_device_info, decode_live_reading,
-    decode_login_result, extra_firmware_request, is_extra_firmware_reply, live_measurement_request,
-    login_request, sdk_functions_request, set_time_request, stop_live_measurement_request,
+    DeviceInfo, Error, Feature, HealthTypes, LiveLayout, MacAddress, Packet, SessionKey, UserId,
+    bind_request, config_request, decode_bind_result, decode_device_info, decode_live_reading,
+    decode_login_result, extra_firmware_request, is_extra_firmware_reply, live_ecg_request,
+    live_measurement_request, login_request, sdk_functions_request, set_time_request,
+    stop_live_ecg_request, stop_live_measurement_request,
 };
 use crate::readings::Sample;
 use crate::session::{
@@ -71,6 +75,7 @@ pub struct FitCloudSession {
 enum Purpose {
     History,
     Live(LiveStream),
+    LiveEcg(Clock),
 }
 
 /// A live measurement: what was asked for, its health types, and the clock that dates each reading.
@@ -88,7 +93,8 @@ enum Step {
     ReadingDeviceInfo,
     ReadingExtraFirmware(DeviceInfo),
     Syncing(HistorySync),
-    Streaming(LiveStream),
+    Streaming(LiveStream, LiveLayout),
+    StreamingEcg(LiveEcg),
     /// Waits until the watch has acknowledged every frame and the last write is done.
     Closing,
     Finished,
@@ -107,15 +113,18 @@ impl FitCloudSession {
         }
     }
 
-    /// Streams heart rate, SpO2 or blood pressure until stopped.
+    /// Streams heart rate, SpO2, blood pressure, stress, skin temperature or the ECG until stopped.
     pub fn live(config: SessionConfig, live: LiveSettings) -> Result<Self, UnsupportedMeasurement> {
-        let stream = LiveStream {
-            measurement: live.measurement,
-            types: HealthTypes::try_from(live.measurement)?,
-            clock: live.clock,
+        let purpose = match live.measurement {
+            LiveMeasurement::Ecg => Purpose::LiveEcg(live.clock),
+            measurement => Purpose::Live(LiveStream {
+                measurement,
+                types: HealthTypes::try_from(measurement)?,
+                clock: live.clock,
+            }),
         };
         Ok(FitCloudSession {
-            purpose: Purpose::Live(stream),
+            purpose,
             ..Self::new(config)
         })
     }
@@ -138,10 +147,26 @@ impl FitCloudSession {
                 },
             ) if characteristic == REPLIES
                 && history.is_receiving_raw_stream()
-                && self.link.is_raw_data(&value) =>
+                && self.link.is_raw_data(&value, HISTORY_STREAM_END_HEADER) =>
             {
                 history.take_raw_stream(&value)?;
                 unchanged(Step::Syncing(history))
+            }
+            (
+                Step::StreamingEcg(mut ecg),
+                Event::Notified {
+                    characteristic,
+                    value,
+                },
+            ) if characteristic == REPLIES
+                && ecg.is_receiving_raw_stream()
+                && self.link.is_raw_data(&value, LIVE_ECG_END_HEADER) =>
+            {
+                let progress = Progress {
+                    ecg_recordings: ecg.take_raw_stream(&value).into_iter().collect(),
+                    ..Progress::default()
+                };
+                Ok((Step::StreamingEcg(ecg), progress))
             }
             (
                 step,
@@ -218,7 +243,8 @@ impl FitCloudSession {
                 self.set_clock_then_start(device)
             }
             Step::Syncing(history) => self.take_history(history, packet),
-            Step::Streaming(stream) => take_live_reading(stream, packet),
+            Step::Streaming(stream, layout) => take_live_reading(stream, layout, packet),
+            Step::StreamingEcg(ecg) => self.take_live_ecg(ecg, packet),
             step => unchanged(step),
         }
     }
@@ -257,12 +283,29 @@ impl FitCloudSession {
                 Step::Syncing(history)
             }
             Purpose::Live(stream) => {
+                let layout = LiveLayout::of(&device);
+                if !layout.can_stream(stream.measurement) {
+                    return Err(UnsupportedMeasurement(stream.measurement).into());
+                }
                 packets.push(live_measurement_request(stream.types, LONGEST_LIVE_MINUTES));
-                Step::Streaming(stream)
+                Step::Streaming(stream, layout)
+            }
+            Purpose::LiveEcg(clock) => {
+                packets.push(live_ecg_request());
+                Step::StreamingEcg(LiveEcg::new(clock))
             }
         };
         let requests = self.link.send(packets)?;
         Ok((step, requesting(requests)))
+    }
+
+    /// The link acknowledges the watch's end frame; the ECG stop follows it.
+    fn take_live_ecg(&mut self, mut ecg: LiveEcg, packet: &Packet) -> Advance {
+        if !ecg.take_packet(packet)? {
+            return unchanged(Step::StreamingEcg(ecg));
+        }
+        let requests = self.link.send(vec![stop_live_ecg_request()])?;
+        Ok((Step::Closing, requesting(requests)))
     }
 
     fn take_history(&mut self, mut history: HistorySync, packet: &Packet) -> Advance {
@@ -292,19 +335,23 @@ impl Session for FitCloudSession {
 
     /// A live measurement closes once the watch has acknowledged the stop; anything else ends at once.
     fn stop(&mut self) -> Result<Progress, SessionError> {
-        let Step::Streaming(_) = std::mem::replace(&mut self.step, Step::Finished) else {
-            return Ok(finished());
+        let stop = match std::mem::replace(&mut self.step, Step::Finished) {
+            Step::Streaming(..) => stop_live_measurement_request(),
+            Step::StreamingEcg(_) => stop_live_ecg_request(),
+            _ => return Ok(finished()),
         };
-        let requests = self.link.send(vec![stop_live_measurement_request()])?;
+        let requests = self.link.send(vec![stop])?;
         self.step = Step::Closing;
         Ok(requesting(requests))
     }
 }
 
 /// Other packets, such as battery pushes, go by unread.
-fn take_live_reading(stream: LiveStream, packet: &Packet) -> Advance {
-    let measurement = answer(decode_live_reading(packet))?
-        .and_then(|reading| reading.value_of(stream.measurement));
+fn take_live_reading(stream: LiveStream, layout: LiveLayout, packet: &Packet) -> Advance {
+    let measurement = match answer(decode_live_reading(packet, layout))? {
+        Some(reading) => reading.value_of(stream.measurement)?,
+        None => None,
+    };
     let now = (stream.clock)();
     let samples = measurement
         .map(|measurement| Sample {
@@ -318,7 +365,7 @@ fn take_live_reading(stream: LiveStream, packet: &Packet) -> Advance {
         samples,
         ..Progress::default()
     };
-    Ok((Step::Streaming(stream), progress))
+    Ok((Step::Streaming(stream, layout), progress))
 }
 
 /// FF02 and FF03 count only inside service 01FF.
@@ -631,8 +678,15 @@ mod tests {
 
     /// Plays the events on a live heart-rate session and hands back the session.
     fn live_heart_rate_after(events: Vec<Event>) -> Result<FitCloudSession, SessionError> {
+        live_after(LiveMeasurement::HeartRate, events)
+    }
+
+    fn live_after(
+        measurement: LiveMeasurement,
+        events: Vec<Event>,
+    ) -> Result<FitCloudSession, SessionError> {
         let live = LiveSettings {
-            measurement: LiveMeasurement::HeartRate,
+            measurement,
             clock: session_clock,
         };
         let mut session = FitCloudSession::live(config(AuthMode::Login), live)?;
@@ -724,6 +778,220 @@ mod tests {
         assert_eq!(
             FitCloudSession::live(config(AuthMode::Login), live).err(),
             Some(UnsupportedMeasurement(LiveMeasurement::Activity))
+        );
+    }
+
+    const CONFIG_WITH_TEMPERATURE_AND_STRESS: &str = concat!(
+        "ab00002e0384000202002100291127000000000000000024000000000000000000",
+        "000000000000000000000000000000000000000000",
+    );
+    const CONFIG_WITH_TEMPERATURE_ONLY: &str = concat!(
+        "ab00002ed185000202002100291127000000000000000004000000000000000000",
+        "000000000000000000000000000000000000000000",
+    );
+    const STRESS_RESULT: &str = "ab0000163cf7000705002400110000000000000000000000000000000023";
+    const TEMPERATURE_RESULT: &str = "ab0000168dbd000705002400110000000000000000000000010db2000000";
+    const FAILED_TEMPERATURE_RESULT: &str =
+        "ab000016bebd000705002400110000000000000000000000020db2000000";
+    const ECG_START_FRAME: &str = "ab000009c71d0006050023000400100101";
+    const ECG_STOP_FRAME: &str = "ab000009021c0007050023000400000101";
+    const ECG_START_REPLY: &str = "ab0000079cc8000705004100020104";
+    const ECG_START_FAILED: &str = "ab0000076cc8000705004100020204";
+    const ECG_END: &str = "ab00000f9a180008050041000a00000000000000000000";
+    const ECG_CONTINUE: &str = "ab00000f5f490008050041000a01000000000000000000";
+    const ECG_PIECE: [u8; 6] = [0x08, 0x00, 0x00, 0x00, 0xFF, 0xFF];
+
+    fn streaming_with(config_frame: &str) -> Vec<Event> {
+        plus(
+            logged_in(),
+            [notified(config_frame), watch_ack(4), watch_ack(5)],
+        )
+    }
+
+    fn streaming_ecg() -> Vec<Event> {
+        plus(
+            streaming_with(CONFIG_WITHOUT_FEATURES),
+            [watch_ack(6), notified(ECG_START_REPLY)],
+        )
+    }
+
+    fn live_samples(
+        measurement: LiveMeasurement,
+        events: Vec<Event>,
+        result: &str,
+    ) -> Result<Vec<Sample>, SessionError> {
+        live_after(measurement, events)?
+            .handle(notified(result))
+            .map(|progress| progress.samples)
+    }
+
+    fn raw_piece() -> Event {
+        Event::Notified {
+            characteristic: REPLIES,
+            value: ECG_PIECE.to_vec(),
+        }
+    }
+
+    #[test]
+    fn dates_a_live_stress_score_by_the_clock() {
+        let samples = live_samples(
+            LiveMeasurement::Stress,
+            streaming_with(CONFIG_WITH_TEMPERATURE_AND_STRESS),
+            STRESS_RESULT,
+        );
+
+        assert_eq!(
+            samples.ok(),
+            Some(vec![Sample {
+                start: session_clock(),
+                end: session_clock(),
+                measurement: Measurement::Stress { score: 35 },
+            }])
+        );
+    }
+
+    #[test]
+    fn dates_a_live_skin_temperature_by_the_clock() {
+        let samples = live_samples(
+            LiveMeasurement::SkinTemperature,
+            streaming_with(CONFIG_WITH_TEMPERATURE_AND_STRESS),
+            TEMPERATURE_RESULT,
+        );
+
+        assert_eq!(
+            samples.ok(),
+            Some(vec![Sample {
+                start: session_clock(),
+                end: session_clock(),
+                measurement: Measurement::SkinTemperature { deci_celsius: 351 },
+            }])
+        );
+    }
+
+    #[test]
+    fn fails_a_live_skin_temperature_the_watch_reports_as_failed() {
+        let samples = live_samples(
+            LiveMeasurement::SkinTemperature,
+            streaming_with(CONFIG_WITH_TEMPERATURE_AND_STRESS),
+            FAILED_TEMPERATURE_RESULT,
+        );
+
+        assert_eq!(
+            samples
+                .err()
+                .and_then(|error| error.downcast_ref::<Error>().cloned()),
+            Some(Error::TemperatureFailed { status: 2 })
+        );
+    }
+
+    #[test]
+    fn refuses_live_stress_once_the_watch_lacks_feature_13() {
+        let started = live_after(
+            LiveMeasurement::Stress,
+            clock_set_with(CONFIG_WITH_TEMPERATURE_ONLY),
+        )
+        .and_then(|mut session| session.handle(watch_ack(5)));
+
+        assert_eq!(
+            started
+                .err()
+                .and_then(|error| error.downcast_ref::<UnsupportedMeasurement>().copied()),
+            Some(UnsupportedMeasurement(LiveMeasurement::Stress))
+        );
+    }
+
+    fn clock_set_with(config_frame: &str) -> Vec<Event> {
+        plus(logged_in(), [notified(config_frame), watch_ack(4)])
+    }
+
+    #[test]
+    fn starts_the_live_ecg_once_the_clock_is_set() {
+        let progress = live_after(
+            LiveMeasurement::Ecg,
+            clock_set_with(CONFIG_WITHOUT_FEATURES),
+        )
+        .and_then(|mut session| session.handle(watch_ack(5)));
+
+        assert_eq!(
+            progress.map(|progress| progress.requests).ok(),
+            Some(vec![write(ECG_START_FRAME)])
+        );
+    }
+
+    #[test]
+    fn gives_each_raw_notification_as_an_ecg_piece_at_the_reported_rate() {
+        let progress = live_after(LiveMeasurement::Ecg, streaming_ecg())
+            .and_then(|mut session| session.handle(raw_piece()));
+
+        assert_eq!(
+            progress.map(|progress| progress.ecg_recordings).ok(),
+            Some(vec![EcgRecording {
+                start: session_clock(),
+                sample_rate_hz: 250,
+                raw_samples: vec![2_048, 0, 65_535],
+                microvolts_per_unit: None,
+            }])
+        );
+    }
+
+    #[test]
+    fn acknowledges_the_watchs_end_frame_before_the_ecg_stop() {
+        let progress = live_after(LiveMeasurement::Ecg, plus(streaming_ecg(), [raw_piece()]))
+            .and_then(|mut session| session.handle(notified(ECG_END)));
+
+        assert_eq!(
+            progress.map(|progress| progress.requests).ok(),
+            Some(vec![
+                Request::Write {
+                    characteristic: COMMANDS,
+                    value: vec![0xAB, 0x10, 0, 0, 0, 0, 0, 8],
+                    with_response: true,
+                },
+                write(ECG_STOP_FRAME),
+            ])
+        );
+    }
+
+    #[test]
+    fn keeps_streaming_when_the_ecg_status_still_says_started() {
+        let progress = live_after(LiveMeasurement::Ecg, plus(streaming_ecg(), [raw_piece()]))
+            .and_then(|mut session| session.handle(notified(ECG_CONTINUE)));
+
+        assert_eq!(
+            progress
+                .map(|progress| progress.requests.contains(&write(ECG_STOP_FRAME)))
+                .ok(),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn fails_when_the_watch_does_not_start_the_ecg() {
+        let progress = live_after(
+            LiveMeasurement::Ecg,
+            streaming_with(CONFIG_WITHOUT_FEATURES),
+        )
+        .and_then(|mut session| {
+            session.handle(watch_ack(6))?;
+            session.handle(notified(ECG_START_FAILED))
+        });
+
+        assert_eq!(
+            progress
+                .err()
+                .and_then(|error| error.downcast_ref::<Error>().cloned()),
+            Some(Error::EcgStartFailed { status: 2 })
+        );
+    }
+
+    #[test]
+    fn sends_the_ecg_stop_once_stopped_while_streaming_the_ecg() {
+        let stopped = live_after(LiveMeasurement::Ecg, streaming_ecg())
+            .and_then(|mut session| session.stop());
+
+        assert_eq!(
+            stopped.map(|progress| progress.requests).ok(),
+            Some(vec![write(ECG_STOP_FRAME)])
         );
     }
 

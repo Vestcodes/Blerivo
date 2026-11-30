@@ -17,8 +17,10 @@ pub(super) const REPLIES: Characteristic = Characteristic {
 };
 const FIRST_SEQUENCE: SequenceId = SequenceId(1);
 const MOST_ATTEMPTS: u8 = 3;
-/// The plain header of the 9-byte 05/08 frame that ends a raw stream: magic, no flags, length 9.
-const RAW_STREAM_END_HEADER: [u8; 4] = [0xAB, 0x00, 0x00, 0x09];
+/// The plain header of the 9-byte 05/08 frame that ends a raw history stream: magic, no flags, length 9.
+pub(super) const HISTORY_STREAM_END_HEADER: [u8; 4] = [0xAB, 0x00, 0x00, 0x09];
+/// The plain header of the 15-byte 05/41 frame that ends a raw live ECG: magic, no flags, length 15.
+pub(super) const LIVE_ECG_END_HEADER: [u8; 4] = [0xAB, 0x00, 0x00, 0x0F];
 
 /// The FF02/FF03 transport: one phone frame at a time until the watch acknowledges it, and an acknowledgement for
 /// every watch frame.
@@ -83,8 +85,8 @@ impl Link {
 
     /// While the watch streams raw, a notification is stream data unless it continues a frame or opens the
     /// frame that ends the stream.
-    pub(super) fn is_raw_data(&self, notification: &[u8]) -> bool {
-        !self.receiver.is_assembling() && !notification.starts_with(&RAW_STREAM_END_HEADER)
+    pub(super) fn is_raw_data(&self, notification: &[u8], end_header: [u8; 4]) -> bool {
+        !self.receiver.is_assembling() && !notification.starts_with(&end_header)
     }
 
     /// A notification that does not complete a valid frame is dropped.
@@ -212,12 +214,12 @@ mod tests {
 
     #[test]
     fn takes_a_notification_as_raw_stream_data() {
-        assert!(link().is_raw_data(&hex("0003357d01fe0004")));
+        assert!(link().is_raw_data(&hex("0003357d01fe0004"), HISTORY_STREAM_END_HEADER));
     }
 
     #[test]
     fn takes_the_plain_frame_that_ends_a_raw_stream_as_no_raw_data() {
-        assert!(!link().is_raw_data(&hex(RAW_STREAM_END_FRAME)));
+        assert!(!link().is_raw_data(&hex(RAW_STREAM_END_FRAME), HISTORY_STREAM_END_HEADER));
     }
 
     #[test]
@@ -226,7 +228,7 @@ mod tests {
         let (header, payload) = RAW_STREAM_END_FRAME.split_at(16);
         let _ = link.receive(&hex(header));
 
-        assert!(!link.is_raw_data(&hex(payload)));
+        assert!(!link.is_raw_data(&hex(payload), HISTORY_STREAM_END_HEADER));
     }
 
     fn watch_ack(flags: u8, sequence: u8) -> Vec<u8> {

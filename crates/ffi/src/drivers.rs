@@ -797,7 +797,7 @@ mod tests {
     #[test]
     fn refuses_a_fitcloud_live_measurement_it_cannot_stream() {
         let settings = SyncSettings {
-            live_measurement: Some(LiveMeasurement::Ecg),
+            live_measurement: Some(LiveMeasurement::Activity),
             ..SETTINGS
         };
         let session = WatchSession::fitcloud(
@@ -811,7 +811,7 @@ mod tests {
         assert_eq!(
             session.err(),
             Some(SessionError::UnsupportedMeasurement {
-                measurement: LiveMeasurement::Ecg
+                measurement: LiveMeasurement::Activity
             })
         );
     }
