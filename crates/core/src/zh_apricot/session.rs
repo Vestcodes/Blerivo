@@ -75,7 +75,8 @@ pub struct SessionConfig {
 }
 
 /// One ZH Apricot history sync: agree the packet size, verify the token or bind, set the clock, then fetch and
-/// confirm each record of a kind with documented units: steps, sleep, heart rate, SpO2, stress and temperature.
+/// confirm each record of a kind with documented units: steps, sleep, heart rate, SpO2, stress and temperature, and
+/// each stored ECG in raw units.
 pub struct ZhApricotSession {
     config: SessionConfig,
     link: Link,
@@ -264,8 +265,13 @@ impl ZhApricotSession {
     }
 
     /// The vendor confirms each record once parsed, then asks for the next; the last confirm ends the sync.
-    fn fetched(&mut self, sync: HistorySync, sewear: &[u8]) -> Advance {
-        let Some(Fetched { samples, confirm }) = answering(sync.take(sewear, self.config.offset))?
+    fn fetched(&mut self, mut sync: HistorySync, sewear: &[u8]) -> Advance {
+        let taken = answering(sync.take(sewear, self.config.offset))?.flatten();
+        let Some(Fetched {
+            samples,
+            ecg_recordings,
+            confirm,
+        }) = taken
         else {
             return unchanged(Step::Fetching(sync));
         };
@@ -279,6 +285,7 @@ impl ZhApricotSession {
         };
         let progress = Progress {
             samples,
+            ecg_recordings,
             ..requesting(requests)
         };
         Ok((step, progress))
@@ -346,7 +353,7 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::readings::{Measurement, Sample, SleepStage};
+    use crate::readings::{EcgRecording, Measurement, Sample, SleepStage};
     use crate::time::UnixSeconds;
 
     const READY: [u8; 6] = [0x00, 0x00, 0x01, 0x01, 0x00, 0x00];
@@ -1329,6 +1336,65 @@ mod tests {
                     Measurement::SkinTemperature { deci_celsius: 343 }
                 ),
             ])
+        );
+    }
+
+    /// One stored ECG, recorded at 08:30:15 on 29 November.
+    const STORED_ECG_LIST: [u8; 25] = [
+        0x08, 0x70, 0x4A, 0x15, 0x12, 0x13, 0x0A, 0x11, 0x0A, 0x0D, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
+        0x18, 0x1D, 0x20, 0x08, 0x28, 0x1E, 0x30, 0x0F, 0x10, 0x0A,
+    ];
+    const ECG_UPLOAD_STARTED: [u8; 9] = [0x08, 0x71, 0x4A, 0x05, 0x82, 0x01, 0x02, 0x10, 0x01];
+    /// 258, then -200.
+    const ECG_SAMPLES: [u8; 15] = [
+        0x08, 0x71, 0x4A, 0x0B, 0x82, 0x01, 0x08, 0x10, 0x02, 0x22, 0x04, 0x01, 0x02, 0xFF, 0x38,
+    ];
+    /// 127.
+    const MORE_ECG_SAMPLES: [u8; 13] = [
+        0x08, 0x71, 0x4A, 0x09, 0x82, 0x01, 0x06, 0x10, 0x02, 0x22, 0x02, 0x00, 0x7F,
+    ];
+    const ECG_UPLOAD_ENDED: [u8; 28] = [
+        0x08, 0x71, 0x4A, 0x18, 0x82, 0x01, 0x15, 0x0A, 0x11, 0x0A, 0x0D, 0x08, 0xEA, 0x0F, 0x10,
+        0x0B, 0x18, 0x1D, 0x20, 0x08, 0x28, 0x1E, 0x30, 0x0F, 0x10, 0x0A, 0x10, 0x03,
+    ];
+
+    /// The record is requested, uploaded over four replies and confirmed.
+    fn stored_ecg_events() -> Vec<Event> {
+        [
+            clock_set(),
+            delivered(),
+            replied(&STORED_ECG_LIST),
+            delivered(),
+            replied(&ECG_UPLOAD_STARTED),
+            replied(&ECG_SAMPLES),
+            replied(&MORE_ECG_SAMPLES),
+            replied(&ECG_UPLOAD_ENDED),
+            delivered(),
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn stored_ecg_conversation_turns_a_listed_stored_ecg_into_one_recording() {
+        let mut session = ZhApricotSession::new(bound());
+        let recordings = stored_ecg_events()
+            .into_iter()
+            .map(|event| {
+                session
+                    .handle(event)
+                    .map(|progress| progress.ecg_recordings)
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(|recordings| recordings.concat());
+
+        assert_eq!(
+            recordings.ok(),
+            Some(vec![EcgRecording {
+                start: UnixSeconds(1_795_921_215),
+                sample_rate_hz: 250,
+                raw_samples: vec![258, -200, 127],
+                microvolts_per_unit: None,
+            }])
         );
     }
 }

@@ -1,4 +1,5 @@
 use super::Error;
+use super::ecg::{EcgUploadReply, ecg_upload_reply};
 use super::sewear::reply_fields;
 use super::vitals::{
     ContinuousSpo2Day, SleepHrv, SpotMeasurement, StressDay, TemperatureDay, continuous_spo2,
@@ -21,6 +22,7 @@ const CONTINUOUS_STRESS_FIELD: u32 = 10;
 const OFFLINE_STRESS_FIELD: u32 = 11;
 const CONTINUOUS_TEMPERATURE_FIELD: u32 = 12;
 const OFFLINE_TEMPERATURE_FIELD: u32 = 13;
+const OFFLINE_ECG_FIELD: u32 = 16;
 const SLEEP_HRV_FIELD: u32 = 31;
 const RECORD_ID_FIELD: u32 = 1;
 const RECORD_TIME_FIELD: u32 = 1;
@@ -54,13 +56,15 @@ pub enum FitnessRecord {
     OfflineStress(Vec<SpotMeasurement>),
     ContinuousTemperature(TemperatureDay),
     OfflineTemperature(Vec<SpotMeasurement>),
+    /// One reply of a stored ECG, which arrives over several.
+    OfflineEcg(EcgUploadReply),
     SleepHrv(SleepHrv),
 }
 
 type RecordDecoder = fn(&[Field<'_>]) -> Result<FitnessRecord, Error>;
 
 /// The payload field present in `SEFitness` decides the record type.
-const RECORD_DECODERS: [(u32, RecordDecoder); 11] = [
+const RECORD_DECODERS: [(u32, RecordDecoder); 12] = [
     (DAILY_FIELD, |fields| {
         daily_activity(fields).map(FitnessRecord::Daily)
     }),
@@ -90,6 +94,9 @@ const RECORD_DECODERS: [(u32, RecordDecoder); 11] = [
     }),
     (OFFLINE_TEMPERATURE_FIELD, |fields| {
         spot_measurements(fields).map(FitnessRecord::OfflineTemperature)
+    }),
+    (OFFLINE_ECG_FIELD, |fields| {
+        ecg_upload_reply(fields).map(FitnessRecord::OfflineEcg)
     }),
     (SLEEP_HRV_FIELD, |fields| {
         Ok(FitnessRecord::SleepHrv(sleep_hrv(fields)))
@@ -304,6 +311,34 @@ mod tests {
                 bpm: vec![72, 75, 0],
                 resting_bpm: 58,
             }))
+        );
+    }
+
+    #[test]
+    fn decodes_stored_ecg_samples_as_signed_big_endian() {
+        let reply = [
+            0x08, 0x71, 0x4A, 0x0B, 0x82, 0x01, 0x08, 0x10, 0x02, 0x22, 0x04, 0x01, 0x02, 0xFF,
+            0x38,
+        ];
+
+        assert_eq!(
+            decode_fitness_record(&reply),
+            Ok(FitnessRecord::OfflineEcg(EcgUploadReply::Samples(vec![
+                258, -200
+            ])))
+        );
+    }
+
+    #[test]
+    fn rejects_a_stored_ecg_reply_with_an_unknown_upload_command() {
+        let reply = [0x08, 0x71, 0x4A, 0x05, 0x82, 0x01, 0x02, 0x10, 0x04];
+
+        assert_eq!(
+            decode_fitness_record(&reply),
+            Err(Error::ValueOutOfRange {
+                field: "ecg_command",
+                value: 4
+            })
         );
     }
 
