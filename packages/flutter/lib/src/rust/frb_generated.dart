@@ -69,7 +69,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1289165978;
+  int get rustContentHash => -1676343886;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -169,6 +169,8 @@ abstract class RustLibApi extends BaseApi {
     required SyncSettings settings,
     Uint8List? savedState,
   });
+
+  Progress crateApiSessionWatchSessionStop({required WatchSession that});
 
   WatchSession crateApiSessionWatchSessionTouchgui({
     required SyncSettings settings,
@@ -742,6 +744,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Progress crateApiSessionWatchSessionStop({required WatchSession that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWatchSession(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_progress,
+          decodeErrorData: sse_decode_session_error,
+        ),
+        constMeta: kCrateApiSessionWatchSessionStopConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSessionWatchSessionStopConstMeta =>
+      const TaskConstMeta(debugName: "WatchSession_stop", argNames: ["that"]);
+
+  @override
   WatchSession crateApiSessionWatchSessionTouchgui({
     required SyncSettings settings,
     Uint8List? savedState,
@@ -752,7 +780,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_sync_settings(settings, serializer);
           sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -789,7 +817,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(timeZoneId, serializer);
           sse_encode_hour_format(hourFormat, serializer);
           sse_encode_box_autoadd_wiiteer_device_type(deviceType, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -826,7 +854,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_sync_settings(settings, serializer);
           sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 19)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -857,7 +885,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_sync_settings(settings, serializer);
           sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 19)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 20)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -892,7 +920,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
           sse_encode_String(phoneName, serializer);
           sse_encode_String(systemVersion, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 20)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 21)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -923,7 +951,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_sync_settings(settings, serializer);
           sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 21)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 22)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -954,7 +982,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_sync_settings(settings, serializer);
           sse_encode_opt_list_prim_u_8_strict(savedState, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 22)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 23)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -981,7 +1009,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_list_service_data(serviceData, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 23)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 24)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_opt_box_autoadd_protocol,
@@ -1006,7 +1034,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 25,
             port: port_,
           );
         },
@@ -1036,7 +1064,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 26,
             port: port_,
           );
         },
@@ -1111,6 +1139,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Event dco_decode_box_autoadd_event(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_event(raw);
+  }
+
+  @protected
+  LiveMeasurement dco_decode_box_autoadd_live_measurement(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_live_measurement(raw);
   }
 
   @protected
@@ -1331,6 +1365,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  LiveMeasurement dco_decode_live_measurement(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return LiveMeasurement.values[raw as int];
+  }
+
+  @protected
   LocalDateTime dco_decode_local_date_time(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -1448,6 +1488,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       offsetSeconds: dco_decode_i_32(arr[1]),
       dstSavingsSeconds: dco_decode_u_32(arr[2]),
     );
+  }
+
+  @protected
+  LiveMeasurement? dco_decode_opt_box_autoadd_live_measurement(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_live_measurement(raw);
   }
 
   @protected
@@ -1593,6 +1639,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         return SessionError_RandomnessUnavailable(
           message: dco_decode_String(raw[1]),
         );
+      case 6:
+        return SessionError_UnsupportedMeasurement(
+          measurement: dco_decode_live_measurement(raw[1]),
+        );
       default:
         throw Exception("unreachable");
     }
@@ -1633,12 +1683,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SyncSettings dco_decode_sync_settings(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return SyncSettings(
       now: dco_decode_local_date_time(arr[0]),
       utcOffsetMinutes: dco_decode_i_16(arr[1]),
       historyDays: dco_decode_u_8(arr[2]),
+      liveMeasurement: dco_decode_opt_box_autoadd_live_measurement(arr[3]),
     );
   }
 
@@ -1750,6 +1801,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Event sse_decode_box_autoadd_event(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_event(deserializer));
+  }
+
+  @protected
+  LiveMeasurement sse_decode_box_autoadd_live_measurement(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_live_measurement(deserializer));
   }
 
   @protected
@@ -2056,6 +2115,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  LiveMeasurement sse_decode_live_measurement(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return LiveMeasurement.values[inner];
+  }
+
+  @protected
   LocalDateTime sse_decode_local_date_time(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_year = sse_decode_u_16(deserializer);
@@ -2190,6 +2256,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       offsetSeconds: var_offsetSeconds,
       dstSavingsSeconds: var_dstSavingsSeconds,
     );
+  }
+
+  @protected
+  LiveMeasurement? sse_decode_opt_box_autoadd_live_measurement(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_live_measurement(deserializer));
+    } else {
+      return null;
+    }
   }
 
   @protected
@@ -2365,6 +2444,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 5:
         var var_message = sse_decode_String(deserializer);
         return SessionError_RandomnessUnavailable(message: var_message);
+      case 6:
+        var var_measurement = sse_decode_live_measurement(deserializer);
+        return SessionError_UnsupportedMeasurement(
+          measurement: var_measurement,
+        );
       default:
         throw UnimplementedError('');
     }
@@ -2406,10 +2490,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_now = sse_decode_local_date_time(deserializer);
     var var_utcOffsetMinutes = sse_decode_i_16(deserializer);
     var var_historyDays = sse_decode_u_8(deserializer);
+    var var_liveMeasurement = sse_decode_opt_box_autoadd_live_measurement(
+      deserializer,
+    );
     return SyncSettings(
       now: var_now,
       utcOffsetMinutes: var_utcOffsetMinutes,
       historyDays: var_historyDays,
+      liveMeasurement: var_liveMeasurement,
     );
   }
 
@@ -2528,6 +2616,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_box_autoadd_event(Event self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_event(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_live_measurement(
+    LiveMeasurement self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_live_measurement(self, serializer);
   }
 
   @protected
@@ -2825,6 +2922,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_live_measurement(
+    LiveMeasurement self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_local_date_time(
     LocalDateTime self,
     SseSerializer serializer,
@@ -2941,6 +3047,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.id, serializer);
     sse_encode_i_32(self.offsetSeconds, serializer);
     sse_encode_u_32(self.dstSavingsSeconds, serializer);
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_live_measurement(
+    LiveMeasurement? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_live_measurement(self, serializer);
+    }
   }
 
   @protected
@@ -3096,6 +3215,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case SessionError_RandomnessUnavailable(message: final message):
         sse_encode_i_32(5, serializer);
         sse_encode_String(message, serializer);
+      case SessionError_UnsupportedMeasurement(measurement: final measurement):
+        sse_encode_i_32(6, serializer);
+        sse_encode_live_measurement(measurement, serializer);
     }
   }
 
@@ -3130,6 +3252,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_local_date_time(self.now, serializer);
     sse_encode_i_16(self.utcOffsetMinutes, serializer);
     sse_encode_u_8(self.historyDays, serializer);
+    sse_encode_opt_box_autoadd_live_measurement(
+      self.liveMeasurement,
+      serializer,
+    );
   }
 
   @protected
@@ -3208,4 +3334,10 @@ class WatchSessionImpl extends RustOpaque implements WatchSession {
   /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
   Uint8List? savedState() =>
       RustLib.instance.api.crateApiSessionWatchSessionSavedState(that: this);
+
+  /// Ends the session: run the requests that come back, which stop a live measurement, and go on handling events
+  /// until `finished` is set.
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  Progress stop() =>
+      RustLib.instance.api.crateApiSessionWatchSessionStop(that: this);
 }

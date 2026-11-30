@@ -46,12 +46,14 @@ class NativeBlerivo : public jsi::HostObject {
     jsi::Value cpp_uniffi_blerivo_fn_constructor_watchsession_zh_navplus(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_blerivo_fn_method_watchsession_handle(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_blerivo_fn_method_watchsession_saved_state(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
+    jsi::Value cpp_uniffi_blerivo_fn_method_watchsession_stop(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_blerivo_fn_func_merge(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_blerivo_fn_func_identify(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_blerivo_checksum_func_merge(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_blerivo_checksum_func_identify(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_blerivo_checksum_method_watchsession_handle(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_blerivo_checksum_method_watchsession_saved_state(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
+    jsi::Value cpp_uniffi_blerivo_checksum_method_watchsession_stop(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_blerivo_checksum_constructor_watchsession_appscomm(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_blerivo_checksum_constructor_watchsession_creek(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);
     jsi::Value cpp_uniffi_blerivo_checksum_constructor_watchsession_eastapex(jsi::Runtime& rt, const jsi::Value& thisVal, const jsi::Value* args, size_t count);

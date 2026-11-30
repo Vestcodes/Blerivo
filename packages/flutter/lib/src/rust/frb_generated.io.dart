@@ -56,6 +56,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Event dco_decode_box_autoadd_event(dynamic raw);
 
   @protected
+  LiveMeasurement dco_decode_box_autoadd_live_measurement(dynamic raw);
+
+  @protected
   MicrovoltsPerUnit dco_decode_box_autoadd_microvolts_per_unit(dynamic raw);
 
   @protected
@@ -143,6 +146,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SourceSamples> dco_decode_list_source_samples(dynamic raw);
 
   @protected
+  LiveMeasurement dco_decode_live_measurement(dynamic raw);
+
+  @protected
   LocalDateTime dco_decode_local_date_time(dynamic raw);
 
   @protected
@@ -162,6 +168,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NoiseWearTimeZone dco_decode_noise_wear_time_zone(dynamic raw);
+
+  @protected
+  LiveMeasurement? dco_decode_opt_box_autoadd_live_measurement(dynamic raw);
 
   @protected
   MicrovoltsPerUnit? dco_decode_opt_box_autoadd_microvolts_per_unit(
@@ -261,6 +270,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Event sse_decode_box_autoadd_event(SseDeserializer deserializer);
+
+  @protected
+  LiveMeasurement sse_decode_box_autoadd_live_measurement(
+    SseDeserializer deserializer,
+  );
 
   @protected
   MicrovoltsPerUnit sse_decode_box_autoadd_microvolts_per_unit(
@@ -372,6 +386,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  LiveMeasurement sse_decode_live_measurement(SseDeserializer deserializer);
+
+  @protected
   LocalDateTime sse_decode_local_date_time(SseDeserializer deserializer);
 
   @protected
@@ -395,6 +412,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NoiseWearTimeZone sse_decode_noise_wear_time_zone(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LiveMeasurement? sse_decode_opt_box_autoadd_live_measurement(
     SseDeserializer deserializer,
   );
 
@@ -502,6 +524,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_event(Event self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_live_measurement(
+    LiveMeasurement self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_microvolts_per_unit(
@@ -639,6 +667,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_live_measurement(
+    LiveMeasurement self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_local_date_time(LocalDateTime self, SseSerializer serializer);
 
   @protected
@@ -665,6 +699,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_noise_wear_time_zone(
     NoiseWearTimeZone self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_live_measurement(
+    LiveMeasurement? self,
     SseSerializer serializer,
   );
 

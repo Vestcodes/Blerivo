@@ -6,8 +6,8 @@ pub use blerivo_ffi::drivers::{
     NoiseWearTimeZone, RyeexTimeZone, WiiteerDeviceType,
 };
 pub use blerivo_ffi::session::{
-    Characteristic, Event, LocalDateTime, Progress, Request, SessionError, SyncSettings,
-    WatchSession,
+    Characteristic, Event, LiveMeasurement, LocalDateTime, Progress, Request, SessionError,
+    SyncSettings, WatchSession,
 };
 
 /// A GATT characteristic; UUIDs come back in the 36-character form and are accepted in 4, 8 or 36 characters.
@@ -93,6 +93,20 @@ pub struct _LocalDateTime {
     pub second: u8,
 }
 
+/// What a live session asks the watch to measure; a watch runs one measurement at a time.
+#[frb(mirror(LiveMeasurement))]
+pub enum _LiveMeasurement {
+    HeartRate,
+    OxygenSaturation,
+    BloodPressure,
+    Stress,
+    HeartRateVariability,
+    SkinTemperature,
+    Ecg,
+    /// Steps, distance and energy as the watch counts them through the day.
+    Activity,
+}
+
 /// What every driver needs before it connects.
 #[frb(mirror(SyncSettings))]
 pub struct _SyncSettings {
@@ -101,6 +115,8 @@ pub struct _SyncSettings {
     pub utc_offset_minutes: i16,
     /// Days before today to read; drivers whose watch decides what it sends ignore it.
     pub history_days: u8,
+    /// Set it to stream this measurement live instead of reading the history.
+    pub live_measurement: Option<LiveMeasurement>,
 }
 
 #[frb(mirror(HourFormat))]
@@ -190,6 +206,10 @@ pub enum _SessionError {
     /// The system could not supply the random bytes a first bind needs.
     RandomnessUnavailable {
         message: String,
+    },
+    /// This watch cannot stream the measurement `live_measurement` asks for.
+    UnsupportedMeasurement {
+        measurement: LiveMeasurement,
     },
 }
 
@@ -374,4 +394,9 @@ impl WatchSession {
     /// Bytes to store for this watch whenever they change, even if the sync later fails; pass them to the next session.
     #[frb(sync)]
     pub fn saved_state(&self) -> Option<Vec<u8>> {}
+
+    /// Ends the session: run the requests that come back, which stop a live measurement, and go on handling events
+    /// until `finished` is set.
+    #[frb(sync)]
+    pub fn stop(&self) -> Result<Progress, SessionError> {}
 }

@@ -93,6 +93,7 @@ interface NativeModuleInterface {
     ubrn_uniffi_blerivo_fn_constructor_watchsession_zh_navplus(settings: Uint8Array, savedState: Uint8Array, uniffi_out_err: UniffiRustCallStatus): bigint;
     ubrn_uniffi_blerivo_fn_method_watchsession_handle(uniffiSelf: bigint, event: Uint8Array, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     ubrn_uniffi_blerivo_fn_method_watchsession_saved_state(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
+    ubrn_uniffi_blerivo_fn_method_watchsession_stop(uniffiSelf: bigint, uniffi_out_err: UniffiRustCallStatus): Uint8Array;
     ubrn_ffi_blerivo_uniffi_contract_version(): number;
     ubrn_uniffi_blerivo_checksum_func_identify(): number;
     ubrn_uniffi_blerivo_checksum_func_merge(): number;
@@ -118,6 +119,7 @@ interface NativeModuleInterface {
     ubrn_uniffi_blerivo_checksum_constructor_watchsession_zh_navplus(): number;
     ubrn_uniffi_blerivo_checksum_method_watchsession_handle(): number;
     ubrn_uniffi_blerivo_checksum_method_watchsession_saved_state(): number;
+    ubrn_uniffi_blerivo_checksum_method_watchsession_stop(): number;
     ubrn_uniffi_internal_fn_method_watchsession_ffi__bless_pointer(pointer: bigint, uniffi_out_err: UniffiRustCallStatus): UniffiGcObject;
     // Codegen call sites use these via `nativeModule().rustbuffer_alloc(...)`
     // and `nativeModule().rustbuffer_free(...)`. The JSI host object exposes

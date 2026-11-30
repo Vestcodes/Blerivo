@@ -1,8 +1,9 @@
 use std::fmt;
 use std::sync::{Mutex, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use blerivo_core::session as core;
-use blerivo_core::time::{LocalDate, LocalDateTime as CoreLocalDateTime, UtcOffset};
+use blerivo_core::time::{LocalDate, LocalDateTime as CoreLocalDateTime, UnixSeconds, UtcOffset};
 
 use crate::readings::{EcgRecording, Sample};
 
@@ -95,6 +96,20 @@ pub struct LocalDateTime {
     pub second: u8,
 }
 
+/// What a live session asks the watch to measure; a watch runs one measurement at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LiveMeasurement {
+    HeartRate,
+    OxygenSaturation,
+    BloodPressure,
+    Stress,
+    HeartRateVariability,
+    SkinTemperature,
+    Ecg,
+    /// Steps, distance and energy as the watch counts them through the day.
+    Activity,
+}
+
 /// What every driver needs before it connects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct SyncSettings {
@@ -103,6 +118,9 @@ pub struct SyncSettings {
     pub utc_offset_minutes: i16,
     /// Days before today to read; drivers whose watch decides what it sends ignore it.
     pub history_days: u8,
+    /// Set it to stream this measurement live instead of reading the history.
+    #[uniffi(default = None)]
+    pub live_measurement: Option<LiveMeasurement>,
 }
 
 impl SyncSettings {
@@ -121,6 +139,30 @@ impl SyncSettings {
             .date()
             .days_before(u16::from(self.history_days))
     }
+
+    /// A live session's settings, stamped by the system clock; `None` for a history sync.
+    pub(crate) fn live(&self) -> Option<core::LiveSettings> {
+        self.live_measurement.map(|measurement| core::LiveSettings {
+            measurement: measurement.into(),
+            clock: system_now,
+        })
+    }
+
+    /// Refuses a live measurement for a driver that only reads the history.
+    pub(crate) fn require_history(&self) -> Result<(), SessionError> {
+        match self.live_measurement {
+            Some(measurement) => Err(SessionError::UnsupportedMeasurement { measurement }),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Before 1970 reads as 1970, after 2106 as 2106; `UnixSeconds` holds no wider range.
+fn system_now() -> UnixSeconds {
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    UnixSeconds(u32::try_from(seconds).unwrap_or(u32::MAX))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
@@ -141,6 +183,10 @@ pub enum SessionError {
     RandomnessUnavailable {
         message: String,
     },
+    /// This watch cannot stream the measurement `live_measurement` asks for.
+    UnsupportedMeasurement {
+        measurement: LiveMeasurement,
+    },
 }
 
 impl fmt::Display for SessionError {
@@ -155,6 +201,9 @@ impl fmt::Display for SessionError {
             }
             SessionError::RandomnessUnavailable { message } => {
                 write!(formatter, "no random bytes: {message}")
+            }
+            SessionError::UnsupportedMeasurement { measurement } => {
+                write!(formatter, "this watch does not stream {measurement:?}")
             }
         }
     }
@@ -193,6 +242,56 @@ impl WatchSession {
     pub fn saved_state(&self) -> Option<Vec<u8>> {
         let driver = self.driver.lock().unwrap_or_else(PoisonError::into_inner);
         driver.saved_state().map(|state| state.0)
+    }
+
+    /// Ends the session: run the requests that come back, which stop a live measurement, and go on handling events
+    /// until `finished` is set.
+    pub fn stop(&self) -> Result<Progress, SessionError> {
+        let mut driver = self.driver.lock().map_err(|_| SessionError::Interrupted)?;
+        driver
+            .stop()
+            .map(Progress::from)
+            .map_err(|error| SessionError::Watch {
+                message: error.to_string(),
+            })
+    }
+}
+
+impl From<core::UnsupportedMeasurement> for SessionError {
+    fn from(unsupported: core::UnsupportedMeasurement) -> Self {
+        SessionError::UnsupportedMeasurement {
+            measurement: unsupported.0.into(),
+        }
+    }
+}
+
+impl From<LiveMeasurement> for core::LiveMeasurement {
+    fn from(measurement: LiveMeasurement) -> Self {
+        match measurement {
+            LiveMeasurement::HeartRate => core::LiveMeasurement::HeartRate,
+            LiveMeasurement::OxygenSaturation => core::LiveMeasurement::OxygenSaturation,
+            LiveMeasurement::BloodPressure => core::LiveMeasurement::BloodPressure,
+            LiveMeasurement::Stress => core::LiveMeasurement::Stress,
+            LiveMeasurement::HeartRateVariability => core::LiveMeasurement::HeartRateVariability,
+            LiveMeasurement::SkinTemperature => core::LiveMeasurement::SkinTemperature,
+            LiveMeasurement::Ecg => core::LiveMeasurement::Ecg,
+            LiveMeasurement::Activity => core::LiveMeasurement::Activity,
+        }
+    }
+}
+
+impl From<core::LiveMeasurement> for LiveMeasurement {
+    fn from(measurement: core::LiveMeasurement) -> Self {
+        match measurement {
+            core::LiveMeasurement::HeartRate => LiveMeasurement::HeartRate,
+            core::LiveMeasurement::OxygenSaturation => LiveMeasurement::OxygenSaturation,
+            core::LiveMeasurement::BloodPressure => LiveMeasurement::BloodPressure,
+            core::LiveMeasurement::Stress => LiveMeasurement::Stress,
+            core::LiveMeasurement::HeartRateVariability => LiveMeasurement::HeartRateVariability,
+            core::LiveMeasurement::SkinTemperature => LiveMeasurement::SkinTemperature,
+            core::LiveMeasurement::Ecg => LiveMeasurement::Ecg,
+            core::LiveMeasurement::Activity => LiveMeasurement::Activity,
+        }
     }
 }
 
@@ -364,21 +463,46 @@ mod tests {
         }
     }
 
+    const SETTINGS: SyncSettings = SyncSettings {
+        now: LocalDateTime {
+            year: 2026,
+            month: 11,
+            day: 29,
+            hour: 8,
+            minute: 0,
+            second: 0,
+        },
+        utc_offset_minutes: 330,
+        history_days: 1,
+        live_measurement: None,
+    };
+
     fn moyoung_session() -> WatchSession {
-        let settings = SyncSettings {
-            now: LocalDateTime {
-                year: 2026,
-                month: 11,
-                day: 29,
-                hour: 8,
-                minute: 0,
-                second: 0,
-            },
-            utc_offset_minutes: 330,
-            history_days: 1,
-        };
-        WatchSession::moyoung(settings, None, None, None)
+        WatchSession::moyoung(SETTINGS, None, None, None)
             .expect("a moyoung session needs no saved state")
+    }
+
+    #[test]
+    fn ends_a_history_sync_when_stopped() {
+        assert_eq!(
+            moyoung_session().stop().map(|progress| progress.finished),
+            Ok(true)
+        );
+    }
+
+    #[test]
+    fn refuses_a_live_measurement_where_only_history_is_read() {
+        let settings = SyncSettings {
+            live_measurement: Some(LiveMeasurement::Stress),
+            ..SETTINGS
+        };
+
+        assert_eq!(
+            settings.require_history(),
+            Err(SessionError::UnsupportedMeasurement {
+                measurement: LiveMeasurement::Stress
+            })
+        );
     }
 
     #[test]

@@ -20,10 +20,20 @@ Found in some Noise, boAt and Boult watches. Brand names describe compatibility 
 - Sleep
 - Stored ECG
 
+## What it streams
+
+- Heart rate
+- SpO2
+- Blood pressure
+
 ## How a sync runs
 
 Bind or log in, announce the SDK functions, read the features, set the clock, then pull the history. A watch with
 ECG hands over its stored ECGs last, when any history is pending.
+
+A live session runs the same steps up to the clock, then starts the measurement for up to 255 minutes. The watch
+pushes a result again and again; each reading arrives as a sample dated by the clock. Stopping sends the watch's
+stop and finishes once the watch acknowledges it.
 
 ## Constructor
 

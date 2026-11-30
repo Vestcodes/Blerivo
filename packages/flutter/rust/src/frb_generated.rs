@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1289165978;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1676343886;
 
 // Section: executor
 
@@ -610,6 +610,52 @@ fn wire__crate__api__session__WatchSession_sma_impl(
         },
     )
 }
+fn wire__crate__api__session__WatchSession_stop_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "WatchSession_stop",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<WatchSession>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, crate::api::session::SessionError>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = crate::api::session::WatchSession::stop(&*api_that_guard)?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__session__WatchSession_touchgui_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1142,6 +1188,9 @@ const _: fn() = || {
         crate::api::session::SessionError::RandomnessUnavailable { message } => {
             let _: String = message;
         }
+        crate::api::session::SessionError::UnsupportedMeasurement { measurement } => {
+            let _: crate::api::session::LiveMeasurement = measurement;
+        }
     }
     match None::<crate::api::readings::SleepStage>.unwrap() {
         crate::api::readings::SleepStage::Awake => {}
@@ -1162,6 +1211,7 @@ const _: fn() = || {
         let _: crate::api::session::LocalDateTime = SyncSettings.now;
         let _: i16 = SyncSettings.utc_offset_minutes;
         let _: u8 = SyncSettings.history_days;
+        let _: Option<crate::api::session::LiveMeasurement> = SyncSettings.live_measurement;
     }
     match None::<crate::api::session::WiiteerDeviceType>.unwrap() {
         crate::api::session::WiiteerDeviceType::C16 => {}
@@ -1503,6 +1553,24 @@ impl SseDecode for Vec<crate::api::aggregate::SourceSamples> {
     }
 }
 
+impl SseDecode for crate::api::session::LiveMeasurement {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::session::LiveMeasurement::HeartRate,
+            1 => crate::api::session::LiveMeasurement::OxygenSaturation,
+            2 => crate::api::session::LiveMeasurement::BloodPressure,
+            3 => crate::api::session::LiveMeasurement::Stress,
+            4 => crate::api::session::LiveMeasurement::HeartRateVariability,
+            5 => crate::api::session::LiveMeasurement::SkinTemperature,
+            6 => crate::api::session::LiveMeasurement::Ecg,
+            7 => crate::api::session::LiveMeasurement::Activity,
+            _ => unreachable!("Invalid variant for LiveMeasurement: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::session::LocalDateTime {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1668,6 +1736,19 @@ impl SseDecode for crate::api::session::NoiseWearTimeZone {
             offset_seconds: var_offsetSeconds,
             dst_savings_seconds: var_dstSavingsSeconds,
         };
+    }
+}
+
+impl SseDecode for Option<crate::api::session::LiveMeasurement> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::session::LiveMeasurement>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
     }
 }
 
@@ -1883,6 +1964,13 @@ impl SseDecode for crate::api::session::SessionError {
                     message: var_message,
                 };
             }
+            6 => {
+                let mut var_measurement =
+                    <crate::api::session::LiveMeasurement>::sse_decode(deserializer);
+                return crate::api::session::SessionError::UnsupportedMeasurement {
+                    measurement: var_measurement,
+                };
+            }
             _ => {
                 unimplemented!("");
             }
@@ -1936,10 +2024,13 @@ impl SseDecode for crate::api::session::SyncSettings {
         let mut var_now = <crate::api::session::LocalDateTime>::sse_decode(deserializer);
         let mut var_utcOffsetMinutes = <i16>::sse_decode(deserializer);
         let mut var_historyDays = <u8>::sse_decode(deserializer);
+        let mut var_liveMeasurement =
+            <Option<crate::api::session::LiveMeasurement>>::sse_decode(deserializer);
         return crate::api::session::SyncSettings {
             now: var_now,
             utc_offset_minutes: var_utcOffsetMinutes,
             history_days: var_historyDays,
+            live_measurement: var_liveMeasurement,
         };
     }
 }
@@ -2010,8 +2101,8 @@ fn pde_ffi_dispatcher_primary_impl(
 ) {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        24 => wire__crate__api__init_app_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__aggregate__merge_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__init_app_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__aggregate__merge_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2039,16 +2130,17 @@ fn pde_ffi_dispatcher_sync_impl(
         13 => wire__crate__api__session__WatchSession_ryeex_impl(ptr, rust_vec_len, data_len),
         14 => wire__crate__api__session__WatchSession_saved_state_impl(ptr, rust_vec_len, data_len),
         15 => wire__crate__api__session__WatchSession_sma_impl(ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__session__WatchSession_touchgui_impl(ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__session__WatchSession_wiiteer_impl(ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__session__WatchSession_yc_ute_impl(ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__session__WatchSession_zh_apricot_impl(ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__session__WatchSession_zh_berry_impl(ptr, rust_vec_len, data_len),
-        21 => {
+        16 => wire__crate__api__session__WatchSession_stop_impl(ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__session__WatchSession_touchgui_impl(ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__session__WatchSession_wiiteer_impl(ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__session__WatchSession_yc_ute_impl(ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__session__WatchSession_zh_apricot_impl(ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__session__WatchSession_zh_berry_impl(ptr, rust_vec_len, data_len),
+        22 => {
             wire__crate__api__session__WatchSession_zh_berry_ring_impl(ptr, rust_vec_len, data_len)
         }
-        22 => wire__crate__api__session__WatchSession_zh_navplus_impl(ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__identify__identify_impl(ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__session__WatchSession_zh_navplus_impl(ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__identify__identify_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2255,6 +2347,33 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::session::KahaPhone
     for crate::api::session::KahaPhoneTypeCommand
 {
     fn into_into_dart(self) -> FrbWrapper<crate::api::session::KahaPhoneTypeCommand> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::session::LiveMeasurement> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            crate::api::session::LiveMeasurement::HeartRate => 0.into_dart(),
+            crate::api::session::LiveMeasurement::OxygenSaturation => 1.into_dart(),
+            crate::api::session::LiveMeasurement::BloodPressure => 2.into_dart(),
+            crate::api::session::LiveMeasurement::Stress => 3.into_dart(),
+            crate::api::session::LiveMeasurement::HeartRateVariability => 4.into_dart(),
+            crate::api::session::LiveMeasurement::SkinTemperature => 5.into_dart(),
+            crate::api::session::LiveMeasurement::Ecg => 6.into_dart(),
+            crate::api::session::LiveMeasurement::Activity => 7.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::session::LiveMeasurement>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::session::LiveMeasurement>>
+    for crate::api::session::LiveMeasurement
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::session::LiveMeasurement> {
         self.into()
     }
 }
@@ -2645,6 +2764,9 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::session::SessionEr
             crate::api::session::SessionError::RandomnessUnavailable { message } => {
                 [5.into_dart(), message.into_into_dart().into_dart()].into_dart()
             }
+            crate::api::session::SessionError::UnsupportedMeasurement { measurement } => {
+                [6.into_dart(), measurement.into_into_dart().into_dart()].into_dart()
+            }
             _ => {
                 unimplemented!("");
             }
@@ -2718,6 +2840,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::session::SyncSetti
             self.0.now.into_into_dart().into_dart(),
             self.0.utc_offset_minutes.into_into_dart().into_dart(),
             self.0.history_days.into_into_dart().into_dart(),
+            self.0.live_measurement.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -3048,6 +3171,28 @@ impl SseEncode for Vec<crate::api::aggregate::SourceSamples> {
     }
 }
 
+impl SseEncode for crate::api::session::LiveMeasurement {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::session::LiveMeasurement::HeartRate => 0,
+                crate::api::session::LiveMeasurement::OxygenSaturation => 1,
+                crate::api::session::LiveMeasurement::BloodPressure => 2,
+                crate::api::session::LiveMeasurement::Stress => 3,
+                crate::api::session::LiveMeasurement::HeartRateVariability => 4,
+                crate::api::session::LiveMeasurement::SkinTemperature => 5,
+                crate::api::session::LiveMeasurement::Ecg => 6,
+                crate::api::session::LiveMeasurement::Activity => 7,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::session::LocalDateTime {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3186,6 +3331,16 @@ impl SseEncode for crate::api::session::NoiseWearTimeZone {
         <String>::sse_encode(self.id, serializer);
         <i32>::sse_encode(self.offset_seconds, serializer);
         <u32>::sse_encode(self.dst_savings_seconds, serializer);
+    }
+}
+
+impl SseEncode for Option<crate::api::session::LiveMeasurement> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::session::LiveMeasurement>::sse_encode(value, serializer);
+        }
     }
 }
 
@@ -3358,6 +3513,10 @@ impl SseEncode for crate::api::session::SessionError {
                 <i32>::sse_encode(5, serializer);
                 <String>::sse_encode(message, serializer);
             }
+            crate::api::session::SessionError::UnsupportedMeasurement { measurement } => {
+                <i32>::sse_encode(6, serializer);
+                <crate::api::session::LiveMeasurement>::sse_encode(measurement, serializer);
+            }
             _ => {
                 unimplemented!("");
             }
@@ -3406,6 +3565,10 @@ impl SseEncode for crate::api::session::SyncSettings {
         <crate::api::session::LocalDateTime>::sse_encode(self.now, serializer);
         <i16>::sse_encode(self.utc_offset_minutes, serializer);
         <u8>::sse_encode(self.history_days, serializer);
+        <Option<crate::api::session::LiveMeasurement>>::sse_encode(
+            self.live_measurement,
+            serializer,
+        );
     }
 }
 

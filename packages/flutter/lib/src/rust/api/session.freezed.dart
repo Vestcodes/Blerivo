@@ -874,7 +874,7 @@ extension SessionErrorPatterns on SessionError {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( SessionError_InvalidUuid value)?  invalidUuid,TResult Function( SessionError_Watch value)?  watch,TResult Function( SessionError_Interrupted value)?  interrupted,TResult Function( SessionError_InvalidSavedState value)?  invalidSavedState,TResult Function( SessionError_InvalidBluetoothAddress value)?  invalidBluetoothAddress,TResult Function( SessionError_RandomnessUnavailable value)?  randomnessUnavailable,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( SessionError_InvalidUuid value)?  invalidUuid,TResult Function( SessionError_Watch value)?  watch,TResult Function( SessionError_Interrupted value)?  interrupted,TResult Function( SessionError_InvalidSavedState value)?  invalidSavedState,TResult Function( SessionError_InvalidBluetoothAddress value)?  invalidBluetoothAddress,TResult Function( SessionError_RandomnessUnavailable value)?  randomnessUnavailable,TResult Function( SessionError_UnsupportedMeasurement value)?  unsupportedMeasurement,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case SessionError_InvalidUuid() when invalidUuid != null:
@@ -883,7 +883,8 @@ return watch(_that);case SessionError_Interrupted() when interrupted != null:
 return interrupted(_that);case SessionError_InvalidSavedState() when invalidSavedState != null:
 return invalidSavedState(_that);case SessionError_InvalidBluetoothAddress() when invalidBluetoothAddress != null:
 return invalidBluetoothAddress(_that);case SessionError_RandomnessUnavailable() when randomnessUnavailable != null:
-return randomnessUnavailable(_that);case _:
+return randomnessUnavailable(_that);case SessionError_UnsupportedMeasurement() when unsupportedMeasurement != null:
+return unsupportedMeasurement(_that);case _:
   return orElse();
 
 }
@@ -901,7 +902,7 @@ return randomnessUnavailable(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( SessionError_InvalidUuid value)  invalidUuid,required TResult Function( SessionError_Watch value)  watch,required TResult Function( SessionError_Interrupted value)  interrupted,required TResult Function( SessionError_InvalidSavedState value)  invalidSavedState,required TResult Function( SessionError_InvalidBluetoothAddress value)  invalidBluetoothAddress,required TResult Function( SessionError_RandomnessUnavailable value)  randomnessUnavailable,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( SessionError_InvalidUuid value)  invalidUuid,required TResult Function( SessionError_Watch value)  watch,required TResult Function( SessionError_Interrupted value)  interrupted,required TResult Function( SessionError_InvalidSavedState value)  invalidSavedState,required TResult Function( SessionError_InvalidBluetoothAddress value)  invalidBluetoothAddress,required TResult Function( SessionError_RandomnessUnavailable value)  randomnessUnavailable,required TResult Function( SessionError_UnsupportedMeasurement value)  unsupportedMeasurement,}){
 final _that = this;
 switch (_that) {
 case SessionError_InvalidUuid():
@@ -910,7 +911,8 @@ return watch(_that);case SessionError_Interrupted():
 return interrupted(_that);case SessionError_InvalidSavedState():
 return invalidSavedState(_that);case SessionError_InvalidBluetoothAddress():
 return invalidBluetoothAddress(_that);case SessionError_RandomnessUnavailable():
-return randomnessUnavailable(_that);}
+return randomnessUnavailable(_that);case SessionError_UnsupportedMeasurement():
+return unsupportedMeasurement(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -924,7 +926,7 @@ return randomnessUnavailable(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( SessionError_InvalidUuid value)?  invalidUuid,TResult? Function( SessionError_Watch value)?  watch,TResult? Function( SessionError_Interrupted value)?  interrupted,TResult? Function( SessionError_InvalidSavedState value)?  invalidSavedState,TResult? Function( SessionError_InvalidBluetoothAddress value)?  invalidBluetoothAddress,TResult? Function( SessionError_RandomnessUnavailable value)?  randomnessUnavailable,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( SessionError_InvalidUuid value)?  invalidUuid,TResult? Function( SessionError_Watch value)?  watch,TResult? Function( SessionError_Interrupted value)?  interrupted,TResult? Function( SessionError_InvalidSavedState value)?  invalidSavedState,TResult? Function( SessionError_InvalidBluetoothAddress value)?  invalidBluetoothAddress,TResult? Function( SessionError_RandomnessUnavailable value)?  randomnessUnavailable,TResult? Function( SessionError_UnsupportedMeasurement value)?  unsupportedMeasurement,}){
 final _that = this;
 switch (_that) {
 case SessionError_InvalidUuid() when invalidUuid != null:
@@ -933,7 +935,8 @@ return watch(_that);case SessionError_Interrupted() when interrupted != null:
 return interrupted(_that);case SessionError_InvalidSavedState() when invalidSavedState != null:
 return invalidSavedState(_that);case SessionError_InvalidBluetoothAddress() when invalidBluetoothAddress != null:
 return invalidBluetoothAddress(_that);case SessionError_RandomnessUnavailable() when randomnessUnavailable != null:
-return randomnessUnavailable(_that);case _:
+return randomnessUnavailable(_that);case SessionError_UnsupportedMeasurement() when unsupportedMeasurement != null:
+return unsupportedMeasurement(_that);case _:
   return null;
 
 }
@@ -950,7 +953,7 @@ return randomnessUnavailable(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String value)?  invalidUuid,TResult Function( String message)?  watch,TResult Function()?  interrupted,TResult Function()?  invalidSavedState,TResult Function()?  invalidBluetoothAddress,TResult Function( String message)?  randomnessUnavailable,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String value)?  invalidUuid,TResult Function( String message)?  watch,TResult Function()?  interrupted,TResult Function()?  invalidSavedState,TResult Function()?  invalidBluetoothAddress,TResult Function( String message)?  randomnessUnavailable,TResult Function( LiveMeasurement measurement)?  unsupportedMeasurement,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case SessionError_InvalidUuid() when invalidUuid != null:
 return invalidUuid(_that.value);case SessionError_Watch() when watch != null:
@@ -958,7 +961,8 @@ return watch(_that.message);case SessionError_Interrupted() when interrupted != 
 return interrupted();case SessionError_InvalidSavedState() when invalidSavedState != null:
 return invalidSavedState();case SessionError_InvalidBluetoothAddress() when invalidBluetoothAddress != null:
 return invalidBluetoothAddress();case SessionError_RandomnessUnavailable() when randomnessUnavailable != null:
-return randomnessUnavailable(_that.message);case _:
+return randomnessUnavailable(_that.message);case SessionError_UnsupportedMeasurement() when unsupportedMeasurement != null:
+return unsupportedMeasurement(_that.measurement);case _:
   return orElse();
 
 }
@@ -976,7 +980,7 @@ return randomnessUnavailable(_that.message);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String value)  invalidUuid,required TResult Function( String message)  watch,required TResult Function()  interrupted,required TResult Function()  invalidSavedState,required TResult Function()  invalidBluetoothAddress,required TResult Function( String message)  randomnessUnavailable,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String value)  invalidUuid,required TResult Function( String message)  watch,required TResult Function()  interrupted,required TResult Function()  invalidSavedState,required TResult Function()  invalidBluetoothAddress,required TResult Function( String message)  randomnessUnavailable,required TResult Function( LiveMeasurement measurement)  unsupportedMeasurement,}) {final _that = this;
 switch (_that) {
 case SessionError_InvalidUuid():
 return invalidUuid(_that.value);case SessionError_Watch():
@@ -984,7 +988,8 @@ return watch(_that.message);case SessionError_Interrupted():
 return interrupted();case SessionError_InvalidSavedState():
 return invalidSavedState();case SessionError_InvalidBluetoothAddress():
 return invalidBluetoothAddress();case SessionError_RandomnessUnavailable():
-return randomnessUnavailable(_that.message);}
+return randomnessUnavailable(_that.message);case SessionError_UnsupportedMeasurement():
+return unsupportedMeasurement(_that.measurement);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -998,7 +1003,7 @@ return randomnessUnavailable(_that.message);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String value)?  invalidUuid,TResult? Function( String message)?  watch,TResult? Function()?  interrupted,TResult? Function()?  invalidSavedState,TResult? Function()?  invalidBluetoothAddress,TResult? Function( String message)?  randomnessUnavailable,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String value)?  invalidUuid,TResult? Function( String message)?  watch,TResult? Function()?  interrupted,TResult? Function()?  invalidSavedState,TResult? Function()?  invalidBluetoothAddress,TResult? Function( String message)?  randomnessUnavailable,TResult? Function( LiveMeasurement measurement)?  unsupportedMeasurement,}) {final _that = this;
 switch (_that) {
 case SessionError_InvalidUuid() when invalidUuid != null:
 return invalidUuid(_that.value);case SessionError_Watch() when watch != null:
@@ -1006,7 +1011,8 @@ return watch(_that.message);case SessionError_Interrupted() when interrupted != 
 return interrupted();case SessionError_InvalidSavedState() when invalidSavedState != null:
 return invalidSavedState();case SessionError_InvalidBluetoothAddress() when invalidBluetoothAddress != null:
 return invalidBluetoothAddress();case SessionError_RandomnessUnavailable() when randomnessUnavailable != null:
-return randomnessUnavailable(_that.message);case _:
+return randomnessUnavailable(_that.message);case SessionError_UnsupportedMeasurement() when unsupportedMeasurement != null:
+return unsupportedMeasurement(_that.measurement);case _:
   return null;
 
 }
@@ -1204,6 +1210,40 @@ int get hashCode {
 @override
 String toString() {
     return 'SessionError.randomnessUnavailable(message: $message)';
+}
+
+
+}
+
+
+
+
+/// @nodoc
+
+
+class SessionError_UnsupportedMeasurement extends SessionError {
+  const SessionError_UnsupportedMeasurement({required this.measurement}): super._();
+  
+
+ final  LiveMeasurement measurement;
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is SessionError_UnsupportedMeasurement&&(identical(other.measurement, measurement) || other.measurement == measurement));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,measurement);
+}
+
+@override
+String toString() {
+    return 'SessionError.unsupportedMeasurement(measurement: $measurement)';
 }
 
 
