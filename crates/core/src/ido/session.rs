@@ -4,9 +4,11 @@ use super::link::{
 use super::state::{Pairing, ResumeOffsets, SyncState};
 use super::sync::{EarlierDays, HealthSync};
 use super::{
-    BindReply, ChallengeCode, Error, LongFrame, ShortFrame, bind_request, decode_bind_reply,
-    decode_encrypted_auth_reply, decode_encrypted_code, encrypted_auth_request,
-    encrypted_code_request, is_bind_refusal, set_time_request, transfer_abort_status,
+    BindReply, ChallengeCode, Error, LongFrame, ShortFrame, TimeZoneFormat, bind_request,
+    decode_bind_reply, decode_encrypted_auth_reply, decode_encrypted_code, decode_time_zone_format,
+    encrypted_auth_request, encrypted_code_request, extended_function_table_request,
+    function_table_request, has_extended_function_table, is_bind_refusal, set_time_request,
+    transfer_abort_status,
 };
 use crate::readings::Sample;
 use crate::session::{Characteristic, Event, Progress, Request, SavedState, Session, SessionError};
@@ -20,7 +22,7 @@ const SUBSCRIPTION_ORDER: [u16; 2] = [NOTIFY, HEALTH_NOTIFY];
 pub struct SessionConfig {
     /// The phone's local wall-clock time.
     pub now: LocalDateTime,
-    /// The offset in force now; the watch takes it in whole hours.
+    /// The offset in force now; sent in the format the watch's function table reports.
     pub offset: UtcOffset,
     pub pairing: Pairing,
     /// The offsets the last sync saved; none before the first.
@@ -28,8 +30,8 @@ pub struct SessionConfig {
     pub earlier_days: EarlierDays,
 }
 
-/// One IDO V3 sync: bind or answer the challenge, set the clock, then pull the stored SpO2, sleep, steps, blood
-/// pressure and heart rate.
+/// One IDO V3 sync: bind or answer the challenge, read the function tables, set the clock, then pull the stored
+/// SpO2, sleep, steps, blood pressure and heart rate.
 pub struct IdoSession {
     config: SessionConfig,
     replies: Replies,
@@ -43,7 +45,9 @@ enum Step {
     Binding,
     FetchingChallenge,
     AnsweringChallenge(Vec<u8>),
-    SettingClock,
+    ReadingFunctionTable,
+    ReadingExtendedFunctionTable,
+    SettingClock(Vec<u8>),
     Syncing(HealthSync),
     Finished,
 }
@@ -99,16 +103,21 @@ impl IdoSession {
             Pairing::BoundWithChallenge => {
                 (Step::FetchingChallenge, write(encrypted_code_request()))
             }
-            Pairing::Bound => self.set_clock(),
+            Pairing::Bound => read_function_table(),
         }
     }
 
-    fn set_clock(&self) -> (Step, Request) {
-        (Step::SettingClock, write(self.set_time()))
+    fn read_extended_table_or_set_clock(&self, function_table: &[u8]) -> (Step, Request) {
+        if has_extended_function_table(function_table) {
+            read_extended_function_table()
+        } else {
+            self.set_clock(TimeZoneFormat::WholeHours)
+        }
     }
 
-    fn set_time(&self) -> Vec<u8> {
-        set_time_request(self.config.now, self.config.offset)
+    fn set_clock(&self, zone_format: TimeZoneFormat) -> (Step, Request) {
+        let request = set_time_request(self.config.now, self.config.offset, zone_format);
+        (Step::SettingClock(request.clone()), write(request))
     }
 
     fn receive(&mut self, step: Step, notification: &[u8]) -> Advance {
@@ -131,9 +140,18 @@ impl IdoSession {
             Step::AnsweringChallenge(sent) if frame.answers(&sent) => {
                 decode_encrypted_auth_reply(&frame.payload)?;
                 self.bound_as = Pairing::BoundWithChallenge;
-                Ok(one_request(self.set_clock()))
+                Ok(one_request(read_function_table()))
             }
-            Step::SettingClock if frame.answers(&self.set_time()) => Ok(self.start_sync()),
+            Step::ReadingFunctionTable if frame.answers(&function_table_request()) => Ok(
+                one_request(self.read_extended_table_or_set_clock(&frame.payload)),
+            ),
+            Step::ReadingExtendedFunctionTable
+                if frame.answers(&extended_function_table_request()) =>
+            {
+                let zone_format = decode_time_zone_format(&frame.payload);
+                Ok(one_request(self.set_clock(zone_format)))
+            }
+            Step::SettingClock(sent) if frame.answers(&sent) => Ok(self.start_sync()),
             Step::Syncing(sync) => abort_or_wait(sync, frame),
             step => unchanged(step),
         }
@@ -177,7 +195,7 @@ impl IdoSession {
         match reply {
             BindReply::Bound => {
                 self.bound_as = Pairing::Bound;
-                Ok(one_request(self.set_clock()))
+                Ok(one_request(read_function_table()))
             }
             BindReply::Challenge(code) => Ok(answer(&code)),
             BindReply::CodeRequired { digits } => Err(Error::BindCodeRequired { digits }.into()),
@@ -215,6 +233,17 @@ fn abort_or_wait(sync: HealthSync, frame: &ShortFrame) -> Advance {
 fn answer(code: &ChallengeCode) -> (Step, Progress) {
     let frame = encrypted_auth_request(code);
     one_request((Step::AnsweringChallenge(frame.clone()), write(frame)))
+}
+
+fn read_function_table() -> (Step, Request) {
+    (Step::ReadingFunctionTable, write(function_table_request()))
+}
+
+fn read_extended_function_table() -> (Step, Request) {
+    (
+        Step::ReadingExtendedFunctionTable,
+        write(extended_function_table_request()),
+    )
 }
 
 /// The vendor names no channel per reply, so replies are read from both 0AF7 and 0AF2.
@@ -279,10 +308,20 @@ mod tests {
         resume_offsets: None,
         earlier_days: EarlierDays::new(1),
     };
-    const SET_TIME: [u8; 16] = [
+    const SET_TIME_IN_WHOLE_HOURS: [u8; 16] = [
         0x03, 0x01, 0xEA, 0x07, 0x0B, 0x1D, 0x0A, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x05,
         0x00,
     ];
+    const SET_TIME_IN_HUNDREDTHS: [u8; 16] = [
+        0x03, 0x01, 0xEA, 0x07, 0x0B, 0x1D, 0x0A, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x26,
+        0x02,
+    ];
+    const FUNCTION_TABLE_REQUEST: [u8; 2] = [0x02, 0x02];
+    const EXTENDED_FUNCTION_TABLE_REQUEST: [u8; 2] = [0x02, 0x07];
+    const FUNCTION_TABLE_LISTING_EXTENDED_TABLE: [u8; 6] = [0x02, 0x02, 0x00, 0x00, 0x00, 0x40];
+    const FUNCTION_TABLE_WITHOUT_EXTENDED_TABLE: [u8; 6] = [0x02, 0x02, 0xFF, 0xFF, 0xFF, 0xBF];
+    const EXTENDED_TABLE_WITH_HUNDREDTHS: [u8; 4] = [0x02, 0x07, 0x00, 0x04];
+    const EXTENDED_TABLE_WITHOUT_HUNDREDTHS: [u8; 4] = [0x02, 0x07, 0xFF, 0xFB];
     const BIND_CHALLENGE: [u8; 17] = [
         0x04, 0x01, 0x00, 0x0C, 0x01, 0x10, 0x21, 0x32, 0x43, 0x54, 0x65, 0x76, 0x87, 0x98, 0xA9,
         0xBA, 0xCB,
@@ -388,12 +427,62 @@ mod tests {
     }
 
     #[test]
-    fn sets_the_clock_on_connect_when_bound_without_a_challenge() {
+    fn asks_for_the_function_table_on_connect_when_bound_without_a_challenge() {
         let (_, progress) = connected_session(paired(Pairing::Bound));
 
         assert_eq!(
             progress.map(|progress| progress.requests[2].clone()),
-            Some(write_request(&SET_TIME))
+            Some(write_request(&FUNCTION_TABLE_REQUEST))
+        );
+    }
+
+    #[test]
+    fn asks_for_the_extended_function_table_when_the_function_table_lists_one() {
+        assert_eq!(
+            requests_after(
+                paired(Pairing::Bound),
+                &[&FUNCTION_TABLE_LISTING_EXTENDED_TABLE]
+            ),
+            Some(vec![write_request(&EXTENDED_FUNCTION_TABLE_REQUEST)])
+        );
+    }
+
+    #[test]
+    fn sets_the_clock_in_whole_hours_when_the_function_table_lists_no_extended_table() {
+        assert_eq!(
+            requests_after(
+                paired(Pairing::Bound),
+                &[&FUNCTION_TABLE_WITHOUT_EXTENDED_TABLE]
+            ),
+            Some(vec![write_request(&SET_TIME_IN_WHOLE_HOURS)])
+        );
+    }
+
+    #[test]
+    fn sets_the_clock_in_hundredths_when_the_extended_table_says_so() {
+        assert_eq!(
+            requests_after(
+                paired(Pairing::Bound),
+                &[
+                    &FUNCTION_TABLE_LISTING_EXTENDED_TABLE,
+                    &EXTENDED_TABLE_WITH_HUNDREDTHS
+                ]
+            ),
+            Some(vec![write_request(&SET_TIME_IN_HUNDREDTHS)])
+        );
+    }
+
+    #[test]
+    fn sets_the_clock_in_whole_hours_when_the_extended_table_lacks_hundredths() {
+        assert_eq!(
+            requests_after(
+                paired(Pairing::Bound),
+                &[
+                    &FUNCTION_TABLE_LISTING_EXTENDED_TABLE,
+                    &EXTENDED_TABLE_WITHOUT_HUNDREDTHS
+                ]
+            ),
+            Some(vec![write_request(&SET_TIME_IN_WHOLE_HOURS)])
         );
     }
 
@@ -416,18 +505,18 @@ mod tests {
     }
 
     #[test]
-    fn sets_the_clock_once_the_watch_accepts_the_answer() {
+    fn asks_for_the_function_table_once_the_watch_accepts_the_answer() {
         assert_eq!(
             requests_after(UNBOUND_WATCH, &[&BIND_CHALLENGE, &[0x04, 0x05, 0x00, 0x01]]),
-            Some(vec![write_request(&SET_TIME)])
+            Some(vec![write_request(&FUNCTION_TABLE_REQUEST)])
         );
     }
 
     #[test]
-    fn sets_the_clock_after_a_bind_without_authentication() {
+    fn asks_for_the_function_table_after_a_bind_without_authentication() {
         assert_eq!(
             requests_after(UNBOUND_WATCH, &[&[0x04, 0x01, 0x00, 0x00]]),
-            Some(vec![write_request(&SET_TIME)])
+            Some(vec![write_request(&FUNCTION_TABLE_REQUEST)])
         );
     }
 
@@ -543,7 +632,11 @@ mod tests {
         assert_eq!(
             error_after(
                 paired(Pairing::Bound),
-                &[&[0x03, 0x01], &[0x34, 0x02, 0x00]]
+                &[
+                    &FUNCTION_TABLE_WITHOUT_EXTENDED_TABLE,
+                    &[0x03, 0x01],
+                    &[0x34, 0x02, 0x00]
+                ]
             ),
             Some(Error::HealthSyncAborted { status: 0 })
         );
@@ -599,6 +692,10 @@ mod tests {
             reply("challenge code", "04060c01102132435465768798a9bacb"),
             written.clone(),
             reply("answer accepted", "04050001"),
+            written.clone(),
+            reply("function table", "020200000040"),
+            written.clone(),
+            reply("extended function table", "02070004"),
             written.clone(),
             reply("clock acknowledged", "0301"),
             written.clone(),
