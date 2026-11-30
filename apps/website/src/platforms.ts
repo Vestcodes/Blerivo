@@ -43,7 +43,7 @@ export const platforms: Platform[] = [
     name: 'RT-Thread',
     foundIn: 'some Noise watches built on RT-Thread PersimWear',
     syncs: ['Steps', 'Distance', 'Active energy', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Sleep'],
-    streams: [],
+    streams: ['Heart rate', 'SpO2', 'Stress'],
   },
   {
     name: 'EastApex',

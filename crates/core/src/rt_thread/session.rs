@@ -2,12 +2,14 @@ use super::channel::{Channel, Inbound};
 use super::delivery::Delivery;
 use super::handshake::{BlockSize, LinkUp, LinkUpReply};
 use super::history::{HistoryStart, HistorySync, Window};
+use super::live::LiveStream;
 use super::packet::require_service_output;
 use super::state::SyncCheckpoint;
-use super::{AppMessage, Error, store_clock_request, time_sync_request};
+use super::{AppMessage, Error, store_clock_request, time_sync_request, watch_event};
 use crate::readings::{InstantOutOfRange, Sample};
 use crate::session::{
-    Characteristic, Event, Progress, Request, SavedState, Session, SessionError, Uuid,
+    Characteristic, Event, LiveSettings, Progress, Request, SavedState, Session, SessionError,
+    UnsupportedMeasurement, Uuid,
 };
 use crate::time::{LocalDateTime, UnixSeconds, UtcOffset};
 
@@ -49,11 +51,19 @@ impl SessionConfig {
 }
 
 /// One RT-Thread history sync over the SDK's BLE mode (NoiseFit itself uses Classic SPP): link up, give the
-/// account id, set the clock, flush the activity app, then read the time series.
+/// account id, set the clock, flush the activity app, then read the time series. A live session sets the clock,
+/// then streams one measurement instead.
 pub struct RtThreadSession {
     config: SessionConfig,
+    purpose: Purpose,
     step: Step,
     checkpoint: Option<SyncCheckpoint>,
+}
+
+#[derive(Clone, Copy)]
+enum Purpose {
+    History,
+    Live(LiveStream),
 }
 
 enum Step {
@@ -71,6 +81,15 @@ enum Stage {
     StoringClock(BlockSize),
     FlushingActivity(Delivery),
     Syncing(HistorySync),
+    Streaming(Streaming),
+    Stopping(Delivery),
+}
+
+/// The measurement runs until the watch reports its result or the app stops it.
+struct Streaming {
+    stream: LiveStream,
+    start: Delivery,
+    block_size: BlockSize,
 }
 
 type Advance = Result<(Step, Progress), SessionError>;
@@ -79,9 +98,18 @@ impl RtThreadSession {
     pub fn new(config: SessionConfig) -> Self {
         RtThreadSession {
             config,
+            purpose: Purpose::History,
             step: Step::AwaitingServices,
             checkpoint: None,
         }
+    }
+
+    /// Streams heart rate, SpO2 or stress until the watch reports its result or the app stops it.
+    pub fn live(config: SessionConfig, live: LiveSettings) -> Result<Self, UnsupportedMeasurement> {
+        Ok(RtThreadSession {
+            purpose: Purpose::Live(LiveStream::new(live)?),
+            ..Self::new(config)
+        })
     }
 
     fn advance(&mut self, step: Step, event: Event) -> Advance {
@@ -152,7 +180,10 @@ impl RtThreadSession {
             }
             (Stage::StoringClock(block_size), Inbound::Reply(reply)) => {
                 require_service_output(&reply)?;
-                self.flush_activity(channel, block_size)
+                match self.purpose {
+                    Purpose::History => self.flush_activity(channel, block_size),
+                    Purpose::Live(stream) => self.start_streaming(channel, block_size, stream),
+                }
             }
             (Stage::FlushingActivity(mut flush), Inbound::Reply(reply)) => {
                 let requests = flush.take_slice_reply(&mut channel, &reply)?;
@@ -168,8 +199,49 @@ impl RtThreadSession {
                 (samples, Some(history)) => request_history(channel, history, samples),
                 (samples, None) => Ok((Step::Finished, self.finish(samples))),
             },
+            (Stage::Streaming(mut streaming), Inbound::Reply(reply)) => {
+                let requests = streaming.start.take_slice_reply(&mut channel, &reply)?;
+                talking(channel, Stage::Streaming(streaming), requests)
+            }
+            (Stage::Streaming(streaming), Inbound::AppMessage(message)) => {
+                let update = streaming.stream.take(watch_event(message)?)?;
+                let progress = Progress {
+                    samples: update.samples,
+                    finished: update.is_final,
+                    ..Progress::default()
+                };
+                if update.is_final {
+                    return Ok((Step::Finished, progress));
+                }
+                Ok((
+                    Step::Talking(channel, Stage::Streaming(streaming)),
+                    progress,
+                ))
+            }
+            (Stage::Stopping(mut stop), Inbound::Reply(reply)) => {
+                let requests = stop.take_slice_reply(&mut channel, &reply)?;
+                if requests.is_empty() {
+                    return Ok((Step::Finished, finished()));
+                }
+                talking(channel, Stage::Stopping(stop), requests)
+            }
             (stage, _) => talking(channel, stage, Vec::new()),
         }
+    }
+
+    fn start_streaming(
+        &self,
+        channel: Channel,
+        block_size: BlockSize,
+        stream: LiveStream,
+    ) -> Advance {
+        self.deliver(channel, &stream.start_message(), block_size, |start| {
+            Stage::Streaming(Streaming {
+                stream,
+                start,
+                block_size,
+            })
+        })
     }
 
     fn set_account(&self, channel: Channel, block_size: BlockSize) -> Advance {
@@ -233,6 +305,21 @@ impl Session for RtThreadSession {
 
     fn saved_state(&self) -> Option<SavedState> {
         self.checkpoint.map(SyncCheckpoint::to_saved_state)
+    }
+
+    /// A live measurement closes once the watch has kept the stop; anything else ends at once.
+    fn stop(&mut self) -> Result<Progress, SessionError> {
+        let Step::Talking(mut channel, Stage::Streaming(streaming)) =
+            std::mem::replace(&mut self.step, Step::Finished)
+        else {
+            return Ok(finished());
+        };
+        let message = streaming.stream.stop_message();
+        let slice_length = streaming.block_size.message_slice_length();
+        let mut stop = Delivery::new(&message, slice_length, self.config.instant_ms()?);
+        let requests = stop.send_next_slice(&mut channel)?;
+        self.step = Step::Talking(channel, Stage::Stopping(stop));
+        Ok(requesting(requests))
     }
 }
 
@@ -315,8 +402,14 @@ fn finished() -> Progress {
 
 #[cfg(test)]
 mod tests {
+    use super::super::channel::tests::{watch_call, watch_slice};
+    use super::super::{
+        LinkAssembler, Packet, Ubjson, decode_packet, decode_service_call, decode_ubjson,
+        encode_link_frame, encode_ubjson,
+    };
     use super::*;
     use crate::readings::{Measurement, SleepStage};
+    use crate::session::LiveMeasurement;
     use crate::time::LocalDate;
 
     const NOVEMBER_29_2026_10_AM: LocalDateTime = LocalDateTime {
@@ -608,6 +701,308 @@ mod tests {
                 )),
             ),
         ]
+    }
+
+    const LIVE_CLOCK_SECONDS: u32 = 1_796_000_000;
+
+    fn live_clock() -> UnixSeconds {
+        UnixSeconds(LIVE_CLOCK_SECONDS)
+    }
+
+    fn live_session(
+        measurement: LiveMeasurement,
+    ) -> Result<RtThreadSession, UnsupportedMeasurement> {
+        let live = LiveSettings {
+            measurement,
+            clock: live_clock,
+        };
+        RtThreadSession::live(config(), live)
+    }
+
+    /// Plays the handshake up to the stored clock, which starts the measurement; hands back its requests.
+    fn start_live(measurement: LiveMeasurement) -> (RtThreadSession, Progress) {
+        let mut session = live_session(measurement).expect("a supported measurement");
+        let mut progress = Progress::default();
+        for (label, event) in conversation_events() {
+            progress = session.handle(event).expect("the handshake goes through");
+            if label == "clock stored" {
+                break;
+            }
+        }
+        (session, progress)
+    }
+
+    fn streaming(measurement: LiveMeasurement) -> RtThreadSession {
+        start_live(measurement).0
+    }
+
+    /// The writes of a progress joined back into the one frame they carry.
+    fn written_packet(progress: &Progress) -> Packet {
+        let bytes: Vec<u8> = progress
+            .requests
+            .iter()
+            .filter_map(|request| match request {
+                Request::Write { value, .. } => Some(value.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        let frame = LinkAssembler::default()
+            .push(&bytes)
+            .remove(0)
+            .expect("a whole frame");
+        decode_packet(&frame.payload).expect("a packet")
+    }
+
+    /// The JSON text of the app message a progress writes.
+    fn sent_message_text(progress: &Progress) -> String {
+        let call = decode_service_call(&written_packet(progress).body).expect("a service call");
+        let envelope = decode_ubjson(&call.input).expect("an envelope");
+        let Some(Ubjson::Bytes(text)) = envelope
+            .get("body")
+            .and_then(|body| body.get("content"))
+            .and_then(|content| content.get("msg"))
+        else {
+            panic!("no message text");
+        };
+        String::from_utf8(text.clone()).expect("JSON text")
+    }
+
+    fn watch_notice(intent: u32, data: &str) -> Event {
+        let text = format!(r#"{{"data": {data}, "intent": {intent}, "taskId": -1}}"#);
+        let slice = encode_ubjson(&Ubjson::String(text));
+        let total = i64::try_from(slice.len()).expect("a short message");
+        let input = watch_slice(total, total, &slice);
+        Event::Notified {
+            characteristic: REPLIES,
+            value: watch_call(0x21, b"msg_send_ubjson", &input),
+        }
+    }
+
+    fn kept_by_watch(packet_id: u8) -> Event {
+        let packet = [&[0x01, 0x01, 0x00, packet_id, 0x40][..], &[b'U', 0xCD]].concat();
+        Event::Notified {
+            characteristic: REPLIES,
+            value: encode_link_frame(0x30, &packet).expect("a short frame"),
+        }
+    }
+
+    fn live_progress(measurement: LiveMeasurement, event: Event) -> Progress {
+        streaming(measurement)
+            .handle(event)
+            .expect("the event is taken")
+    }
+
+    fn live_sample(measurement: Measurement) -> Sample {
+        Sample {
+            start: live_clock(),
+            end: live_clock(),
+            measurement,
+        }
+    }
+
+    #[test]
+    fn refuses_a_live_measurement_the_watch_cannot_stream() {
+        assert_eq!(
+            live_session(LiveMeasurement::Activity).err(),
+            Some(UnsupportedMeasurement(LiveMeasurement::Activity))
+        );
+    }
+
+    #[test]
+    fn starts_a_live_spo2_measurement_once_the_clock_is_stored() {
+        assert_eq!(
+            sent_message_text(&start_live(LiveMeasurement::OxygenSaturation).1),
+            r#"{"data": {"enable": 1}, "intent": 30700, "taskId": 3}"#
+        );
+    }
+
+    #[test]
+    fn starts_a_live_stress_measurement_once_the_clock_is_stored() {
+        assert_eq!(
+            sent_message_text(&start_live(LiveMeasurement::Stress).1),
+            r#"{"data": {"enable": 1}, "intent": 30200, "taskId": 3}"#
+        );
+    }
+
+    #[test]
+    fn starts_live_heart_rate_without_speaking() {
+        assert_eq!(
+            sent_message_text(&start_live(LiveMeasurement::HeartRate).1),
+            r#"{"data": {"enable": 1, "speak": 0}, "intent": 30500, "taskId": -1}"#
+        );
+    }
+
+    #[test]
+    fn dates_a_live_heart_rate_by_the_clock() {
+        let progress = live_progress(
+            LiveMeasurement::HeartRate,
+            watch_notice(30_503, r#"{"heartRate": 72}"#),
+        );
+
+        assert_eq!(
+            progress.samples,
+            vec![live_sample(Measurement::HeartRate { bpm: 72 })]
+        );
+    }
+
+    #[test]
+    fn keeps_streaming_after_a_live_heart_rate() {
+        let progress = live_progress(
+            LiveMeasurement::HeartRate,
+            watch_notice(30_503, r#"{"heartRate": 72}"#),
+        );
+
+        assert!(!progress.finished);
+    }
+
+    #[test]
+    fn dates_a_live_spo2_value_by_the_clock() {
+        let progress = live_progress(
+            LiveMeasurement::OxygenSaturation,
+            watch_notice(30_701, r#"{"bloodOxygen": 97}"#),
+        );
+
+        assert_eq!(
+            progress.samples,
+            vec![live_sample(Measurement::OxygenSaturation { percent: 97 })]
+        );
+    }
+
+    #[test]
+    fn keeps_streaming_after_a_live_spo2_value() {
+        let progress = live_progress(
+            LiveMeasurement::OxygenSaturation,
+            watch_notice(30_701, r#"{"bloodOxygen": 97}"#),
+        );
+
+        assert!(!progress.finished);
+    }
+
+    #[test]
+    fn takes_the_spo2_result_as_the_last_sample() {
+        let progress = live_progress(
+            LiveMeasurement::OxygenSaturation,
+            watch_notice(30_702, r#"{"bloodOxygen": 96, "timestamp": 1795926000}"#),
+        );
+
+        assert_eq!(
+            progress.samples,
+            vec![live_sample(Measurement::OxygenSaturation { percent: 96 })]
+        );
+    }
+
+    #[test]
+    fn finishes_when_the_watch_reports_the_spo2_result() {
+        let progress = live_progress(
+            LiveMeasurement::OxygenSaturation,
+            watch_notice(30_702, r#"{"bloodOxygen": 96}"#),
+        );
+
+        assert!(progress.finished);
+    }
+
+    #[test]
+    fn takes_the_stress_report_as_the_sample() {
+        let progress = live_progress(
+            LiveMeasurement::Stress,
+            watch_notice(30_204, r#"{"score": 42, "grade": 1}"#),
+        );
+
+        assert_eq!(
+            progress.samples,
+            vec![live_sample(Measurement::Stress { score: 42 })]
+        );
+    }
+
+    #[test]
+    fn finishes_when_the_watch_reports_the_stress_result() {
+        let progress = live_progress(
+            LiveMeasurement::Stress,
+            watch_notice(30_204, r#"{"score": 42, "grade": 1}"#),
+        );
+
+        assert!(progress.finished);
+    }
+
+    #[test]
+    fn drops_a_stress_score_of_zero_which_means_no_reading() {
+        let progress = live_progress(
+            LiveMeasurement::Stress,
+            watch_notice(30_204, r#"{"score": 0, "grade": 0}"#),
+        );
+
+        assert_eq!(progress.samples, Vec::new());
+    }
+
+    #[test]
+    fn ignores_a_reading_of_another_measurement() {
+        let progress = live_progress(
+            LiveMeasurement::HeartRate,
+            watch_notice(30_701, r#"{"bloodOxygen": 97}"#),
+        );
+
+        assert_eq!(progress.samples, Vec::new());
+    }
+
+    #[test]
+    fn sends_the_stop_once_stopped_while_streaming() {
+        let stopped = streaming(LiveMeasurement::HeartRate).stop();
+
+        assert_eq!(
+            stopped.map(|progress| sent_message_text(&progress)).ok(),
+            Some(
+                r#"{"data": {"enable": 0, "speak": 0}, "intent": 30500, "taskId": -1}"#.to_owned()
+            )
+        );
+    }
+
+    #[test]
+    fn stops_a_spo2_measurement_with_enable_zero() {
+        let stopped = streaming(LiveMeasurement::OxygenSaturation).stop();
+
+        assert_eq!(
+            stopped.map(|progress| sent_message_text(&progress)).ok(),
+            Some(r#"{"data": {"enable": 0}, "intent": 30700, "taskId": 3}"#.to_owned())
+        );
+    }
+
+    #[test]
+    fn waits_for_the_watch_to_keep_the_stop() {
+        let mut session = streaming(LiveMeasurement::HeartRate);
+        session.stop().expect("the stop goes out");
+
+        assert_eq!(
+            session
+                .handle(Event::Written(COMMANDS))
+                .map(|progress| progress.finished)
+                .ok(),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn finishes_once_the_watch_keeps_the_stop() {
+        let mut session = streaming(LiveMeasurement::HeartRate);
+        let stop = session.stop().expect("the stop goes out");
+
+        assert_eq!(
+            session
+                .handle(kept_by_watch(written_packet(&stop).packet_id))
+                .map(|progress| progress.finished)
+                .ok(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn finishes_at_once_when_stopped_before_streaming() {
+        let mut session = live_session(LiveMeasurement::HeartRate).expect("heart rate streams");
+
+        assert_eq!(
+            session.stop().map(|progress| progress.finished).ok(),
+            Some(true)
+        );
     }
 
     type Transcript = Vec<(&'static str, Progress)>;

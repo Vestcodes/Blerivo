@@ -118,7 +118,7 @@ impl Channel {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::rt_thread::{Ubjson, encode_ubjson, link_up_request, ping_request};
     use crate::session::Uuid;
@@ -165,7 +165,7 @@ mod tests {
         channel
     }
 
-    fn watch_slice(index: i64, total: i64, slice: &[u8]) -> Vec<u8> {
+    pub(in crate::rt_thread) fn watch_slice(index: i64, total: i64, slice: &[u8]) -> Vec<u8> {
         encode_ubjson(&Ubjson::object(vec![
             ("from", Ubjson::String("com.realthread.Settings".to_owned())),
             ("to", Ubjson::String("phone".to_owned())),
@@ -187,7 +187,7 @@ mod tests {
         ]))
     }
 
-    fn watch_call(packet_id: u8, service: &[u8], input: &[u8]) -> Vec<u8> {
+    pub(in crate::rt_thread) fn watch_call(packet_id: u8, service: &[u8], input: &[u8]) -> Vec<u8> {
         let packet = [
             &[0x01, 0x01, 0x00, packet_id, 0x10],
             service,

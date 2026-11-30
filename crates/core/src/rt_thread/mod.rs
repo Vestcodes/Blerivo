@@ -9,6 +9,7 @@ mod history;
 mod intents;
 mod json;
 mod link;
+mod live;
 mod packet;
 mod services;
 mod session;
