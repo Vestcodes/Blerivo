@@ -1,3 +1,5 @@
+use std::ops::RangeInclusive;
+
 use super::Error;
 use super::bytes::{byte_at, date_at, items_at, size_at, u32_at};
 use super::item_clock::{ItemClock, TimeUnit, reading_at};
@@ -25,6 +27,7 @@ const ZONE_LENGTH: usize = 3;
 const ZONE_COUNT: usize = 5;
 const LOWEST_STRESS_SCORE: u8 = 1;
 const HIGHEST_STRESS_SCORE: u8 = 100;
+const HRV_MILLISECONDS: RangeInclusive<u8> = 1..=200;
 const NO_RESTING_HEART_RATE: u8 = 0;
 const GAP_FILLER_OFFSET: u8 = 0xFF;
 const GAP_FILLER_VALUE: u8 = 0;
@@ -43,7 +46,7 @@ impl SeriesItem {
     }
 }
 
-/// The first item lies its offset after `start_minute` of the local day; HRV minutes are inferred.
+/// The first item lies its offset after `start_minute` of the local day.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DaySeries {
     pub date: LocalDate,
@@ -145,12 +148,23 @@ fn minute_samples(
     Ok(samples)
 }
 
+/// An HRV day as one instant reading per item; offsets count minutes, and the vendor app keeps only 1 to 200 ms.
+pub fn hrv_samples(day: &DaySeries, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+    minute_samples(day, offset, |milliseconds| {
+        HRV_MILLISECONDS
+            .contains(&milliseconds)
+            .then_some(Measurement::HeartRateVariability {
+                milliseconds: u16::from(milliseconds),
+            })
+    })
+}
+
 /// Data type 2, laid out as SpO2; item values are 0 to 100 stress scores, 0 meaning no reading.
 pub fn decode_stress_day(record: &[u8]) -> Result<DaySeries, Error> {
     day_series(record, &SPO2_LAYOUT)
 }
 
-/// Data type 16; item values are milliseconds of an HRV measure the vendor does not name.
+/// Data type 16; item values are milliseconds of an HRV measure the vendor's app labels RMSSD, which no record states.
 pub fn decode_hrv_day(record: &[u8]) -> Result<DaySeries, Error> {
     day_series(record, &HRV_LAYOUT)
 }
@@ -393,6 +407,25 @@ mod tests {
         };
 
         assert_eq!(day.samples(INDIA), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn places_hrv_readings_by_minutes_and_keeps_only_one_to_two_hundred() {
+        let day = DaySeries {
+            date: date(),
+            start_minute: 540,
+            items: items(&[(10, 45), (5, 0), (5, 201), (5, 200), (5, 1)]),
+        };
+        let hrv = |milliseconds| Measurement::HeartRateVariability { milliseconds };
+
+        assert_eq!(
+            hrv_samples(&day, INDIA),
+            Ok(vec![
+                reading(1_795_923_600, hrv(45)),
+                reading(1_795_924_500, hrv(200)),
+                reading(1_795_924_800, hrv(1)),
+            ])
+        );
     }
 
     #[test]
