@@ -34,11 +34,11 @@ It takes only `settings` and `saved_state`.
 
 - Active energy comes from the same quarter-hour records as steps, converted from thousandths of a kilocalorie to joules, rounded once to the nearest joule.
 - Distance comes from the same quarter-hour records, in metres as the ring sends it.
-- Stress is read for each day from the ring's 30-minute slots, counted from local midnight of that day. The vendor app
-  lays them out that way although the reply's interval byte is never read. A score of 0 means no reading and is
+- Stress is read for each day from the ring's 30-minute slots, counted from local midnight of that day. The reply's
+  interval byte is never read. A score of 0 means no reading and is
   skipped, as is a score above 100.
 - Heart-rate variability is read for each day from the same 30-minute slots as stress, in milliseconds as the ring
-  sends it, and a value of 0 means no reading and is skipped. The vendor app reads the byte as signed, so it would show
-  a value above 127 as negative; Blerivo reads it unsigned. The vendor does not say whether it is RMSSD or SDNN.
+  sends it, and a value of 0 means no reading and is skipped. The byte is read unsigned, so a value above 127 is not
+  taken as negative. The vendor does not say whether it is RMSSD or SDNN.
 
 No platform limits are documented yet.

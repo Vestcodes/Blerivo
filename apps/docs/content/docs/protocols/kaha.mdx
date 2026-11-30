@@ -42,12 +42,12 @@ Besides `settings` and `saved_state`:
   above 100, are skipped.
 - Distance and calories come per interval for a whole day. The reply gives the interval in minutes, and the first slot
   is taken to start at local midnight, as the facts give only "slots per hour = 60 / interval". Distance is metres, cut
-  to a whole metre as the vendor app does. Calories are kcal, which the vendor app treats as activity energy, kept to
+  to a whole metre. Calories are kcal, taken as activity energy, kept to
   hundredths and converted to joules. A zero interval is skipped, as the facts do not say whether it means no
   activity or no data.
 - Hourly calories (command 01 30) are not synced: the facts place it in no sync flow.
 - Heart-rate variability comes from the stress reply, in the same 15-minute slots, and the same baseline, readiness and
-  empty slots are skipped. The watch sends an index, not milliseconds, so the vendor's conversion formula is applied:
+  empty slots are skipped. The watch sends an HRV index, not milliseconds; it is converted to milliseconds:
   the index is the value divided by 100, and the milliseconds are exp(((index - 3.4646797) x 0.81) / 2.6128659 + 2.95),
   rounded half up to a whole millisecond. An empty value, an index of 0 and a result beyond 65535 are skipped. The
   vendor does not say whether it is RMSSD or SDNN.

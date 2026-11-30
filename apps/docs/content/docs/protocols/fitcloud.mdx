@@ -45,8 +45,8 @@ Besides `settings` and `saved_state`:
 - Blood pressure and skin temperature come in two kinds: the periodic history and the measured readings, which are
   timed to the second. They come only from watches that report them. A pressure with a 0 is skipped.
 - Skin temperature is the wrist temperature, rounded half up to a tenth of a degree. The body temperature has no
-  reading to carry it, and a record whose body value is not above zero is dropped, as the vendor app does.
+  reading to carry it, and a record whose body value is not above zero is dropped.
 - Each stored ECG comes as an [ECG recording](/concepts/ecg-recordings) of raw unsigned samples with no scale. Its
   rate is 1000 divided by the watch's milliseconds per sample, in whole hertz, or 100 Hz when the watch gives none.
-  A sample of 0 may mark a missing one: the vendor SDK drops it but keeps the timing.
+  A sample of 0 may mark a missing one: it is dropped but its timing is kept.
 - Needs the watch's 6-byte Bluetooth address, which iOS cannot read.

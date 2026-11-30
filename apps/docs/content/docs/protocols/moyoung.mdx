@@ -37,23 +37,22 @@ WatchSession::moyoung(settings, saved_state, function_bits, ecg_front_end)
 Besides `settings` and `saved_state`:
 
 - `function_bits`: The function bits of the watch's FEEA advertisement, when it has them.
-- `ecg_front_end`: The watch's ECG chip, TYHX or TI, as the vendor's model catalog names it (`is_ecg` 1 or 2). It
+- `ecg_front_end`: The watch's ECG chip, TYHX or TI (`is_ecg` 1 or 2). It
   sets the sample width. Without it, the stored ECG is not read.
 
 ## Limits
 
 - Distance and active energy come from the day totals of yesterday and earlier. Today's total is still growing, and a
   day with 0 m or 0 kcal is skipped because an unset total reads the same. Each covers the whole local day.
-- Active energy is the day's kcal, unscaled, which the vendor app treats as activity energy with no resting share.
+- Active energy is the day's kcal, unscaled, taken as activity energy with no resting share.
   The 30-minute calorie slots are not synced: their unit is still open.
 - A stress score of 0 means no value and is skipped, as is a score above 100.
-- Heart-rate variability comes from the watch's time-stamped records, in milliseconds as sent. Only 1 to 249 is kept,
-  as the vendor app does. The single live value has no timestamp and is not synced. The vendor's screens describe it as
-  the standard deviation of the heartbeat intervals, but the reading carries no method.
+- Heart-rate variability comes from the watch's time-stamped records, in milliseconds as sent. Only 1 to 249 is kept.
+  The single live value has no timestamp and is not synced. The reading carries no method.
 - A breath rate is a signed byte, so a value above 127 is skipped.
 - Skin temperature comes from the watch's scheduled 30-minute readings of today. A watch that has the schedule off or unavailable is not asked for them, and a value outside 30 to 45 °C is skipped.
 - The stored ECG comes at 125 Hz with no scale, as an [ECG recording](/concepts/ecg-recordings). TI samples are
   signed and centred on 0. TYHX samples carry a DC offset, and 0 or 20,000,000 and above mean the watch was not worn;
   a TYHX value above 2,147,483,647 is kept as 2,147,483,647.
 - Every sync hands over the watch's last stored ECG again, so keep one recording per start time.
-- A watch that sends no stored ECG within 5 s, the vendor queue's watchdog, gets none, and the sync goes on.
+- A watch that sends no stored ECG within 5 s gets none, and the sync goes on.
