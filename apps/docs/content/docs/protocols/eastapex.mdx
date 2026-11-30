@@ -49,8 +49,9 @@ Besides `settings` and `saved_state`:
 - The resting heart rate covers the whole local day of its record in the phone's zone.
 - Distance is rounded to whole metres and active energy to whole joules, half up.
 - Binding a new watch needs its 6-byte Bluetooth address, which iOS cannot read.
-- A live reading of 0 is skipped, as in the history, and so is a stress above 100. The facts do not say how a report
-  shows a vital the watch has not measured.
+- Live readings skip only a zero, which a report carries for a vital it leaves out; the facts state no range for the
+  live report, so every other value is kept as the watch sent it. A value above 255 is skipped, as a sample cannot
+  hold it. The facts do not say how a report shows a vital the watch has not measured.
 - The real-time report also carries steps, calories, distance and duration, but the facts do not say what span they
   count over, so live activity is not streamed. Real-time battery is not streamed either.
 - A single measurement started on the watch is not streamed: the facts do not decode the measurement status that
