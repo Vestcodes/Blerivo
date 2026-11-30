@@ -10,6 +10,7 @@ pub enum Error {
     HealthSizeFailed { error_code: u8 },
     UnknownHealthOperation { operation: u8 },
     UnsupportedRecordVersion { version: u8 },
+    UnknownTemperatureOffsetUnit { code: u16 },
     MissingCharacteristic { uuid: u16 },
     BindFailed,
     AlreadyBound,
@@ -62,6 +63,12 @@ impl fmt::Display for Error {
             }
             Error::UnsupportedRecordVersion { version } => {
                 write!(formatter, "record version {version:#04x} has no byte map")
+            }
+            Error::UnknownTemperatureOffsetUnit { code } => {
+                write!(
+                    formatter,
+                    "temperature offset unit {code} is not documented"
+                )
             }
             Error::MissingCharacteristic { uuid } => {
                 write!(formatter, "watch has no {uuid:04X} characteristic")

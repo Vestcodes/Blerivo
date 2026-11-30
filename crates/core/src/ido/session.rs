@@ -560,7 +560,12 @@ mod tests {
     const TODAY_STRESS_STOP: &str = "33daaddaad011000040006000102010000f028";
     const TODAY_SLEEP_START: &str = "33daaddaad0110000400070000070100008586";
     const TODAY_STEPS_START: &str = "33daaddaad011000040009000008012400c1aa";
-    const EARLIER_HEART_RATE_START: &str = "33daaddaad01100004000f000003000000e9e8";
+    const TODAY_TEMPERATURE_START: &str = "33daaddaad01100004000b00000a01000068ed";
+    const TODAY_TEMPERATURE_STOP: &str = "33daaddaad01100004000c00010a0100007d5e";
+    const TODAY_BLOOD_PRESSURE_START: &str = "33daaddaad01100004000d00000c010000d46b";
+    const TODAY_RESPIRATION_START: &str = "33daaddaad01100004000f00000e0100005fe6";
+    const TODAY_RESPIRATION_STOP: &str = "33daaddaad01100004001000010e0100009cf1";
+    const EARLIER_HEART_RATE_START: &str = "33daaddaad011000040013000003000000f98d";
 
     fn hex(text: &str) -> Vec<u8> {
         (0..text.len())
@@ -639,8 +644,28 @@ mod tests {
             health("steps stopped 2", "330000000000004f5b"),
             written.clone(),
             health(
+                "temperature today 1",
+                "33daaddaad01420004000b00000a010000030020",
+            ),
+            health(
+                "temperature today 2",
+                "3300290000000001ea070b1d161e00683c010000",
+            ),
+            health(
+                "temperature today 3",
+                "3300420e7e0efbff000000000000000000000000",
+            ),
+            health("temperature today 4", "3300470e3c4c0eff000054db"),
+            written.clone(),
+            health(
+                "temperature stopped 1",
+                "33daaddaad01190004000c00010a010000000000",
+            ),
+            health("temperature stopped 2", "330000000000003211"),
+            written.clone(),
+            health(
                 "blood pressure today 1",
-                "33daaddaad013a0004000b00000c01000002001b",
+                "33daaddaad013a0004000d00000c01000002001b",
             ),
             health(
                 "blood pressure today 2",
@@ -650,17 +675,36 @@ mod tests {
                 "blood pressure today 3",
                 "33060000000000000000000000000000794f1e76",
             ),
-            health("blood pressure today 4", "334c96cf"),
+            health("blood pressure today 4", "334cad70"),
             written.clone(),
             health(
                 "blood pressure stopped 1",
-                "33daaddaad01190004000c00010c010000000000",
+                "33daaddaad01190004000e00010c010000000000",
             ),
-            health("blood pressure stopped 2", "33000000000000599e"),
+            health("blood pressure stopped 2", "3300000000000030de"),
+            written.clone(),
+            health(
+                "respiration today 1",
+                "33daaddaad01360004000f00000e01000003000e",
+            ),
+            health(
+                "respiration today 2",
+                "33001d00000000ea070b1d030000000000000000",
+            ),
+            health(
+                "respiration today 3",
+                "3300100e000010201c000003302a00003c7c20",
+            ),
+            written.clone(),
+            health(
+                "respiration stopped 1",
+                "33daaddaad01190004001000010e010000000000",
+            ),
+            health("respiration stopped 2", "33000000000000c2a6"),
             written.clone(),
             health(
                 "heart rate today 1",
-                "33daaddaad013c0004000d00000301780003001d",
+                "33daaddaad013c0004001100000301780003001d",
             ),
             health(
                 "heart rate today 2",
@@ -670,17 +714,17 @@ mod tests {
                 "heart rate today 3",
                 "337814008c1e00a02800b42c01060000000048ff",
             ),
-            health("heart rate today 4", "33002d4bb182"),
+            health("heart rate today 4", "33002d4b3287"),
             written.clone(),
             health(
                 "heart rate more days 1",
-                "33daaddaad01190004000e000103010000000000",
+                "33daaddaad011900040012000103010000000000",
             ),
-            health("heart rate more days 2", "33000000000001430f"),
+            health("heart rate more days 2", "330000000000011ebd"),
             written.clone(),
             health(
                 "heart rate earlier 1",
-                "33daaddaad013a0004000f00000300000002001d",
+                "33daaddaad013a0004001300000300000002001d",
             ),
             health(
                 "heart rate earlier 2",
@@ -690,13 +734,13 @@ mod tests {
                 "heart rate earlier 3",
                 "337814008c1e00a02800b42c010400000000405a",
             ),
-            health("heart rate earlier 4", "333d3730"),
+            health("heart rate earlier 4", "333d4b39"),
             written.clone(),
             health(
                 "heart rate stopped 1",
-                "33daaddaad011900040010000103000000000000",
+                "33daaddaad011900040014000103000000000000",
             ),
-            health("heart rate stopped 2", "3300000000000023ee"),
+            health("heart rate stopped 2", "33000000000000f16e"),
         ]
     }
 
@@ -823,8 +867,48 @@ mod tests {
         assert_eq!(
             converse().map(|(_, session)| session.saved_state()),
             Ok(Some(SavedState(hex(
-                "020201ea070b1d01050000000204000000037b00000008260000000c02000000"
+                "020201ea070b1d01050000000204000000037b00000008260000000a020000000c020000000e03000000"
             ))))
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_temperature_once_the_steps_are_stopped() {
+        assert_eq!(
+            requests_after_event("steps stopped 2"),
+            Some(vec![write_request(&hex(TODAY_TEMPERATURE_START))])
+        );
+    }
+
+    #[test]
+    fn conversation_stops_temperature_once_its_record_arrived() {
+        assert_eq!(
+            requests_after_event("temperature today 4"),
+            Some(vec![write_request(&hex(TODAY_TEMPERATURE_STOP))])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_blood_pressure_once_temperature_is_stopped() {
+        assert_eq!(
+            requests_after_event("temperature stopped 2"),
+            Some(vec![write_request(&hex(TODAY_BLOOD_PRESSURE_START))])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_respiration_once_blood_pressure_is_stopped() {
+        assert_eq!(
+            requests_after_event("blood pressure stopped 2"),
+            Some(vec![write_request(&hex(TODAY_RESPIRATION_START))])
+        );
+    }
+
+    #[test]
+    fn conversation_stops_respiration_once_its_record_arrived() {
+        assert_eq!(
+            requests_after_event("respiration today 3"),
+            Some(vec![write_request(&hex(TODAY_RESPIRATION_STOP))])
         );
     }
 
@@ -884,6 +968,12 @@ mod tests {
             reading(at, measurement)
         };
 
+        let skin_temperature =
+            |at, deci_celsius| reading(at, Measurement::SkinTemperature { deci_celsius });
+        let respiratory_rate = |at, breaths_per_minute| {
+            reading(at, Measurement::RespiratoryRate { breaths_per_minute })
+        };
+
         assert_eq!(
             samples,
             Ok(vec![
@@ -900,8 +990,12 @@ mod tests {
                 distance(1_795_923_900, 1_795_924_800, 90),
                 energy(1_795_923_000, 1_795_923_900, 75_312),
                 energy(1_795_923_900, 1_795_924_800, 25_104),
+                skin_temperature(1_795_971_600, 3655),
+                skin_temperature(1_795_971_660, 3660),
                 blood_pressure(1_795_915_800, 121, 79),
                 blood_pressure(1_795_917_600, 118, 76),
+                respiratory_rate(1_795_894_200, 16),
+                respiratory_rate(1_795_901_400, 60),
                 heart_rate(1_795_923_000, 72),
                 heart_rate(1_795_923_300, 75),
                 resting(1_795_890_600, 1_795_977_000),

@@ -47,5 +47,6 @@ pub use state::{Pairing, ResumeOffsets, SyncState};
 pub use sync::EarlierDays;
 pub use vitals::{
     BloodPressureDay, BloodPressureItem, RespirationDay, RespirationReading, TemperatureItem,
-    TemperatureRecord, decode_blood_pressure_day, decode_respiration_day, decode_temperature,
+    TemperatureOffsetUnit, TemperatureRecord, decode_blood_pressure_day, decode_respiration_day,
+    decode_temperature,
 };
