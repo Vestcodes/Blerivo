@@ -4,7 +4,7 @@ use crate::protobuf::{Field, decode_fields, find_all_bytes, find_bytes};
 use crate::readings::SleepStage;
 use crate::ryeex_family::{
     HeartRate, Reading, Readings, Series, Sleep, SleepDurations, SleepSegment, Stress, Summary,
-    Temperature, number, numbers,
+    Temperature, int32s, number, numbers,
 };
 use crate::time::UnixSeconds;
 
@@ -237,7 +237,7 @@ fn sleep_stage(code: u8) -> SleepStage {
 fn decode_temperature(fields: &[Field<'_>]) -> Result<Temperature, Error> {
     Ok(Temperature {
         summary: decode_summary(fields)?,
-        items: numbers(fields, READINGS_FIELD, "items")?,
+        items: int32s(fields, READINGS_FIELD, "items")?,
     })
 }
 

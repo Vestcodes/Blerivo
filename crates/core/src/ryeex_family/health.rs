@@ -70,9 +70,9 @@ pub struct Sleep {
     pub segments: Vec<SleepSegment>,
 }
 
-/// Raw values: the facts give neither the scale nor whether skin or body temperature.
+/// Raw values; each protocol gives its own scale.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Temperature {
     pub summary: Summary,
-    pub items: Vec<u32>,
+    pub items: Vec<i32>,
 }

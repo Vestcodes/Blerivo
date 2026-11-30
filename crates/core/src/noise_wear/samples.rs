@@ -2,16 +2,17 @@ use super::{Activity, ActivityData, HeartRate};
 use crate::readings::{InstantOutOfRange, Measurement, Sample, day_long_sample};
 use crate::ryeex_family::{
     energy_samples, heart_rate_measurement, oxygen_measurement, reading_samples, series_samples,
-    sleep_samples, step_samples, stress_samples,
+    sleep_samples, step_samples, stress_samples, temperature_samples,
 };
 use crate::time::{LocalDay, UnixSeconds, UtcOffset};
 
 const SECONDS_PER_DAY: i64 = 86_400;
 const SECONDS_PER_MINUTE: i64 = 60;
 const NO_RESTING_HEART_RATE: u8 = 0;
+const CENTI_PER_DECI_CELSIUS: i32 = 10;
 
-/// Steps, distance in metres, heart rate with its resting rate, SpO2, stress and sleep as samples; calories as energy burned of unstated kind;
-/// the other kinds lack a documented unit or time base.
+/// Steps, distance in metres, heart rate with its resting rate, SpO2, stress, skin temperature and sleep as samples;
+/// calories as energy burned of unstated kind; the other kinds lack a documented unit or time base.
 /// `offset` is the UTC offset on the activity's day, which its zone cannot give: it does not say whether DST
 /// applied. Reading offsets and step items count from the local midnight before `at`.
 pub fn activity_samples(
@@ -31,6 +32,9 @@ pub fn activity_samples(
         ActivityData::Stress(stress) => stress_samples(&stress.readings, midnight),
         ActivityData::BloodOxygen(readings) => {
             reading_samples(readings, midnight, oxygen_measurement)
+        }
+        ActivityData::Temperature(temperature) => {
+            temperature_samples(temperature, midnight, deci_celsius_from_hundredths)
         }
         ActivityData::Sleep(sleep) => sleep_samples(sleep),
         _ => Ok(Vec::new()),
@@ -52,6 +56,12 @@ fn heart_rate_samples(
         samples.push(day_long_sample(day, Measurement::RestingHeartRate { bpm })?);
     }
     Ok(samples)
+}
+
+/// Owner ruling: the items are hundredths of a degree Celsius, the scale Noise's other watches use; unsigned
+/// items cannot hold an offset form.
+fn deci_celsius_from_hundredths(hundredths: i32) -> Option<i32> {
+    Some((hundredths + CENTI_PER_DECI_CELSIUS / 2).div_euclid(CENTI_PER_DECI_CELSIUS))
 }
 
 fn meters(meters: u32) -> Measurement {
@@ -378,7 +388,7 @@ mod tests {
     }
 
     #[test]
-    fn gives_temperature_no_samples_without_a_documented_scale() {
+    fn reads_temperature_items_as_hundredths_of_a_degree_from_midnight() {
         let temperature = activity(
             EIGHT_IN_INDIA,
             ActivityData::Temperature(Temperature {
@@ -388,10 +398,24 @@ mod tests {
                     min: 0,
                     avg: 0,
                 },
-                items: vec![3_600],
+                items: vec![3_456, 0, 3_449, 5_000],
             }),
         );
 
-        assert_eq!(activity_samples(&temperature, INDIA), Ok(vec![]));
+        assert_eq!(
+            activity_samples(&temperature, INDIA),
+            Ok(vec![
+                sample(
+                    MIDNIGHT_IN_INDIA,
+                    MIDNIGHT_IN_INDIA + 600,
+                    Measurement::SkinTemperature { deci_celsius: 346 }
+                ),
+                sample(
+                    MIDNIGHT_IN_INDIA + 1_200,
+                    MIDNIGHT_IN_INDIA + 1_800,
+                    Measurement::SkinTemperature { deci_celsius: 345 }
+                ),
+            ])
+        );
     }
 }

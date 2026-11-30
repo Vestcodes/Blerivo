@@ -1,6 +1,6 @@
 ---
 title: Ryeex
-description: Syncs steps, distance, heart rate, resting heart rate, SpO2, stress and sleep.
+description: Syncs steps, distance, heart rate, resting heart rate, SpO2, stress, skin temperature and sleep.
 type: reference
 ---
 
@@ -15,6 +15,7 @@ Found in some Noise watches built on Ryeex Wear. Brand names describe compatibil
 - Resting heart rate
 - SpO2
 - Stress
+- Skin temperature
 - Sleep
 
 ## How a sync runs
@@ -40,6 +41,6 @@ Besides `settings` and `saved_state`:
 - Calories are small calories, which the sync converts to joules over the same intervals as the steps. They arrive as
   `EnergyBurned`, not `ActiveEnergy`, because the vendor does not say whether the energy is active or total. An
   interval with 0 is skipped.
-- Temperature is not synced: the facts say the scale of the temperature items is unknown and give only
-  an inferred one.
+- Skin temperature items are read as tenths of a degree above 35 °C, the scale the watch states for its latest body
+  temperature, over the same intervals as the steps. 0 means no reading, and a value outside 25 to 45 °C is skipped.
 - A first bind needs the watch's 6-byte Bluetooth address, which iOS cannot read. Later logins use the saved state instead.

@@ -1,15 +1,17 @@
+use super::properties::BODY_TEMPERATURE_BASE_DECI_CELSIUS;
 use super::{HealthData, HealthRecord};
 use crate::readings::{InstantOutOfRange, Measurement, Sample, day_long_sample};
 use crate::ryeex_family::{
     energy_samples, heart_rate_measurement, oxygen_measurement, reading_samples, series_samples,
-    sleep_samples, step_samples, stress_samples,
+    sleep_samples, step_samples, stress_samples, temperature_samples,
 };
 use crate::time::{LocalDay, UtcOffset};
 
 const NO_RESTING_RATE: u8 = 0;
+const NO_READING: i32 = 0;
 
-/// Steps, distance, calories as energy burned of unstated kind, heart rate with its resting rate, SpO2, stress and
-/// sleep as samples; temperature lacks a documented unit, time base or meaning and is left out.
+/// Steps, distance, calories as energy burned of unstated kind, heart rate with its resting rate, SpO2, stress, skin
+/// temperature and sleep as samples.
 /// `offset` is the phone zone's UTC offset on the record's date, the zone the vendor app reads it in.
 pub fn health_samples(
     record: &HealthRecord,
@@ -34,9 +36,17 @@ pub fn health_samples(
             reading_samples(readings, midnight, oxygen_measurement)
         }
         HealthData::Stress(stress) => stress_samples(&stress.readings, midnight),
+        HealthData::Temperature(temperature) => {
+            temperature_samples(temperature, midnight, deci_celsius_above_35)
+        }
         HealthData::Sleep(sleep) => sleep_samples(sleep),
-        _ => Ok(Vec::new()),
     }
+}
+
+/// Owner ruling: history items share the scale the watch gives its latest body temperature, raw / 10 + 35 °C;
+/// 0 is no reading, as in the watch's other series.
+fn deci_celsius_above_35(raw: i32) -> Option<i32> {
+    (raw != NO_READING).then_some(raw + BODY_TEMPERATURE_BASE_DECI_CELSIUS)
 }
 
 fn meters(meters: u32) -> Measurement {
@@ -57,6 +67,7 @@ mod tests {
     use crate::readings::{Measurement, SleepStage};
     use crate::ryeex::{
         HeartRate, Reading, Readings, Series, Sleep, SleepDurations, SleepSegment, Stress, Summary,
+        Temperature,
     };
     use crate::time::{LocalDate, UnixSeconds};
 
@@ -302,6 +313,35 @@ mod tests {
         assert_eq!(
             health_samples(&stress(&[(0, 1), (300, 100)]), INDIA).map(|samples| samples.len()),
             Ok(2)
+        );
+    }
+
+    #[test]
+    fn reads_temperature_items_as_tenths_above_35_degrees_from_midnight() {
+        let temperature = record(HealthData::Temperature(Temperature {
+            summary: Summary {
+                interval_seconds: 600,
+                max: 0,
+                min: 0,
+                avg: 0,
+            },
+            items: vec![14, 0, -20, -200],
+        }));
+
+        assert_eq!(
+            health_samples(&temperature, INDIA),
+            Ok(vec![
+                Sample {
+                    start: UnixSeconds(MIDNIGHT_IN_INDIA),
+                    end: UnixSeconds(MIDNIGHT_IN_INDIA + 600),
+                    measurement: Measurement::SkinTemperature { deci_celsius: 364 },
+                },
+                Sample {
+                    start: UnixSeconds(MIDNIGHT_IN_INDIA + 1_200),
+                    end: UnixSeconds(MIDNIGHT_IN_INDIA + 1_800),
+                    measurement: Measurement::SkinTemperature { deci_celsius: 330 },
+                },
+            ])
         );
     }
 

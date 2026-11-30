@@ -32,6 +32,20 @@ pub(crate) fn int32(
     i32::try_from(value as i64).map_err(|_| Error::ValueOutOfRange { field: name, value })
 }
 
+/// A repeated `int32`, packed or not, each negative value sign-extended to ten bytes on the wire.
+pub(crate) fn int32s(
+    fields: &[Field<'_>],
+    field_number: u32,
+    name: &'static str,
+) -> Result<Vec<i32>, Error> {
+    find_all_varints(fields, field_number)?
+        .into_iter()
+        .map(|value| {
+            i32::try_from(value as i64).map_err(|_| Error::ValueOutOfRange { field: name, value })
+        })
+        .collect()
+}
+
 pub(crate) fn text(fields: &[Field<'_>], field_number: u32) -> String {
     String::from_utf8_lossy(find_bytes(fields, field_number).unwrap_or_default()).into_owned()
 }
