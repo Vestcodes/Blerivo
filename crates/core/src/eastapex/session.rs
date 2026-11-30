@@ -900,6 +900,26 @@ mod tests {
     }
 
     #[test]
+    fn keeps_a_low_oxygen_saturation() {
+        let low_oxygen = [0xEA, 0x04, 0x00, 0xD7, 0x07, 0x38, 0x58, 0xEF];
+
+        assert_eq!(
+            live_samples(LiveMeasurement::OxygenSaturation, report(&low_oxygen)),
+            Some(vec![instant(Measurement::OxygenSaturation { percent: 88 })])
+        );
+    }
+
+    #[test]
+    fn keeps_a_stress_above_100() {
+        let high_stress = [0xEA, 0x04, 0x00, 0xD7, 0x07, 0x30, 0x65, 0xEF];
+
+        assert_eq!(
+            live_samples(LiveMeasurement::Stress, report(&high_stress)),
+            Some(vec![instant(Measurement::Stress { score: 101 })])
+        );
+    }
+
+    #[test]
     fn gives_no_reading_for_a_measurement_report() {
         assert_eq!(
             live_samples(LiveMeasurement::HeartRate, report(&MEASUREMENT_REPORT)),
