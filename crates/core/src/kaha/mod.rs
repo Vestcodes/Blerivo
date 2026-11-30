@@ -5,6 +5,7 @@ mod error;
 mod frame;
 mod heart_rate;
 mod history;
+mod live;
 mod session;
 mod sleep;
 mod steps;

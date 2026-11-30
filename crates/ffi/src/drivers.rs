@@ -266,7 +266,6 @@ impl WatchSession {
         phone_type_command: KahaPhoneTypeCommand,
         histories: Vec<KahaHistory>,
     ) -> Result<Self, SessionError> {
-        settings.require_history()?;
         refuse_saved_state(saved_state)?;
         let config = kaha::SessionConfig {
             now: settings.local_now(),
@@ -275,7 +274,10 @@ impl WatchSession {
             histories: histories.into_iter().map(kaha::History::from).collect(),
             history_days: kaha::HistoryDays::new(settings.history_days),
         };
-        Ok(Self::driving(kaha::KahaSession::new(config)))
+        Ok(Self::driving(match settings.live() {
+            None => kaha::KahaSession::new(config),
+            Some(live) => kaha::KahaSession::live(config, live)?,
+        }))
     }
 
     #[uniffi::constructor]
@@ -707,6 +709,23 @@ mod tests {
                 "00000001-0000-1000-8000-00805f9b34fb",
                 "00000003-0000-1000-8000-00805f9b34fb"
             )))
+        );
+    }
+
+    #[test]
+    fn refuses_a_kaha_live_measurement_it_cannot_stream() {
+        let settings = SyncSettings {
+            live_measurement: Some(LiveMeasurement::Ecg),
+            ..SETTINGS
+        };
+        let session =
+            WatchSession::kaha(settings, None, KahaPhoneTypeCommand::Supported, Vec::new());
+
+        assert_eq!(
+            session.err(),
+            Some(SessionError::UnsupportedMeasurement {
+                measurement: LiveMeasurement::Ecg
+            })
         );
     }
 
