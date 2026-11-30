@@ -140,8 +140,8 @@ impl SleepSync {
                 night.segment_bytes.extend_from_slice(segments);
                 Ok(None)
             }
-            (SleepReply::Sections, [SECTIONS_SLEEP_COMMAND, SECTIONS_END])
-            | (SleepReply::Cywee, [CYWEE_SLEEP, CYWEE_END]) => {
+            (SleepReply::Sections, [SECTIONS_SLEEP_COMMAND, SECTIONS_END, ..])
+            | (SleepReply::Cywee, [CYWEE_SLEEP, CYWEE_END, ..]) => {
                 self.close_night()?;
                 Ok(Some(take(&mut self.nights)))
             }
@@ -423,6 +423,33 @@ mod tests {
         let nights = sync.push(&SECTIONS_END_FRAME).unwrap().unwrap();
 
         assert_eq!(nights.len(), 2);
+    }
+
+    #[test]
+    fn ends_sections_sleep_on_an_end_frame_with_a_trailing_byte() {
+        let mut sync = sections_sync();
+        sync.push(&SECTIONS_HEADER).unwrap();
+
+        assert_eq!(
+            sync.push(&[0x31, 0x02, 0x00])
+                .unwrap()
+                .map(|nights| nights.len()),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn ends_cywee_sleep_on_an_end_frame_with_a_trailing_byte() {
+        let mut sync = SleepSync::new(&FeatureBits::with(&[EB_STEPS_AND_EC_SLEEP])).unwrap();
+        sync.push(&[0xEC, 0x01, 0x07, 0xEA, 0x0B, 0x1D, 0x02])
+            .unwrap();
+
+        assert_eq!(
+            sync.push(&[0xEC, 0x03, 0x00])
+                .unwrap()
+                .map(|nights| nights.len()),
+            Some(1)
+        );
     }
 
     #[test]
