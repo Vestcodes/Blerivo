@@ -379,7 +379,6 @@ impl WatchSession {
         hour_format: HourFormat,
         device_type: WiiteerDeviceType,
     ) -> Result<Self, SessionError> {
-        settings.require_history()?;
         refuse_saved_state(saved_state)?;
         let config = wiiteer::SessionConfig {
             now: settings.local_now(),
@@ -388,7 +387,10 @@ impl WatchSession {
             hour_format: hour_format.into(),
             device_type: device_type.into(),
         };
-        Ok(Self::driving(wiiteer::WiiteerSession::new(config)))
+        Ok(Self::driving(match settings.live() {
+            None => wiiteer::WiiteerSession::new(config),
+            Some(live) => wiiteer::WiiteerSession::live(config, live)?,
+        }))
     }
 
     /// A first bind needs the watch's `bluetooth_address`; later logins use the saved state instead.

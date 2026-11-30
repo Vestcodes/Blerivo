@@ -75,7 +75,7 @@ export const platforms: Platform[] = [
     name: 'Wiiteer',
     foundIn: 'Fire-Boltt watches paired with the Fire-Boltt Fit app',
     syncs: ['Steps', 'Distance', 'Active energy', 'Heart rate', 'Sleep', 'SpO2'],
-    streams: [],
+    streams: ['Heart rate', 'Steps', 'Distance', 'Active energy'],
   },
   {
     name: 'YC/UTE',

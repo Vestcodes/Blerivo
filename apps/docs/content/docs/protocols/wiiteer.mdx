@@ -15,9 +15,18 @@ Found in Fire-Boltt watches paired with the Fire-Boltt Fit app. Brand names desc
 - Sleep
 - SpO2
 
+## What it streams
+
+- Heart rate
+- Steps
+- Distance
+- Active energy
+
 ## How a sync runs
 
 Raise the MTU, send the handshake, set the clock, then ask for all history and take the frames the watch streams: steps with their distance and active energy, heart rate, sleep nights and SpO2. The stream has no end frame, so the sync closes once the watch has been quiet for 3 seconds after its last frame.
+
+A live session sets the clock the same way, then streams one measurement. Heart rate switches the watch's measurement on and takes a frame for each reading until the app stops it, which switches it off; every 180 seconds it reads the battery, as the vendor app does to check the link. Activity asks once for today's running totals and finishes on the answer.
 
 ## Constructor
 
@@ -35,6 +44,8 @@ Besides `settings` and `saved_state`:
 
 - Distance and active energy come from the same hourly records as steps. The watch counts energy in thousandths of a kilocalorie, which is converted to whole joules.
 - Each sleep night is placed under the morning it ends, which the vendor does not state. A night that starts after noon begins on the evening before. A stage lasts until the next segment starts; the last segment only marks the end of the night, and stage code 0 or any code other than 1 to 3 is left as a gap.
+- Live activity totals cover the local day from midnight to now, the span the facts give as today's, and come once per session rather than as a stream. Calories convert as in the history.
+- Live mode streams no SpO2, blood pressure, stress, heart-rate variability, skin temperature or ECG.
 - The C16T device type syncs only a daily summary, which has no times, so it gives no samples.
 
 No platform limits are documented yet.
