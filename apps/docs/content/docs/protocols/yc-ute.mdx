@@ -17,9 +17,18 @@ Found in boAt GloryFit and Crossbeats SmartFit watches. Brand names describe com
 - SpO2
 - Stress
 
+## What it streams
+
+- Heart rate
+- Steps
+- Distance
+- Active energy
+
 ## How a sync runs
 
 Read the feature lists, set the clock, then pull steps, sleep, heart rate, SpO2 and stress. Watches that list the EB step layout also give each hour's distance and active energy. When the watch pushes its resting heart rate during the session, the sync emits it at the push's own time.
+
+A live session reads the feature lists and sets the clock the same way, then sends nothing: the facts record no request that starts the watch's pushes, so it takes the ones the watch sends on its own until the app stops it. Heart rate comes from the watch's all-day heart-rate push and steps from its current-hour step update.
 
 ## Constructor
 
@@ -36,3 +45,7 @@ It takes only `settings` and `saved_state`.
 - Stress is read only from watches that list it. A stress of 0 means no value, and a score above 100 is skipped.
 - Mood and fatigue are not synced, because their scales are not stated.
 - Watches that only offer the older sleep command skip sleep, because its replies are not documented.
+- Live heart rate keeps only 41 to 199, the range the facts state for that push, and is dated when it arrives.
+- Live steps cover the current hour, from the hour the update names to now, with distance and active energy only from watches that list the EB step layout. Each update restates the hour's running total.
+- The watch's all-day heart-rate switch (f7 01) is not sent: it changes a setting on the watch, and the facts do not say it starts the pushes.
+- Live mode streams no resting heart rate, SpO2, stress or other measurement.

@@ -10,6 +10,7 @@ mod frame;
 mod health;
 mod heart_rate;
 mod link;
+mod live;
 mod packets;
 mod session;
 mod sleep;

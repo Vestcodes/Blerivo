@@ -21,10 +21,17 @@ Found in Noise ColorFit Pro watches, NoiseFit Assist and boAt ProGear. Brand nam
 - Heart rate
 - Resting heart rate
 
+## What it streams
+
+- Heart rate
+- Steps
+
 ## How a sync runs
 
 Bind or answer the challenge, set the clock, then pull today's records and the earlier days the watch still holds,
 one type at a time.
+
+A live session binds and sets the clock the same way, then polls the live data once and finishes on the answer, which carries today's steps and the current heart rate. It starts no timer: the facts state no poll interval.
 
 ## Constructor
 
@@ -45,3 +52,6 @@ It takes only `settings` and `saved_state`.
 - Temperature is sent in tenths of a degree Celsius and its item offsets count seconds or minutes as the record says; both come from IDO's published SDK docs for [temperature](https://idoosmart.github.io/Flutter_GitBook/en/doc/BaseProtocolEvtExecDoc/IDOV3HealthSyncEvt/IDOV3HealthSyncTemperature.html). A temperature of 0 is padding and is skipped.
 - Respiratory rate times are seconds from midnight, per IDO's published SDK docs for [respiratory rate](https://idoosmart.github.io/Flutter_GitBook/en/doc/BaseProtocolEvtExecDoc/IDOV3HealthSyncEvt/IDOV3HealthSyncRespirRate.html). The unit is breaths per minute. Only values from 4 to 60 are kept.
 - Heart rate variability items are minutes from the record's start, which counts minutes from local midnight, and milliseconds. Only values from 1 to 200 are kept. The method is not claimed: nothing in the record states it.
+- Live steps cover the local day from midnight to now, the span the facts give as today's totals. Live heart rate skips 0, which no watch reports as a reading; the facts state no range for it.
+- The live reply also holds calories, distance and active time. The facts do not state their units, so live mode does not emit them.
+- Live mode streams no other measurement.

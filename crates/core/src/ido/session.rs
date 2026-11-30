@@ -1,6 +1,7 @@
 use super::link::{
     COMMANDS, HEALTH_NOTIFY, NOTIFY, Replies, Reply, characteristic, write, write_long,
 };
+use super::live::{LiveStream, live_data_request};
 use super::state::{Pairing, ResumeOffsets, SyncState};
 use super::sync::{EarlierDays, HealthSync};
 use super::{
@@ -11,7 +12,10 @@ use super::{
     transfer_abort_status,
 };
 use crate::readings::Sample;
-use crate::session::{Characteristic, Event, Progress, Request, SavedState, Session, SessionError};
+use crate::session::{
+    Characteristic, Event, LiveSettings, Progress, Request, SavedState, Session, SessionError,
+    UnsupportedMeasurement,
+};
 use crate::time::{LocalDateTime, UtcOffset};
 
 const REQUIRED_CHARACTERISTICS: [u16; 3] = [COMMANDS, NOTIFY, HEALTH_NOTIFY];
@@ -34,10 +38,17 @@ pub struct SessionConfig {
 /// SpO2, sleep, steps, blood pressure and heart rate.
 pub struct IdoSession {
     config: SessionConfig,
+    purpose: Purpose,
     replies: Replies,
     step: Step,
     bound_as: Pairing,
     resume_offsets: ResumeOffsets,
+}
+
+#[derive(Clone, Copy)]
+enum Purpose {
+    History,
+    Live(LiveStream),
 }
 
 enum Step {
@@ -49,6 +60,7 @@ enum Step {
     ReadingExtendedFunctionTable,
     SettingClock(Vec<u8>),
     Syncing(HealthSync),
+    Polling(LiveStream),
     Finished,
 }
 
@@ -61,10 +73,20 @@ impl IdoSession {
         IdoSession {
             bound_as: config.pairing,
             config,
+            purpose: Purpose::History,
             replies: Replies::default(),
             step: Step::AwaitingServices,
             resume_offsets,
         }
+    }
+
+    /// Polls the watch once for today's steps or its current heart rate, after the same handshake and clock.
+    pub fn live(config: SessionConfig, live: LiveSettings) -> Result<Self, UnsupportedMeasurement> {
+        let purpose = Purpose::Live(LiveStream::new(live, config.offset)?);
+        Ok(IdoSession {
+            purpose,
+            ..Self::new(config)
+        })
     }
 
     fn advance(&mut self, step: Step, event: Event) -> Advance {
@@ -151,9 +173,29 @@ impl IdoSession {
                 let zone_format = decode_time_zone_format(&frame.payload);
                 Ok(one_request(self.set_clock(zone_format)))
             }
-            Step::SettingClock(sent) if frame.answers(&sent) => Ok(self.start_sync()),
+            Step::SettingClock(sent) if frame.answers(&sent) => Ok(self.after_clock()),
+            Step::Polling(stream) if frame.answers(&live_data_request()) => {
+                let samples = stream.take(&frame.payload)?;
+                Ok((
+                    Step::Finished,
+                    Progress {
+                        samples,
+                        ..finished()
+                    },
+                ))
+            }
             Step::Syncing(sync) => abort_or_wait(sync, frame),
             step => unchanged(step),
+        }
+    }
+
+    fn after_clock(&self) -> (Step, Progress) {
+        match self.purpose {
+            Purpose::History => self.start_sync(),
+            Purpose::Live(stream) => (
+                Step::Polling(stream),
+                requesting(vec![write(live_data_request())]),
+            ),
         }
     }
 
@@ -285,7 +327,7 @@ fn finished() -> Progress {
 mod tests {
     use super::*;
     use crate::readings::{Measurement, SleepStage};
-    use crate::session::Uuid;
+    use crate::session::{LiveMeasurement, Uuid};
     use crate::time::UnixSeconds;
 
     const SERVICE: Uuid = Uuid::short(0x0AF0);
@@ -385,6 +427,124 @@ mod tests {
             .iter()
             .find_map(|reply| session.handle(notified(reply)).err())
             .and_then(|error| error.downcast_ref::<Error>().cloned())
+    }
+
+    const LIVE_NOW_SECONDS: u32 = 1_795_928_400;
+    const LOCAL_MIDNIGHT_SECONDS: u32 = 1_795_890_600;
+    const LIVE_DATA_REQUEST: [u8; 2] = [0x02, 0xA0];
+    const LIVE_DATA_REPLY: [u8; 19] = [
+        0x02, 0xA0, 0xE1, 0x10, 0x00, 0x00, 0x20, 0x03, 0x00, 0x00, 0x30, 0x02, 0x00, 0x00, 0x58,
+        0x02, 0x00, 0x00, 0x48,
+    ];
+    const LIVE_DATA_REPLY_WITHOUT_HEART_RATE: [u8; 19] = [
+        0x02, 0xA0, 0xE1, 0x10, 0x00, 0x00, 0x20, 0x03, 0x00, 0x00, 0x30, 0x02, 0x00, 0x00, 0x58,
+        0x02, 0x00, 0x00, 0x00,
+    ];
+
+    fn live_clock() -> UnixSeconds {
+        UnixSeconds(LIVE_NOW_SECONDS)
+    }
+
+    fn live_session(measurement: LiveMeasurement) -> Result<IdoSession, UnsupportedMeasurement> {
+        let live = LiveSettings {
+            measurement,
+            clock: live_clock,
+        };
+        IdoSession::live(paired(Pairing::Bound), live)
+    }
+
+    /// Connects a bound watch, plays the replies in order and hands back what the last one led to.
+    fn live_progress_after(measurement: LiveMeasurement, replies: &[&[u8]]) -> Progress {
+        let mut session = live_session(measurement).expect("a supported measurement");
+        let connected = Event::Connected {
+            characteristics: vec![AF6, AF7, AF2],
+        };
+        let mut progress = session.handle(connected).expect("the watch is connected");
+        for reply in replies {
+            progress = session.handle(notified(reply)).expect("the reply is taken");
+        }
+        progress
+    }
+
+    fn live_progress_after_poll(measurement: LiveMeasurement, poll_reply: &[u8]) -> Progress {
+        live_progress_after(
+            measurement,
+            &[
+                &FUNCTION_TABLE_WITHOUT_EXTENDED_TABLE,
+                &SET_TIME_IN_WHOLE_HOURS,
+                poll_reply,
+            ],
+        )
+    }
+
+    fn live_sample(start: u32, measurement: Measurement) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(LIVE_NOW_SECONDS),
+            measurement,
+        }
+    }
+
+    #[test]
+    fn refuses_a_live_measurement_the_watch_cannot_stream() {
+        assert_eq!(
+            live_session(LiveMeasurement::Stress).err(),
+            Some(UnsupportedMeasurement(LiveMeasurement::Stress))
+        );
+    }
+
+    #[test]
+    fn polls_the_live_data_once_the_clock_is_set() {
+        assert_eq!(
+            live_progress_after(
+                LiveMeasurement::HeartRate,
+                &[
+                    &FUNCTION_TABLE_WITHOUT_EXTENDED_TABLE,
+                    &SET_TIME_IN_WHOLE_HOURS
+                ]
+            )
+            .requests,
+            vec![write_request(&LIVE_DATA_REQUEST)]
+        );
+    }
+
+    #[test]
+    fn streams_the_current_heart_rate_when_the_poll_is_answered() {
+        assert_eq!(
+            live_progress_after_poll(LiveMeasurement::HeartRate, &LIVE_DATA_REPLY).samples,
+            vec![live_sample(
+                LIVE_NOW_SECONDS,
+                Measurement::HeartRate { bpm: 72 }
+            )]
+        );
+    }
+
+    #[test]
+    fn skips_a_zero_heart_rate() {
+        assert_eq!(
+            live_progress_after_poll(
+                LiveMeasurement::HeartRate,
+                &LIVE_DATA_REPLY_WITHOUT_HEART_RATE
+            )
+            .samples,
+            Vec::new()
+        );
+    }
+
+    #[test]
+    fn counts_the_steps_from_local_midnight_to_now() {
+        assert_eq!(
+            live_progress_after_poll(LiveMeasurement::Activity, &LIVE_DATA_REPLY).samples,
+            vec![live_sample(
+                LOCAL_MIDNIGHT_SECONDS,
+                Measurement::StepCount(4321)
+            )]
+        );
+    }
+
+    #[test]
+    fn finishes_when_the_poll_is_answered() {
+        assert!(live_progress_after_poll(LiveMeasurement::Activity, &LIVE_DATA_REPLY).finished);
     }
 
     #[test]

@@ -7,6 +7,7 @@ mod frame;
 mod heart_rate;
 mod history;
 mod link;
+mod live;
 mod minutes;
 mod resting_heart_rate;
 mod session;

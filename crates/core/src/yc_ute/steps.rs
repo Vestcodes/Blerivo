@@ -10,8 +10,10 @@ use crate::readings::{
 use crate::time::{LocalDate, LocalDay, MinuteOfDay, UtcOffset};
 
 const B2_STEPS: u8 = 0xB2;
+const B2_CURRENT_HOUR: u8 = 0xB1;
 const EB_STEPS: u8 = 0xEB;
 const EB_HISTORY: u8 = 0x02;
+const EB_CURRENT_HOUR: u8 = 0x01;
 const REQUEST: u8 = 0xFA;
 const END: u8 = 0xFD;
 const B2_RECORD_LENGTH: usize = 8;
@@ -68,16 +70,34 @@ impl StepFormat {
                 Ok(b2_record(frame, StepDetail::StepsOnly))
             }
             (StepFormat::B2RunWalk, [B2_STEPS, ..]) if frame.len() == B2_RUN_WALK_RECORD_LENGTH => {
-                let detail = StepDetail::RunWalk {
-                    run: bout_at(frame, RUN_OFFSET),
-                    walk: bout_at(frame, WALK_OFFSET),
-                };
-                Ok(b2_record(frame, detail))
+                Ok(b2_record(frame, run_walk_detail(frame)))
             }
             (StepFormat::Eb, [EB_STEPS, EB_HISTORY, ..]) if frame.len() == EB_RECORD_LENGTH => {
                 Ok(Some(eb_record(frame)))
             }
             _ => Err(unexpected(frame)),
+        }
+    }
+}
+
+impl StepFormat {
+    /// The watch's unasked update of the current hour, in the layout of this format's history records.
+    pub(super) fn decode_current_hour(self, frame: &[u8]) -> Option<HourSteps> {
+        match (self, frame) {
+            (StepFormat::B2, [B2_CURRENT_HOUR, ..]) if frame.len() == B2_RECORD_LENGTH => {
+                b2_record(frame, StepDetail::StepsOnly)
+            }
+            (StepFormat::B2RunWalk, [B2_CURRENT_HOUR, ..])
+                if frame.len() == B2_RUN_WALK_RECORD_LENGTH =>
+            {
+                b2_record(frame, run_walk_detail(frame))
+            }
+            (StepFormat::Eb, [EB_STEPS, EB_CURRENT_HOUR, ..])
+                if frame.len() == EB_RECORD_LENGTH =>
+            {
+                Some(eb_record(frame))
+            }
+            _ => None,
         }
     }
 }
@@ -219,6 +239,13 @@ fn b2_record(frame: &[u8], detail: StepDetail) -> Option<HourSteps> {
         steps: u16_at(frame, B2_STEPS_OFFSET),
         detail,
     })
+}
+
+fn run_walk_detail(frame: &[u8]) -> StepDetail {
+    StepDetail::RunWalk {
+        run: bout_at(frame, RUN_OFFSET),
+        walk: bout_at(frame, WALK_OFFSET),
+    }
 }
 
 /// start minute, end minute, minutes, steps (u16).

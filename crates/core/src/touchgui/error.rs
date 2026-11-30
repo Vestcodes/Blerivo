@@ -14,6 +14,7 @@ pub enum Error {
     MissingCharacteristic { uuid: u16 },
     FirmwareUpdateRequired,
     BindRefused { code: u8 },
+    TimeOutOfRange,
 }
 
 impl fmt::Display for Error {
@@ -77,6 +78,7 @@ impl fmt::Display for Error {
             Error::BindRefused { code } => {
                 write!(formatter, "watch refused the bind with result {code}")
             }
+            Error::TimeOutOfRange => write!(formatter, "time does not fit unsigned 32-bit seconds"),
         }
     }
 }

@@ -3,6 +3,7 @@
 mod commands;
 mod heart_rate;
 mod history;
+mod live;
 mod samples;
 mod session;
 mod sleep;

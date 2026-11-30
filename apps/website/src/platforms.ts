@@ -56,13 +56,13 @@ export const platforms: Platform[] = [
     name: 'IDO V3',
     foundIn: 'Noise ColorFit Pro watches, NoiseFit Assist and boAt ProGear',
     syncs: ['SpO2', 'Stress', 'Sleep', 'Steps', 'Distance', 'Active energy', 'Skin temperature', 'Blood pressure', 'Respiratory rate', 'Heart rate variability', 'Heart rate', 'Resting heart rate'],
-    streams: [],
+    streams: ['Heart rate', 'Steps'],
   },
   {
     name: 'TouchGui',
     foundIn: 'Noise Evolve 2, ColorFit Pulse 2 and similar Noise watches',
     syncs: ['Steps', 'Distance', 'Active energy', 'Heart rate', 'Resting heart rate', 'Sleep', 'SpO2', 'Stress'],
-    streams: [],
+    streams: ['Heart rate', 'Steps'],
   },
   {
     name: 'FitCloud',
@@ -81,13 +81,13 @@ export const platforms: Platform[] = [
     name: 'YC/UTE',
     foundIn: 'boAt GloryFit and Crossbeats SmartFit watches',
     syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress'],
-    streams: [],
+    streams: ['Heart rate', 'Steps', 'Distance', 'Active energy'],
   },
   {
     name: 'J-Style 1860',
     foundIn: 'the boAt Wanderer',
     syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Spot heart rate', 'SpO2', 'Stress', 'Heart-rate variability', 'Blood pressure'],
-    streams: [],
+    streams: ['Heart rate'],
   },
   {
     name: 'ZH Berry',
