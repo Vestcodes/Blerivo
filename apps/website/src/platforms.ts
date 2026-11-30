@@ -105,6 +105,6 @@ export const platforms: Platform[] = [
   {
     name: 'Creek',
     foundIn: 'some newer Noise watches',
-    syncs: ['Heart rate', 'Resting heart rate', 'Stress', 'SpO2', 'Sleep', 'Steps', 'Distance', 'Active energy', 'Blood pressure'],
+    syncs: ['Heart rate', 'Resting heart rate', 'Stress', 'SpO2', 'Sleep', 'Steps', 'Distance', 'Active energy', 'HRV', 'Respiratory rate', 'Skin temperature', 'Blood pressure'],
   },
 ];
