@@ -50,12 +50,14 @@ included), and how many days before today to read. Drivers whose watch decides w
 
 Set `live_measurement` in `SyncSettings` to stream one measurement instead of reading the history. The session runs
 the same handshake, then starts the measurement, and readings come back in `samples` as they arrive. `finished` stays
-unset until the watch ends the measurement itself or you call `stop()`.
+unset until you call `stop()`, the watch ends the measurement itself, or a one-time reading such as a spot measurement
+or a totals request has arrived.
 
 - `stop()` returns the requests that end the measurement. Run them and go on handling events until `finished` is set,
   or until your own timeout.
-- Each reading is dated by the system clock when `handle` returns it. A reading at one instant has `start` equal to
-  `end`.
+- A reading keeps the time the watch gives it. A reading without one is dated by the system clock when `handle`
+  returns it, with `start` equal to `end`.
+- A watch that pushes whole results may send a reading again; keep one reading per time and measurement.
 - `Activity` readings are running totals: each sample covers the span the watch counts over, such as local midnight
   to now.
 - Live ECG arrives in pieces. Every piece is an `EcgRecording` with the recording's `start`; append each piece's
