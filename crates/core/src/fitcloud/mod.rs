@@ -44,9 +44,9 @@ pub use packet::{Packet, decode_packets, encode_packet};
 pub use records::{
     BloodPressureRecord, EcgRecord, HeartRateRecord, MeasuredBloodPressure,
     MeasuredBloodPressureLayout, MeasuredTemperature, MeasuredValue, RespirationRecord,
-    SleepChange, SleepSlot, Spo2Record, StepLayout, StepRecord, StressRecord, TemperatureRecord,
-    decode_blood_pressure_history, decode_ecg_history, decode_heart_rate_history,
-    decode_measured_blood_pressure_history, decode_measured_history,
+    SleepChange, SleepDayStart, SleepSlot, Spo2Record, StepLayout, StepRecord, StressRecord,
+    TemperatureRecord, decode_blood_pressure_history, decode_ecg_history,
+    decode_heart_rate_history, decode_measured_blood_pressure_history, decode_measured_history,
     decode_measured_temperature_history, decode_respiration_history, decode_sleep_history,
     decode_spo2_history, decode_step_history, decode_stress_history, decode_temperature_history,
     decode_timed_sleep_history,

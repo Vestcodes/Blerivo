@@ -111,6 +111,7 @@ impl Feature {
     pub const MEASURED_HISTORY: Feature = Feature(22);
     pub const STEP_DISTANCE_AND_CALORIES: Feature = Feature(259);
     pub const TIMED_SLEEP: Feature = Feature(268);
+    pub const EVENING_SLEEP_DAY: Feature = Feature(522);
     pub const STEP_ACTIVE_MINUTES: Feature = Feature(539);
     pub const HEART_RATE_LIST: Feature = Feature(540);
     pub const EXTRA_FIRMWARE: Feature = Feature(552);

@@ -1,7 +1,7 @@
 use super::clock::{RecordTime, unpack_date, unpack_time};
 use super::{DeviceInfo, Error, Feature};
 use crate::readings::SleepStage;
-use crate::time::LocalDateTime;
+use crate::time::{LocalDate, LocalDateTime};
 
 const BLOCK_HEADER_LENGTH: usize = 8;
 const ECG_SAMPLE_LENGTH: usize = 2;
@@ -9,6 +9,8 @@ const MILLISECONDS_PER_SECOND: u16 = 1_000;
 const UNSET_INTERVAL_SAMPLE_RATE_HZ: u16 = 100;
 const BYTE_RECORD_LENGTH: usize = 1;
 const TIMED_SLEEP_RECORD_LENGTH: usize = 5;
+const EVENING_SLEEP_DAY_START_MINUTE: u32 = 20 * 60;
+const AFTERNOON_SLEEP_DAY_START_MINUTE: u32 = 13 * 60;
 pub(super) const MEASURED_RECORD_LENGTH: usize = 5;
 const BLOOD_PRESSURE_RECORD_LENGTH: usize = 2;
 const TEMPERATURE_RECORD_LENGTH: usize = 4;
@@ -201,33 +203,72 @@ pub fn decode_sleep_history(stream: &[u8]) -> Result<Vec<SleepSlot>, Error> {
         .collect())
 }
 
-/// A stage that lasts from `starts_at` until the next change.
+/// A stage the watch held until `ends_at`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SleepChange {
-    pub starts_at: RecordTime,
+    pub ends_at: RecordTime,
     pub stage: SleepStage,
 }
 
-/// Sleep history (type 2) with feature 268: each block start opens awake, then 5-byte
-/// `[date u16][minute of day u16][stage]` changes follow.
-pub fn decode_timed_sleep_history(stream: &[u8]) -> Result<Vec<SleepChange>, Error> {
-    Ok(blocks(stream, TIMED_SLEEP_RECORD_LENGTH)?
-        .into_iter()
-        .flat_map(|(header, records)| {
-            let opening = SleepChange {
-                starts_at: header.start,
-                stage: SleepStage::Awake,
-            };
-            let (changes, _) = records.as_chunks::<TIMED_SLEEP_RECORD_LENGTH>();
-            std::iter::once(opening).chain(changes.iter().map(timed_sleep_change))
-        })
-        .collect())
+/// When the watch's next sleep day begins: 20:00 with feature 522, otherwise 13:00.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SleepDayStart {
+    Evening,
+    Afternoon,
+}
+
+impl SleepDayStart {
+    pub fn for_device(device: &DeviceInfo) -> Self {
+        if device.supports(Feature::EVENING_SLEEP_DAY) {
+            SleepDayStart::Evening
+        } else {
+            SleepDayStart::Afternoon
+        }
+    }
+
+    fn minute_of_day(self) -> u32 {
+        match self {
+            SleepDayStart::Evening => EVENING_SLEEP_DAY_START_MINUTE,
+            SleepDayStart::Afternoon => AFTERNOON_SLEEP_DAY_START_MINUTE,
+        }
+    }
+
+    fn sleep_day(self, start: RecordTime) -> LocalDate {
+        if start.minutes >= self.minute_of_day() {
+            start.date.days_after(1)
+        } else {
+            start.date
+        }
+    }
+}
+
+/// Sleep history (type 2) with feature 268, one night per sleep day: each block start is an awake mark, then
+/// 5-byte `[date u16][minute of day u16][stage]` changes follow; blocks of the same sleep day join.
+pub fn decode_timed_sleep_history(
+    stream: &[u8],
+    day_start: SleepDayStart,
+) -> Result<Vec<Vec<SleepChange>>, Error> {
+    let mut nights: Vec<(LocalDate, Vec<SleepChange>)> = Vec::new();
+    for (header, records) in blocks(stream, TIMED_SLEEP_RECORD_LENGTH)? {
+        let opening = SleepChange {
+            ends_at: header.start,
+            stage: SleepStage::Awake,
+        };
+        let (changes, _) = records.as_chunks::<TIMED_SLEEP_RECORD_LENGTH>();
+        let marks = std::iter::once(opening).chain(changes.iter().map(timed_sleep_change));
+        let sleep_day = day_start.sleep_day(header.start);
+        match nights.iter_mut().find(|(day, _)| *day == sleep_day) {
+            Some((_, night)) => night.extend(marks),
+            None => nights.push((sleep_day, marks.collect())),
+        }
+    }
+    Ok(nights.into_iter().map(|(_, night)| night).collect())
 }
 
 fn timed_sleep_change(record: &[u8; TIMED_SLEEP_RECORD_LENGTH]) -> SleepChange {
     let [date_high, date_low, minute_high, minute_low, stage] = *record;
     SleepChange {
-        starts_at: record_time([date_high, date_low], [minute_high, minute_low]),
+        ends_at: record_time([date_high, date_low], [minute_high, minute_low]),
         stage: timed_sleep_stage(stage),
     }
 }
@@ -732,22 +773,58 @@ mod tests {
     #[test]
     fn opens_each_timed_sleep_block_awake_and_reads_0_as_awake() {
         assert_eq!(
-            decode_timed_sleep_history(&hex("0002357c05780000357c058c02357d001e00")),
-            Ok(vec![
+            decode_timed_sleep_history(
+                &hex("0002357c05780000357c058c02357d001e00"),
+                SleepDayStart::Afternoon
+            ),
+            Ok(vec![vec![
                 SleepChange {
-                    starts_at: at(NOVEMBER_28_2026, 1_400),
+                    ends_at: at(NOVEMBER_28_2026, 1_400),
                     stage: SleepStage::Awake
                 },
                 SleepChange {
-                    starts_at: at(NOVEMBER_28_2026, 1_420),
+                    ends_at: at(NOVEMBER_28_2026, 1_420),
                     stage: SleepStage::Light
                 },
                 SleepChange {
-                    starts_at: at(NOVEMBER_29_2026, 30),
+                    ends_at: at(NOVEMBER_29_2026, 30),
                     stage: SleepStage::Awake
                 },
-            ])
+            ]])
         );
+    }
+
+    #[test]
+    fn joins_timed_sleep_blocks_of_the_same_sleep_day() {
+        // Blocks starting 28 Nov 23:20 and the next day at 00:30 or 01:00.
+        let night = decode_timed_sleep_history(
+            &hex("0000357c057800000000357d001e0000"),
+            SleepDayStart::Afternoon,
+        );
+
+        assert_eq!(night.map(|nights| nights.len()), Ok(1));
+    }
+
+    #[test]
+    fn starts_the_next_sleep_day_at_13_00() {
+        // Blocks starting 28 Nov 13:00 and the next day at 00:30 or 01:00.
+        let nights = decode_timed_sleep_history(
+            &hex("0000357c030c00000000357d003c0000"),
+            SleepDayStart::Afternoon,
+        );
+
+        assert_eq!(nights.map(|nights| nights.len()), Ok(1));
+    }
+
+    #[test]
+    fn keeps_19_00_on_the_same_sleep_day_with_feature_522() {
+        // Blocks starting 28 Nov 19:00 and the next day at 00:30 or 01:00.
+        let nights = decode_timed_sleep_history(
+            &hex("0000357c047400000000357d003c0000"),
+            SleepDayStart::Evening,
+        );
+
+        assert_eq!(nights.map(|nights| nights.len()), Ok(2));
     }
 
     #[test]
