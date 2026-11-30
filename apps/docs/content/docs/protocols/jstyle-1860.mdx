@@ -18,9 +18,15 @@ Found in the boAt Wanderer, advertised as “GPSfit Pro 1860” or “WANDERER�
 - Heart-rate variability
 - Blood pressure
 
+## What it streams
+
+- Heart rate
+
 ## How a sync runs
 
 Turn on notifications, raise the MTU, read and set the clock, then pull the history.
+
+A live session sets the clock the same way, then starts the watch's realtime pushes with the heart-rate flag set and takes the heart rate of each push until the app stops it, which writes the stop frame. The watch does not answer the stop, so the session finishes once the frame is written.
 
 ## Constructor
 
@@ -39,3 +45,6 @@ It takes only `settings` and `saved_state`.
 - Blood pressure comes from the same vitals record as stress. The facts list it as systolic then diastolic, but the values
   are filed the other way round, so a pair whose systolic does not exceed its diastolic, or that holds a 0, is skipped.
 - The watch needs no bond or PIN and keeps no keys between syncs.
+- Live heart rate skips 0, which the watch sends for none; the facts state no range for it.
+- Each realtime push also holds steps, calories, distance and active time. The facts do not say what span they cover, so live mode streams no activity.
+- The facts record that the watch never outputs a live temperature, so live mode streams none, and no other measurement.

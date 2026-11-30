@@ -284,7 +284,6 @@ impl WatchSession {
 
     #[uniffi::constructor]
     pub fn ido(settings: SyncSettings, saved_state: Option<Vec<u8>>) -> Result<Self, SessionError> {
-        settings.require_history()?;
         let (pairing, resume_offsets) =
             match read_saved_state(saved_state, ido::SyncState::from_saved_state)? {
                 Some(state) => (state.pairing, state.resume_offsets),
@@ -297,7 +296,10 @@ impl WatchSession {
             resume_offsets,
             earlier_days: ido::EarlierDays::new(settings.history_days),
         };
-        Ok(Self::driving(ido::IdoSession::new(config)))
+        Ok(Self::driving(match settings.live() {
+            None => ido::IdoSession::new(config),
+            Some(live) => ido::IdoSession::live(config, live)?,
+        }))
     }
 
     #[uniffi::constructor]
@@ -372,7 +374,10 @@ impl WatchSession {
             offset: settings.offset(),
             history_days: touchgui::HistoryDays::new(settings.history_days),
         };
-        Ok(Self::driving(touchgui::TouchGuiSession::new(config)))
+        Ok(Self::driving(match settings.live() {
+            None => touchgui::TouchGuiSession::new(config),
+            Some(live) => touchgui::TouchGuiSession::live(config, live)?,
+        }))
     }
 
     /// `time_zone_id` is the phone's IANA id, such as `Asia/Kolkata`.
@@ -449,14 +454,16 @@ impl WatchSession {
         settings: SyncSettings,
         saved_state: Option<Vec<u8>>,
     ) -> Result<Self, SessionError> {
-        settings.require_history()?;
         refuse_saved_state(saved_state)?;
         let config = yc_ute::SessionConfig {
             now: settings.local_now(),
             offset: settings.offset(),
             since: settings.oldest_day(),
         };
-        Ok(Self::driving(yc_ute::YcUteSession::new(config)))
+        Ok(Self::driving(match settings.live() {
+            None => yc_ute::YcUteSession::new(config),
+            Some(live) => yc_ute::YcUteSession::live(config, live)?,
+        }))
     }
 
     #[uniffi::constructor]
@@ -514,13 +521,15 @@ impl WatchSession {
         settings: SyncSettings,
         saved_state: Option<Vec<u8>>,
     ) -> Result<Self, SessionError> {
-        settings.require_history()?;
         refuse_saved_state(saved_state)?;
         let config = j1860::SessionConfig {
             now: settings.local_now(),
             offset: settings.offset(),
         };
-        Ok(Self::driving(j1860::J1860Session::new(config)))
+        Ok(Self::driving(match settings.live() {
+            None => j1860::J1860Session::new(config),
+            Some(live) => j1860::J1860Session::live(config, live)?,
+        }))
     }
 
     /// `account_id` is the app's user id, which the watch gets in clear on every connect.

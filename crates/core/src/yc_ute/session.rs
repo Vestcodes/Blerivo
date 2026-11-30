@@ -1,9 +1,13 @@
 use super::link::{Link, is_reply, subscriptions};
+use super::live::{LiveStream, check_supported};
 use super::resting_heart_rate::resting_heart_rate_push;
 use super::sync::HistorySync;
-use super::{Channel, FeatureBits, is_time_set, set_time_command};
+use super::{Channel, FeatureBits, StepFormat, is_time_set, set_time_command};
 use crate::readings::Sample;
-use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError};
+use crate::session::{
+    Characteristic, Event, LiveSettings, Progress, Request, Session, SessionError,
+    UnsupportedMeasurement,
+};
 use crate::time::{LocalDate, LocalDateTime, UtcOffset};
 
 /// The vendor SDK asks for it; every health command fits the default MTU anyway.
@@ -21,9 +25,17 @@ pub struct SessionConfig {
 }
 
 /// One YC/UTE history sync: read the feature lists, set the clock, then pull steps, sleep, heart rate and SpO2.
+/// A live session sets the clock the same way, then takes the watch's own pushes of one measurement.
 pub struct YcUteSession {
     config: SessionConfig,
+    purpose: Purpose,
     step: Step,
+}
+
+#[derive(Clone, Copy)]
+enum Purpose {
+    History,
+    Live(LiveSettings),
 }
 
 enum Step {
@@ -32,6 +44,8 @@ enum Step {
     ReadingDataLists { link: Link, command_read: Vec<u8> },
     SettingClock(Link, HistorySync),
     Syncing(Link, HistorySync),
+    SettingLiveClock(LiveStream),
+    Streaming(LiveStream),
     Finished,
 }
 
@@ -41,8 +55,19 @@ impl YcUteSession {
     pub fn new(config: SessionConfig) -> Self {
         YcUteSession {
             config,
+            purpose: Purpose::History,
             step: Step::AwaitingServices,
         }
+    }
+
+    /// Takes the heart rate or current-hour step pushes the watch sends unasked; the facts name no request that
+    /// starts them, so none is sent.
+    pub fn live(config: SessionConfig, live: LiveSettings) -> Result<Self, UnsupportedMeasurement> {
+        let purpose = Purpose::Live(check_supported(live)?);
+        Ok(YcUteSession {
+            purpose,
+            ..Self::new(config)
+        })
     }
 
     fn advance(&self, step: Step, event: Event) -> Advance {
@@ -85,9 +110,19 @@ impl YcUteSession {
     }
 
     fn set_clock(&self, link: Link, features: &FeatureBits) -> Advance {
-        let history = HistorySync::new(features, self.config.since, self.config.offset);
         let request = link.send(&set_time_command(self.config.now));
-        Ok((Step::SettingClock(link, history), requesting(vec![request])))
+        let step = match self.purpose {
+            Purpose::History => Step::SettingClock(
+                link,
+                HistorySync::new(features, self.config.since, self.config.offset),
+            ),
+            Purpose::Live(live) => Step::SettingLiveClock(LiveStream::new(
+                live,
+                self.config.offset,
+                StepFormat::from(features),
+            )),
+        };
+        Ok((step, requesting(vec![request])))
     }
 }
 
@@ -113,6 +148,23 @@ fn connect(characteristics: &[Characteristic]) -> Advance {
 }
 
 fn take_frame(step: Step, frame: &[u8], offset: UtcOffset) -> Advance {
+    match step {
+        Step::Streaming(stream) => {
+            let progress = Progress {
+                samples: stream.take(frame),
+                ..Progress::default()
+            };
+            Ok((Step::Streaming(stream), progress))
+        }
+        Step::SettingLiveClock(stream) if is_time_set(frame) => {
+            Ok((Step::Streaming(stream), Progress::default()))
+        }
+        step @ Step::SettingLiveClock(_) => unchanged(step),
+        step => take_history_frame(step, frame, offset),
+    }
+}
+
+fn take_history_frame(step: Step, frame: &[u8], offset: UtcOffset) -> Advance {
     if let Some(resting) = resting_heart_rate_push(frame, offset) {
         let progress = Progress {
             samples: vec![resting],
@@ -178,7 +230,7 @@ fn finished() -> Progress {
 mod tests {
     use super::*;
     use crate::readings::{Measurement, SleepStage};
-    use crate::session::Uuid;
+    use crate::session::{LiveMeasurement, Uuid};
     use crate::time::UnixSeconds;
 
     const SERVICE_A: Uuid = Uuid::short(0x55FF);
@@ -233,6 +285,128 @@ mod tests {
             characteristic,
             value: value.to_vec(),
         }
+    }
+
+    const LIVE_NOW_SECONDS: u32 = 1_795_928_400;
+    const HEART_RATE_PUSH: [u8; 9] = [0xF7, 0x03, 0x07, 0xEA, 0x0B, 0x1D, 0x0A, 0x1E, 0x48];
+
+    fn live_clock() -> UnixSeconds {
+        UnixSeconds(LIVE_NOW_SECONDS)
+    }
+
+    fn live_session(measurement: LiveMeasurement) -> Result<YcUteSession, UnsupportedMeasurement> {
+        let live = LiveSettings {
+            measurement,
+            clock: live_clock,
+        };
+        YcUteSession::live(CONFIG, live)
+    }
+
+    /// Plays the connect and the two feature reads of a heart rate session; the watch has not taken the clock.
+    fn session_awaiting_clock_ack() -> YcUteSession {
+        let mut session = live_session(LiveMeasurement::HeartRate).expect("heart rate streams");
+        let events = [
+            Event::Connected {
+                characteristics: vec![MAIN_WRITE, MAIN_NOTIFY, BULK_WRITE, BULK_NOTIFY],
+            },
+            read(MAIN_WRITE, &COMMAND_LISTS),
+            read(BULK_WRITE, &DATA_LISTS),
+        ];
+        for event in events {
+            session.handle(event).expect("the handshake goes through");
+        }
+        session
+    }
+
+    fn streaming_session() -> YcUteSession {
+        let mut session = session_awaiting_clock_ack();
+        session
+            .handle(notified(MAIN_NOTIFY, &[0xA3]))
+            .expect("the clock is taken");
+        session
+    }
+
+    #[test]
+    fn refuses_a_live_measurement_the_watch_cannot_push() {
+        assert_eq!(
+            live_session(LiveMeasurement::Stress).err(),
+            Some(UnsupportedMeasurement(LiveMeasurement::Stress))
+        );
+    }
+
+    #[test]
+    fn asks_for_nothing_once_the_clock_is_taken() {
+        let mut session = session_awaiting_clock_ack();
+
+        assert_eq!(
+            session.handle(notified(MAIN_NOTIFY, &[0xA3])).ok(),
+            Some(Progress::default())
+        );
+    }
+
+    #[test]
+    fn streams_a_heart_rate_the_watch_pushes() {
+        assert_eq!(
+            streaming_session()
+                .handle(notified(MAIN_NOTIFY, &HEART_RATE_PUSH))
+                .ok()
+                .map(|progress| progress.samples),
+            Some(vec![Sample {
+                start: live_clock(),
+                end: live_clock(),
+                measurement: Measurement::HeartRate { bpm: 72 }
+            }])
+        );
+    }
+
+    #[test]
+    fn keeps_streaming_after_a_push() {
+        assert_eq!(
+            streaming_session()
+                .handle(notified(MAIN_NOTIFY, &HEART_RATE_PUSH))
+                .ok()
+                .map(|progress| progress.finished),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn takes_no_push_before_the_clock_is_taken() {
+        let mut session = session_awaiting_clock_ack();
+
+        let _ = session.handle(notified(MAIN_NOTIFY, &HEART_RATE_PUSH));
+
+        assert_eq!(
+            session.handle(notified(MAIN_NOTIFY, &HEART_RATE_PUSH)).ok(),
+            Some(Progress::default())
+        );
+    }
+
+    #[test]
+    fn takes_no_resting_heart_rate_push_while_streaming() {
+        let resting = [0xF7, 0x05, 0x07, 0xEA, 0x0B, 0x1D, 0x07, 0x1E, 0x3A];
+
+        assert_eq!(
+            streaming_session()
+                .handle(notified(MAIN_NOTIFY, &resting))
+                .ok()
+                .map(|progress| progress.samples),
+            Some(Vec::new())
+        );
+    }
+
+    #[test]
+    fn takes_no_resting_heart_rate_push_before_the_clock_is_taken() {
+        let resting = [0xF7, 0x05, 0x07, 0xEA, 0x0B, 0x1D, 0x07, 0x1E, 0x3A];
+        let mut session = session_awaiting_clock_ack();
+
+        assert_eq!(
+            session
+                .handle(notified(MAIN_NOTIFY, &resting))
+                .ok()
+                .map(|progress| progress.samples),
+            Some(Vec::new())
+        );
     }
 
     #[test]

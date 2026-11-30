@@ -1,11 +1,16 @@
 use super::link::{Link, Outgoing, Replies, Reply, carries_replies, subscriptions};
+use super::live::LiveStream;
 use super::sync::{HealthSync, HistoryDays, StressSupport};
 use super::{
     BindOutcome, DeviceInfo, Error, FeatureCode, FunctionTable, ShortFrame, bind_request,
     decode_bind_result, decode_device_info, device_info_request, extended_function_table_request,
-    function_table_request, health_sync_end_request, set_time_request, set_v3_time_request,
+    function_table_request, health_sync_end_request, realtime_data_request, set_time_request,
+    set_v3_time_request,
 };
-use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError};
+use crate::session::{
+    Characteristic, Event, LiveSettings, Progress, Request, Session, SessionError,
+    UnsupportedMeasurement,
+};
 use crate::time::{LocalDateTime, UtcOffset};
 
 const REQUESTED_MTU: u16 = 247;
@@ -26,8 +31,15 @@ pub struct SessionConfig {
 /// health history and end the sync.
 pub struct TouchGuiSession {
     config: SessionConfig,
+    purpose: Purpose,
     replies: Replies,
     step: Step,
+}
+
+#[derive(Clone, Copy)]
+enum Purpose {
+    History,
+    Live(LiveStream),
 }
 
 enum Step {
@@ -38,6 +50,7 @@ enum Step {
     ReadingExtendedTable(Link, DeviceInfo),
     Binding(Link, DeviceInfo, StressSupport),
     Syncing(Link, HealthSync),
+    Polling(Link, LiveStream),
     Ending(Link),
     Finished,
 }
@@ -48,9 +61,19 @@ impl TouchGuiSession {
     pub fn new(config: SessionConfig) -> Self {
         TouchGuiSession {
             config,
+            purpose: Purpose::History,
             replies: Replies::default(),
             step: Step::AwaitingServices,
         }
+    }
+
+    /// Polls the watch once for today's steps or its current heart rate, after the same handshake and clock.
+    pub fn live(config: SessionConfig, live: LiveSettings) -> Result<Self, UnsupportedMeasurement> {
+        let purpose = Purpose::Live(LiveStream::new(live, config.offset)?);
+        Ok(TouchGuiSession {
+            purpose,
+            ..Self::new(config)
+        })
     }
 
     fn advance(&mut self, step: Step, event: Event) -> Advance {
@@ -82,6 +105,9 @@ impl TouchGuiSession {
     fn receive(&mut self, step: Step, notification: &[u8]) -> Advance {
         match (step, self.replies.push(notification)) {
             (Step::Syncing(link, sync), Some(reply)) => take_sync_reply(link, sync, &reply),
+            (Step::Polling(link, stream), Some(Reply::Short(frame))) => {
+                take_live_reply(link, stream, &frame)
+            }
             (step, Some(Reply::Short(frame))) => self.take_handshake_reply(step, &frame),
             (step, _) => unchanged(step),
         }
@@ -120,13 +146,21 @@ impl TouchGuiSession {
         outcome: BindOutcome,
     ) -> Advance {
         match outcome {
-            BindOutcome::Accepted => self.set_clock_then_sync(link, info, stress),
+            BindOutcome::Accepted => self.set_clock_then_continue(link, info, stress),
             BindOutcome::Refused { code } => Err(Error::BindRefused { code }.into()),
         }
     }
 
-    /// The clock takes no documented reply, so the health sync starts right after it.
-    fn set_clock_then_sync(&self, link: Link, info: DeviceInfo, stress: StressSupport) -> Advance {
+    /// The clock takes no documented reply, so the health sync, or the live poll, starts right after it.
+    fn set_clock_then_continue(
+        &self,
+        link: Link,
+        info: DeviceInfo,
+        stress: StressSupport,
+    ) -> Advance {
+        if let Purpose::Live(stream) = self.purpose {
+            return self.set_clock_then_poll(link, &info, stream);
+        }
         let sync = HealthSync::new(self.config.offset, self.config.history_days, stress);
         let mut requests = link.send(Outgoing::Short(self.set_time(&info)));
         requests.extend(
@@ -135,6 +169,12 @@ impl TouchGuiSession {
                 .flat_map(|start| link.send(start)),
         );
         Ok((Step::Syncing(link, sync), requesting(requests)))
+    }
+
+    fn set_clock_then_poll(&self, link: Link, info: &DeviceInfo, stream: LiveStream) -> Advance {
+        let mut requests = link.send(Outgoing::Short(self.set_time(info)));
+        requests.extend(link.send(Outgoing::Short(realtime_data_request())));
+        Ok((Step::Polling(link, stream), requesting(requests)))
     }
 
     fn set_time(&self, info: &DeviceInfo) -> Vec<u8> {
@@ -162,6 +202,17 @@ fn connect(characteristics: &[Characteristic]) -> Advance {
     let mut requests = subscriptions(characteristics);
     requests.push(Request::RequestMtu { mtu: REQUESTED_MTU });
     Ok((Step::ExchangingMtu(link), requesting(requests)))
+}
+
+fn take_live_reply(link: Link, stream: LiveStream, frame: &ShortFrame) -> Advance {
+    let Some(samples) = stream.take(frame)? else {
+        return unchanged(Step::Polling(link, stream));
+    };
+    let progress = Progress {
+        samples,
+        ..finished()
+    };
+    Ok((Step::Finished, progress))
 }
 
 fn take_sync_reply(link: Link, mut sync: HealthSync, reply: &Reply) -> Advance {
@@ -232,7 +283,7 @@ fn finished() -> Progress {
 mod tests {
     use super::*;
     use crate::readings::{Measurement, Sample, SleepStage};
-    use crate::session::Uuid;
+    use crate::session::{LiveMeasurement, Uuid};
     use crate::time::UnixSeconds;
 
     const MAIN_SERVICE: Uuid = Uuid::short(0x27F0);
@@ -321,6 +372,125 @@ mod tests {
         let _ = session.handle(notified(device_info));
         let _ = session.handle(notified(&FUNCTION_TABLE_V2));
         session
+    }
+
+    const LIVE_NOW_SECONDS: u32 = 1_795_928_400;
+    const LOCAL_MIDNIGHT_SECONDS: u32 = 1_795_890_600;
+    const REALTIME_DATA_REQUEST: [u8; 2] = [0x02, 0xA0];
+    const REALTIME_DATA_REPLY: [u8; 19] = [
+        0x02, 0xA0, 0xE1, 0x10, 0x00, 0x00, 0x20, 0x03, 0x00, 0x00, 0x30, 0x02, 0x00, 0x00, 0x58,
+        0x02, 0x00, 0x00, 0x48,
+    ];
+    const REALTIME_DATA_REPLY_WITHOUT_HEART_RATE: [u8; 19] = [
+        0x02, 0xA0, 0xE1, 0x10, 0x00, 0x00, 0x20, 0x03, 0x00, 0x00, 0x30, 0x02, 0x00, 0x00, 0x58,
+        0x02, 0x00, 0x00, 0x00,
+    ];
+
+    fn live_clock() -> UnixSeconds {
+        UnixSeconds(LIVE_NOW_SECONDS)
+    }
+
+    fn live_session(
+        measurement: LiveMeasurement,
+    ) -> Result<TouchGuiSession, UnsupportedMeasurement> {
+        let live = LiveSettings {
+            measurement,
+            clock: live_clock,
+        };
+        TouchGuiSession::live(CONFIG, live)
+    }
+
+    /// Plays the handshake up to the watch accepting the bind; hands back the session and what that asked for.
+    fn bound_live_session(measurement: LiveMeasurement) -> (TouchGuiSession, Progress) {
+        let mut session = live_session(measurement).expect("a supported measurement");
+        let connected = Event::Connected {
+            characteristics: vec![SYNC_WRITE, COMMANDS_WRITE, NOTIFY],
+        };
+        let mut progress = session.handle(connected).expect("the watch is connected");
+        for event in [
+            Event::MtuChanged { mtu: 247 },
+            notified(&V3_DEVICE_INFO),
+            notified(&FUNCTION_TABLE_V2),
+            notified(&BIND_ACCEPTED),
+        ] {
+            progress = session.handle(event).expect("the handshake goes through");
+        }
+        (session, progress)
+    }
+
+    fn live_progress_after_poll(measurement: LiveMeasurement, poll_reply: &[u8]) -> Progress {
+        let (mut session, _) = bound_live_session(measurement);
+        session
+            .handle(notified(poll_reply))
+            .expect("the reply is taken")
+    }
+
+    fn live_sample(start: u32, measurement: Measurement) -> Sample {
+        Sample {
+            start: UnixSeconds(start),
+            end: UnixSeconds(LIVE_NOW_SECONDS),
+            measurement,
+        }
+    }
+
+    #[test]
+    fn refuses_a_live_measurement_the_watch_cannot_stream() {
+        assert_eq!(
+            live_session(LiveMeasurement::Stress).err(),
+            Some(UnsupportedMeasurement(LiveMeasurement::Stress))
+        );
+    }
+
+    #[test]
+    fn sets_the_clock_then_polls_the_realtime_data_once_bound() {
+        assert_eq!(
+            bound_live_session(LiveMeasurement::HeartRate).1.requests,
+            vec![command(&SET_V3_TIME), command(&REALTIME_DATA_REQUEST)]
+        );
+    }
+
+    #[test]
+    fn streams_the_current_heart_rate_when_the_poll_is_answered() {
+        assert_eq!(
+            live_progress_after_poll(LiveMeasurement::HeartRate, &REALTIME_DATA_REPLY).samples,
+            vec![live_sample(
+                LIVE_NOW_SECONDS,
+                Measurement::HeartRate { bpm: 72 }
+            )]
+        );
+    }
+
+    #[test]
+    fn skips_a_zero_heart_rate() {
+        assert_eq!(
+            live_progress_after_poll(
+                LiveMeasurement::HeartRate,
+                &REALTIME_DATA_REPLY_WITHOUT_HEART_RATE
+            )
+            .samples,
+            Vec::new()
+        );
+    }
+
+    #[test]
+    fn counts_the_steps_from_local_midnight_to_now() {
+        assert_eq!(
+            live_progress_after_poll(LiveMeasurement::Activity, &REALTIME_DATA_REPLY).samples,
+            vec![live_sample(
+                LOCAL_MIDNIGHT_SECONDS,
+                Measurement::StepCount(4321)
+            )]
+        );
+    }
+
+    #[test]
+    fn finishes_when_the_poll_is_answered() {
+        assert!(live_progress_after_poll(LiveMeasurement::Activity, &REALTIME_DATA_REPLY).finished);
+    }
+
+    #[test]
+    fn keeps_waiting_when_the_watch_answers_something_else() {
+        assert!(!live_progress_after_poll(LiveMeasurement::Activity, &BIND_ACCEPTED).finished);
     }
 
     #[test]

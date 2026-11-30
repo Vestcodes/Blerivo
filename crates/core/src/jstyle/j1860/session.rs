@@ -1,7 +1,14 @@
 use super::commands::{SET_TIME, get_device_time_command, set_time_command};
+use super::live::{
+    REALTIME_DATA, decode_realtime_heart_rate, start_heart_rate_command, stop_realtime_command,
+};
 use super::sync::{HistorySync, Next, PhoneClock};
 use crate::jstyle::{Error, is_reply_to};
-use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError, Uuid};
+use crate::readings::{Measurement, Sample};
+use crate::session::{
+    Characteristic, Clock, Event, LiveMeasurement, LiveSettings, Progress, Request, Session,
+    SessionError, UnsupportedMeasurement, Uuid,
+};
 use crate::time::{LocalDateTime, UtcOffset};
 
 const COMMANDS: u16 = 0xFFF6;
@@ -28,15 +35,26 @@ impl SessionConfig {
 }
 
 /// One J-Style 1860 history sync: turn on FFF7, raise the MTU, read and set the clock, then pull the history.
+/// A live session sets the clock the same way, then streams heart rate instead.
 pub struct J1860Session {
     config: SessionConfig,
+    purpose: Purpose,
     step: Step,
+}
+
+#[derive(Clone, Copy)]
+enum Purpose {
+    History,
+    LiveHeartRate(Clock),
 }
 
 enum Step {
     AwaitingServices,
     SettingClock(Link),
     Syncing(Link, HistorySync),
+    Streaming(Link, Clock),
+    /// Waits until the stop frame is written; the watch does not answer it.
+    Closing,
     Finished,
 }
 
@@ -46,8 +64,20 @@ impl J1860Session {
     pub fn new(config: SessionConfig) -> Self {
         J1860Session {
             config,
+            purpose: Purpose::History,
             step: Step::AwaitingServices,
         }
+    }
+
+    /// Streams heart rate until stopped; the other measurements have no settled bytes.
+    pub fn live(config: SessionConfig, live: LiveSettings) -> Result<Self, UnsupportedMeasurement> {
+        if live.measurement != LiveMeasurement::HeartRate {
+            return Err(UnsupportedMeasurement(live.measurement));
+        }
+        Ok(J1860Session {
+            purpose: Purpose::LiveHeartRate(live.clock),
+            ..Self::new(config)
+        })
     }
 
     fn advance(&self, step: Step, event: Event) -> Advance {
@@ -63,6 +93,7 @@ impl J1860Session {
                     value,
                 },
             ) if is(characteristic, REPLIES) => self.take_reply(step, &value),
+            (Step::Closing, Event::Written(_)) => Ok((Step::Finished, finished())),
             (step, _) => unchanged(step),
         }
     }
@@ -88,9 +119,22 @@ impl J1860Session {
     /// The device-time reply and anything else no step waits for leave the step as it is.
     fn take_reply(&self, step: Step, reply: &[u8]) -> Advance {
         match step {
-            Step::SettingClock(link) if is_reply_to(reply, SET_TIME) => self.start_history(link),
+            Step::SettingClock(link) if is_reply_to(reply, SET_TIME) => self.after_clock(link),
+            Step::Streaming(link, clock) if is_reply_to(reply, REALTIME_DATA) => {
+                take_heart_rate(link, clock, reply)
+            }
             Step::Syncing(link, history) => take_history(link, history, reply),
             step => unchanged(step),
+        }
+    }
+
+    fn after_clock(&self, link: Link) -> Advance {
+        match self.purpose {
+            Purpose::History => self.start_history(link),
+            Purpose::LiveHeartRate(clock) => Ok((
+                Step::Streaming(link, clock),
+                requesting(vec![link.send(start_heart_rate_command())]),
+            )),
         }
     }
 
@@ -108,6 +152,33 @@ impl Session for J1860Session {
         self.step = step;
         Ok(progress)
     }
+
+    /// A heart rate measurement closes once the stop frame is written; the watch answers none.
+    fn stop(&mut self) -> Result<Progress, SessionError> {
+        let Step::Streaming(link, _) = std::mem::replace(&mut self.step, Step::Finished) else {
+            return Ok(finished());
+        };
+        self.step = Step::Closing;
+        Ok(requesting(vec![link.send(stop_realtime_command())]))
+    }
+}
+
+fn take_heart_rate(link: Link, clock: Clock, reply: &[u8]) -> Advance {
+    let bpm = decode_realtime_heart_rate(reply)?;
+    let now = clock();
+    let samples = (bpm != 0)
+        .then_some(Sample {
+            start: now,
+            end: now,
+            measurement: Measurement::HeartRate { bpm },
+        })
+        .into_iter()
+        .collect();
+    let progress = Progress {
+        samples,
+        ..Progress::default()
+    };
+    Ok((Step::Streaming(link, clock), progress))
 }
 
 fn take_history(link: Link, mut history: HistorySync, notification: &[u8]) -> Advance {
@@ -178,7 +249,7 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::readings::{Measurement, Sample, SleepStage};
+    use crate::readings::SleepStage;
     use crate::time::UnixSeconds;
 
     const SERVICE: Uuid = Uuid::short(0xFFF0);
@@ -249,6 +320,133 @@ mod tests {
         result
             .err()
             .and_then(|error| error.downcast_ref::<Error>().cloned())
+    }
+
+    const LIVE_NOW_SECONDS: u32 = 1_795_928_400;
+    const START_REALTIME_WITH_HEART_RATE: [u8; 16] = [
+        0x09, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x0B,
+    ];
+    const STOP_REALTIME: [u8; 16] = [
+        0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x09,
+    ];
+    const REALTIME_PUSH: [u8; 23] = [
+        0x09, 0xE1, 0x10, 0x00, 0x00, 0x20, 0x03, 0x00, 0x00, 0x30, 0x02, 0x00, 0x00, 0x58, 0x02,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x48, 0x01,
+    ];
+    const REALTIME_PUSH_WITHOUT_HEART_RATE: [u8; 23] = [
+        0x09, 0xE1, 0x10, 0x00, 0x00, 0x20, 0x03, 0x00, 0x00, 0x30, 0x02, 0x00, 0x00, 0x58, 0x02,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+    ];
+
+    fn live_clock() -> UnixSeconds {
+        UnixSeconds(LIVE_NOW_SECONDS)
+    }
+
+    fn live_session(measurement: LiveMeasurement) -> Result<J1860Session, UnsupportedMeasurement> {
+        let live = LiveSettings {
+            measurement,
+            clock: live_clock,
+        };
+        J1860Session::live(INDIA_EVENING, live)
+    }
+
+    /// Plays the connect and the watch taking the clock; hands back the session and what that asked for.
+    fn live_after_clock() -> (J1860Session, Progress) {
+        let mut session = live_session(LiveMeasurement::HeartRate).expect("heart rate streams");
+        let _ = session.handle(connected());
+        let progress = session
+            .handle(reply(&SET_TIME_REPLY))
+            .expect("the clock is taken");
+        (session, progress)
+    }
+
+    fn streaming() -> J1860Session {
+        live_after_clock().0
+    }
+
+    #[test]
+    fn refuses_a_live_measurement_the_watch_cannot_stream() {
+        assert_eq!(
+            live_session(LiveMeasurement::Activity).err(),
+            Some(UnsupportedMeasurement(LiveMeasurement::Activity))
+        );
+    }
+
+    #[test]
+    fn starts_the_realtime_pushes_with_the_heart_rate_flag_once_the_clock_is_taken() {
+        assert_eq!(
+            live_after_clock().1.requests,
+            vec![write(&START_REALTIME_WITH_HEART_RATE)]
+        );
+    }
+
+    #[test]
+    fn streams_the_heart_rate_of_a_realtime_push() {
+        assert_eq!(
+            streaming()
+                .handle(reply(&REALTIME_PUSH))
+                .ok()
+                .map(|progress| progress.samples),
+            Some(vec![Sample {
+                start: live_clock(),
+                end: live_clock(),
+                measurement: Measurement::HeartRate { bpm: 72 }
+            }])
+        );
+    }
+
+    #[test]
+    fn skips_a_zero_heart_rate() {
+        assert_eq!(
+            streaming()
+                .handle(reply(&REALTIME_PUSH_WITHOUT_HEART_RATE))
+                .ok()
+                .map(|progress| progress.samples),
+            Some(Vec::new())
+        );
+    }
+
+    #[test]
+    fn keeps_streaming_after_a_push() {
+        assert_eq!(
+            streaming()
+                .handle(reply(&REALTIME_PUSH))
+                .ok()
+                .map(|progress| progress.finished),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn stops_the_realtime_pushes() {
+        assert_eq!(
+            streaming().stop().ok().map(|progress| progress.requests),
+            Some(vec![write(&STOP_REALTIME)])
+        );
+    }
+
+    #[test]
+    fn stays_open_until_the_stop_is_written() {
+        assert_eq!(
+            streaming().stop().ok().map(|progress| progress.finished),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn finishes_once_the_stop_is_written() {
+        let mut session = streaming();
+        let _ = session.stop();
+
+        assert_eq!(
+            session
+                .handle(Event::Written(FFF6))
+                .ok()
+                .map(|progress| progress.finished),
+            Some(true)
+        );
     }
 
     #[test]

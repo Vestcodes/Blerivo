@@ -17,9 +17,16 @@ Found in Noise Evolve 2, ColorFit Pulse 2 and similar Noise watches. Brand names
 - SpO2
 - Stress
 
+## What it streams
+
+- Heart rate
+- Steps
+
 ## How a sync runs
 
 Exchange the MTU, read the device info and feature table, bind, set the clock, then pull the health history and end the sync. The watch hands over today's heart rate, steps and sleep, then each stored day of heart rate, steps and sleep, then SpO2, then stress.
+
+A live session exchanges the MTU, reads the device info and feature table, binds and sets the clock the same way, then polls the real-time data once and finishes on the answer, which carries today's steps and the current heart rate. It starts no timer: the facts state no poll interval.
 
 ## Constructor
 
@@ -36,5 +43,8 @@ It takes only `settings` and `saved_state`.
 - The resting heart rate is the one in a heart rate day's header and covers that whole day. A value of 0 is read as none.
 - Stress is read only when the function table lists the stress sync and the watch holds stress records. Scores run 1 to 100; 0 is read as no value and anything above 100 is skipped.
 - The sync reads at most the stored days the configuration allows for each type.
+- Live steps cover the local day from midnight to now, the span the facts give as today's totals. Live heart rate skips 0, which no watch reports as a reading; the facts state no range for it.
+- The real-time reply also holds calories, distance and active time. The facts state no units for them, so live mode does not emit them.
+- Live mode streams no other measurement.
 
 No platform limits are documented yet.

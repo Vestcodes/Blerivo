@@ -19,6 +19,7 @@ pub enum Error {
     BindRefused,
     HealthReplyOutOfStep,
     HealthSyncAborted { status: u8 },
+    TimeOutOfRange,
 }
 
 impl fmt::Display for Error {
@@ -91,6 +92,7 @@ impl fmt::Display for Error {
                     "watch aborted the health transfer with status {status}"
                 )
             }
+            Error::TimeOutOfRange => write!(formatter, "time does not fit unsigned 32-bit seconds"),
         }
     }
 }
