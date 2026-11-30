@@ -89,12 +89,12 @@ export const platforms: Platform[] = [
   {
     name: 'Noise_Wear',
     foundIn: 'watches on Noise’s own protocol',
-    syncs: ['Steps', 'Distance', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Sleep'],
+    syncs: ['Steps', 'Distance', 'Energy burned (kind not stated)', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Sleep'],
   },
   {
     name: 'Ryeex',
     foundIn: 'NoiseFit’s Ryeex Wear watches',
-    syncs: ['Steps', 'Distance', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Sleep'],
+    syncs: ['Steps', 'Distance', 'Energy burned (kind not stated)', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Sleep'],
     note: `A first bind ${iosCannotReadAddress}.`,
   },
   {
