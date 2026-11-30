@@ -24,9 +24,6 @@ Found in many boAt watches, over the Nordic UART service. Brand names describe c
 - Heart rate
 - Blood pressure
 - Skin temperature
-- Steps
-- Distance
-- Active energy
 
 ## How a sync runs
 
@@ -34,7 +31,7 @@ Exchange the MTU, read and set the clock, announce the phone, then pull the hist
 
 A live session runs the same steps up to the phone type, then switches on the channel the measurement names. Heart
 rate and blood pressure come from the watch's live vitals frames, skin temperature from the temperature control's
-own reply, and activity from the live step updates. Every reading is dated by the clock. Stopping sends the control's
+own reply. Every reading is dated by the clock. Stopping sends the control's
 stop and finishes once the watch answers it.
 
 ## Constructor
@@ -71,10 +68,8 @@ Besides `settings` and `saved_state`:
 - Live skin temperature is the temperature control's reply in tenths of a degree, dated by the clock instead of the
   watch's own timestamp. The facts do not say when the watch ends the measurement, so the session keeps streaming
   until stopped, and they do not describe the stop's reply, so any reply to the control finishes it.
-- Live activity is taken as the day's running totals, from local midnight to now: the facts call the update a step
-  counter and give no span. Distance is metres cut to a whole metre and energy is kcal taken as activity energy, as in
-  the history. They arrive only in the 16-byte update, and a zero is skipped. An update of 70000 steps or more is
-  dropped, as the vendor's parser does.
+- Live activity is not streamed. The facts call the live step update a step counter and never say what span it
+  covers, unlike the day's totals reply, which says so far today, so its span is not settled.
 - Live stress, SpO2, heart-rate variability and ECG are not streamed. The live vitals frame has a stress byte with no
   scale or unit, SpO2 has no live message beyond the latest stored value, and the facts have no live message for
   the rest. The vitals frame's fourth byte is not read.

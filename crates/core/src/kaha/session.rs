@@ -1,6 +1,6 @@
 use super::Error;
 use super::frame::{Frame, FrameReceiver};
-use super::live::{LiveChannel, LiveMoment};
+use super::live::LiveChannel;
 use super::sync::{History, HistoryDays, HistorySync, PhoneClock};
 use super::system::{
     check_ack, get_device_time_command, is_clock_ack, is_device_time, is_phone_type_ack,
@@ -94,7 +94,7 @@ impl KahaSession {
         }
     }
 
-    /// Streams heart rate, blood pressure, skin temperature or the day's activity totals until stopped.
+    /// Streams heart rate, blood pressure or skin temperature until stopped.
     pub fn live(config: SessionConfig, live: LiveSettings) -> Result<Self, UnsupportedMeasurement> {
         let stream = LiveStream {
             channel: LiveChannel::try_from(live.measurement)?,
@@ -202,12 +202,8 @@ impl KahaSession {
             check_ack(frame)?;
             return unchanged(Step::Streaming(link, stream));
         }
-        let moment = LiveMoment {
-            now: (stream.clock)(),
-            offset: self.config.offset,
-        };
         let progress = Progress {
-            samples: stream.channel.samples(frame, moment)?,
+            samples: stream.channel.samples(frame, (stream.clock)())?,
             ..Progress::default()
         };
         Ok((Step::Streaming(link, stream), progress))
@@ -837,11 +833,6 @@ mod tests {
     const LIVE_VITALS: [u8; 9] = [0x06, 0x80, 0x09, 0x00, 0x48, 0x50, 0x78, 0x00, 0x00];
     const TEMPERATURE_REPLY: [u8; 10] =
         [0x81, 0x1B, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5F, 0x01];
-    const LIVE_STEPS: [u8; 16] = [
-        0x06, 0x81, 0x10, 0x00, 0xD2, 0x04, 0x00, 0x00, 0x00, 0x00, 0x61, 0x44, 0x00, 0x00, 0x49,
-        0x42,
-    ];
-
     fn session_clock() -> UnixSeconds {
         UnixSeconds(1_796_000_000)
     }
@@ -944,34 +935,6 @@ mod tests {
                 end: session_clock(),
                 measurement: Measurement::SkinTemperature { deci_celsius: 351 },
             }])
-        );
-    }
-
-    #[test]
-    fn gives_the_day_totals_from_local_midnight_to_now() {
-        let samples = streaming(LiveMeasurement::Activity)
-            .and_then(|mut session| session.handle(notified(&LIVE_STEPS)))
-            .map(|progress| progress.samples);
-
-        assert_eq!(
-            samples.ok(),
-            Some(vec![
-                Sample {
-                    start: UnixSeconds(1_795_977_000),
-                    end: session_clock(),
-                    measurement: Measurement::StepCount(1_234),
-                },
-                Sample {
-                    start: UnixSeconds(1_795_977_000),
-                    end: session_clock(),
-                    measurement: Measurement::Distance { meters: 900 },
-                },
-                Sample {
-                    start: UnixSeconds(1_795_977_000),
-                    end: session_clock(),
-                    measurement: Measurement::ActiveEnergy { joules: 210_246 },
-                },
-            ])
         );
     }
 

@@ -19,7 +19,7 @@ export const platforms: Platform[] = [
     name: 'KaHa',
     foundIn: 'many boAt watches',
     syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'Blood pressure', 'Skin temperature', 'SpO2', 'Stress', 'Heart-rate variability'],
-    streams: ['Heart rate', 'Blood pressure', 'Skin temperature', 'Steps', 'Distance', 'Active energy'],
+    streams: ['Heart rate', 'Blood pressure', 'Skin temperature'],
   },
   {
     name: 'SMA',
