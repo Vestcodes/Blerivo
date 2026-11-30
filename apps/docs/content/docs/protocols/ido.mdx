@@ -1,6 +1,6 @@
 ---
 title: IDO V3
-description: Syncs SpO2, stress, sleep, steps, distance, active energy, blood pressure, heart rate and resting heart rate.
+description: Syncs SpO2, stress, sleep, steps, distance, active energy, skin temperature, blood pressure, respiratory rate, heart rate and resting heart rate.
 type: reference
 ---
 
@@ -14,7 +14,9 @@ Found in Noise ColorFit Pro watches, NoiseFit Assist and boAt ProGear. Brand nam
 - Steps
 - Distance
 - Active energy
+- Skin temperature
 - Blood pressure
+- Respiratory rate
 - Heart rate
 - Resting heart rate
 
@@ -39,5 +41,6 @@ It takes only `settings` and `saved_state`.
 - A stress of 0 means no value and is skipped, as is a stress above 100.
 - The resting heart rate covers the whole local day of its record; 0 is skipped.
 - Distance and active energy come from each 15-minute item of the daily activity record, in metres and joules, over the same intervals as the steps. The vendor app reads them as metres and kilocalories. The rest calories are not emitted. A daily record in the newer 0x10 layout yields no readings.
-- Respiratory rate is not synced: the vendor does not state the unit of its times.
-- HRV and temperature are not synced yet.
+- Temperature is sent in tenths of a degree Celsius and its item offsets count seconds or minutes as the record says; both come from IDO's published SDK docs for [temperature](https://idoosmart.github.io/Flutter_GitBook/en/doc/BaseProtocolEvtExecDoc/IDOV3HealthSyncEvt/IDOV3HealthSyncTemperature.html). A temperature of 0 is padding and is skipped.
+- Respiratory rate times are seconds from midnight, per IDO's published SDK docs for [respiratory rate](https://idoosmart.github.io/Flutter_GitBook/en/doc/BaseProtocolEvtExecDoc/IDOV3HealthSyncEvt/IDOV3HealthSyncRespirRate.html). The docs name the value a respiratory rate without a unit, so it is read as breaths per minute and only values from 4 to 60 are kept.
+- HRV is not synced yet.
