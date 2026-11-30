@@ -27,15 +27,15 @@ shape, but do not read millivolts from it.
 ## Which watches send them
 
 - [Moyoung V2](/protocols/moyoung): the last stored ECG, on watches with FEE8, when the app passes the watch's ECG
-  chip, TYHX or TI, as `ecg_front_end`.
-- [FitCloud](/protocols/fitcloud): every stored ECG, on watches with ECG.
-- [ZH Apricot](/protocols/zh-apricot): every stored ECG the watch lists.
+  chip, TYHX or TI, as `ecg_front_end`; and live ECG.
+- [FitCloud](/protocols/fitcloud): every stored ECG, on watches with ECG; and live ECG.
+- [ZH Apricot](/protocols/zh-apricot): every stored ECG the watch lists; and live ECG.
+- [ZH Berry](/protocols/zh-berry): live ECG only.
 
-## What is not read
+## Live ECG
 
-- Live ECG measurements, which the user starts on the watch or in an app, are not supported.
-- ZH Berry watches are not read: their sample rate is not settled.
-
+In [live mode](/concepts/sessions#live-mode) with `Ecg`, a recording arrives in pieces. Every piece is an
+`EcgRecording` with the recording's `start`; append each piece's `raw_samples` to the ones before.
 
 ## See also
 
