@@ -61,8 +61,7 @@ settled for that watch; see [ECG recordings](/concepts/ecg-recordings).
 
 ## Moyoung's ECG chip
 
-`WatchSession.moyoung` takes the watch's ECG chip as its fourth argument, as the vendor's model catalog names it.
-Without it, the stored ECG is not read.
+`WatchSession.moyoung` takes the watch's ECG chip as its fourth argument. Without it, the stored ECG is not read.
 
 ```ts title="sync.ts"
 import { MoyoungEcgFrontEnd, WatchSession } from 'react-native-blerivo';
@@ -70,7 +69,7 @@ import { MoyoungEcgFrontEnd, WatchSession } from 'react-native-blerivo';
 const session = WatchSession.moyoung(settings, savedState, functionBits, MoyoungEcgFrontEnd.Ti);
 ```
 
-Use `MoyoungEcgFrontEnd.Tyhx` for catalog value 1 and `MoyoungEcgFrontEnd.Ti` for 2.
+Use `MoyoungEcgFrontEnd.Tyhx` for a TYHX chip and `MoyoungEcgFrontEnd.Ti` for a TI chip.
 
 <Callout type="info" title="Stub">
 A guide that wires the session to a React Native Bluetooth library is still to be written.

@@ -63,8 +63,7 @@ for that watch; see [ECG recordings](/concepts/ecg-recordings).
 
 ## Moyoung's ECG chip
 
-`WatchSession.moyoung` takes `ecgFrontEnd`, the watch's ECG chip as the vendor's model catalog names it. Without
-it, the stored ECG is not read.
+`WatchSession.moyoung` takes `ecgFrontEnd`, the watch's ECG chip. Without it, the stored ECG is not read.
 
 ```dart title="lib/sync.dart"
 final session = WatchSession.moyoung(
@@ -75,7 +74,7 @@ final session = WatchSession.moyoung(
 );
 ```
 
-Use `MoyoungEcgFrontEnd.tyhx` for catalog value 1 and `MoyoungEcgFrontEnd.ti` for 2.
+Use `MoyoungEcgFrontEnd.tyhx` for a TYHX chip and `MoyoungEcgFrontEnd.ti` for a TI chip.
 
 <Callout type="info" title="Stub">
 A guide that wires the session to a Flutter Bluetooth plugin is still to be written.
