@@ -77,12 +77,13 @@ Besides `settings` and `saved_state`:
   a TYHX value above 2,147,483,647 is kept as 2,147,483,647.
 - Every sync hands over the watch's last stored ECG again, so keep one recording per start time.
 - A watch that sends no stored ECG within 5 s gets none, and the sync goes on.
-- Live heart rate streams the dynamic heart rate and skips a rate outside 40 to 200. The single heart rate (0x6D) and
+- Live heart rate streams the dynamic heart rate and skips a zero. The single heart rate (0x6D) and
   the standard heart-rate characteristic (2A37) are not used, since both show up during any heart-rate measurement
   and would repeat the dynamic stream. A two-byte 0x68 reply ending in 01 is a workout update and is skipped.
-- Live SpO2 keeps only 90 to 100 and live temperature only 30 to 45 °C, as the history does. A live stress keeps only
-  1 to 99 and a live heart-rate variability only 1 to 249 ms. A result outside the range is
-  no reading, so the session keeps waiting until it is stopped.
+- The facts give no valid range for a live heart rate or SpO2, so both keep every value but zero; the history's
+  narrower ranges belong to other replies. Live temperature keeps only 30 to 45 °C, a live stress only 1 to 99 and a
+  live heart-rate variability only 1 to 249 ms. A result outside its range is no reading, so the session keeps waiting
+  until it is stopped.
 - Live blood pressure reads only a three-byte 0x69 reply and skips a pressure with a zero. The facts do not say
   how long a spot measurement runs or whether the watch ends it without a result, so stop it from your own timeout.
 - The facts do not describe a reply to any stop, so a live session ends as soon as it sends the stop.
