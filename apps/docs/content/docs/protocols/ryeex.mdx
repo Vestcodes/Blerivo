@@ -40,6 +40,6 @@ Besides `settings` and `saved_state`:
 - Calories are small calories, which the sync converts to joules over the same intervals as the steps. They arrive as
   `EnergyBurned`, not `ActiveEnergy`, because the vendor does not say whether the energy is active or total. An
   interval with 0 is skipped.
-- Temperature is not synced: the facts say the scale of the temperature items is not in the vendor code and give only
+- Temperature is not synced: the facts say the scale of the temperature items is unknown and give only
   an inferred one.
 - A first bind needs the watch's 6-byte Bluetooth address, which iOS cannot read. Later logins use the saved state instead.
