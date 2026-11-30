@@ -49,9 +49,8 @@ const RECORD_REQUESTS: [fn() -> Vec<u8>; 3] = [
     blood_pressure_records_request,
     spo2_records_request,
 ];
-/// The vendor queue's watchdog drops a frame left unanswered for 5 s; a watch with no stored ECG may never answer.
-const STORED_ECG_TIMEOUT_MS: u32 = 5_000;
-const STORED_ECG_TIMER: TimerId = TimerId(1);
+/// The vendor queue's watchdog drops a frame left unanswered for 5 s; a watch may never answer an optional query.
+const REPLY_TIMEOUT_MS: u32 = 5_000;
 const DAY_IN_RANGE: &str = "history days stay within the seven the watch keeps";
 const PART_IN_RANGE: &str = "part indexes stay within their series";
 
@@ -106,6 +105,8 @@ impl PhoneClock {
 pub(super) struct HistorySync {
     plan: Plan,
     fetch: Fetch,
+    /// Counts the steps passed, so the timer of an earlier step is told apart from the current one.
+    steps_passed: u32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -182,6 +183,7 @@ impl HistorySync {
                 stored_ecg,
             },
             fetch: Fetch::LastNight,
+            steps_passed: 0,
         }
     }
 
@@ -202,7 +204,7 @@ impl HistorySync {
                 Ok(None)
             }
             Taken::Answered { samples, next } => {
-                self.fetch = next;
+                self.pass_to(next);
                 Ok(Some(Progress {
                     samples,
                     ..Progress::default()
@@ -212,7 +214,7 @@ impl HistorySync {
                 ecg_recordings,
                 next,
             } => {
-                self.fetch = next;
+                self.pass_to(next);
                 Ok(Some(Progress {
                     ecg_recordings,
                     ..Progress::default()
@@ -221,25 +223,32 @@ impl HistorySync {
         }
     }
 
-    /// The stored ECG request starts a timer, as nothing may answer it.
+    fn pass_to(&mut self, next: Fetch) {
+        self.fetch = next;
+        self.steps_passed += 1;
+    }
+
+    /// Every request starts a timer, as a watch may never answer it.
     pub(super) fn timer(&self) -> Option<Request> {
-        matches!(self.fetch, Fetch::StoredEcg { .. }).then_some(Request::StartTimer {
-            id: STORED_ECG_TIMER,
-            milliseconds: STORED_ECG_TIMEOUT_MS,
+        (!self.is_done()).then_some(Request::StartTimer {
+            id: TimerId(self.steps_passed),
+            milliseconds: REPLY_TIMEOUT_MS,
         })
     }
 
-    /// Ends the stored ECG with no recording when its timer fires before any of its data; any other timer is stale.
+    /// Moves on from a step its watch left unanswered; the timer of an earlier step is stale.
     pub(super) fn time_out(&mut self, timer: TimerId) -> Option<Progress> {
-        let is_unanswered_ecg = matches!(
-            &self.fetch,
-            Fetch::StoredEcg { raw_samples, .. } if raw_samples.is_empty()
-        );
-        if timer != STORED_ECG_TIMER || !is_unanswered_ecg {
+        if timer != TimerId(self.steps_passed) || self.is_done() || self.is_receiving_stored_ecg() {
             return None;
         }
-        self.fetch = after_stored_ecg();
+        let silent = std::mem::replace(&mut self.fetch, Fetch::Done);
+        self.pass_to(silent.after_silence(self.plan));
         Some(Progress::default())
+    }
+
+    /// A stored ECG whose samples began to arrive is waiting only for its 0x6F reply.
+    fn is_receiving_stored_ecg(&self) -> bool {
+        matches!(&self.fetch, Fetch::StoredEcg { raw_samples, .. } if !raw_samples.is_empty())
     }
 
     /// Keeps the samples of an FEE7 or FEE8 notification while the stored ECG is on its way; drops them otherwise.
@@ -322,6 +331,24 @@ impl Fetch {
                 frames(vec![scheduled_temperature_query(next_index(parts))])
             }
             Fetch::Done => Vec::new(),
+        }
+    }
+
+    /// The step after one the watch never answered; a series cut short gives up its remaining parts.
+    fn after_silence(self, plan: Plan) -> Fetch {
+        match self {
+            Fetch::LastNight => plan.after_night(TODAY),
+            Fetch::EarlierNight(days_ago) => plan.after_night(days_ago),
+            Fetch::DayTotals(days_ago) => plan.after_day_totals(days_ago),
+            Fetch::ScheduledHeartRate { .. } => Fetch::HeartRateRing(Vec::new()),
+            Fetch::HeartRateRing(_) => plan.after_heart_rate_ring(),
+            Fetch::StoredEcg { .. } => after_stored_ecg(),
+            Fetch::HalfHourSteps(_) => Fetch::Records(0),
+            Fetch::Records(position) => after_record(position),
+            Fetch::HrvSupport | Fetch::HrvRecords => Fetch::Stress,
+            Fetch::Stress => Fetch::BreathRate,
+            Fetch::BreathRate => Fetch::TemperatureState,
+            Fetch::TemperatureState | Fetch::ScheduledTemperature(_) | Fetch::Done => Fetch::Done,
         }
     }
 
@@ -493,16 +520,19 @@ fn take_records(position: usize, reply: &Frame, plan: Plan) -> Result<Taken, Ses
     let Some(records) = read_reply(vec![records_query(position)], reply)? else {
         return Ok(Taken::Unanswered(Fetch::Records(position)));
     };
+    Ok(Taken::Answered {
+        samples: records.samples(plan.clock.offset)?,
+        next: after_record(position),
+    })
+}
+
+fn after_record(position: usize) -> Fetch {
     let next_position = position + 1;
-    let next = if next_position < RECORD_REQUESTS.len() {
+    if next_position < RECORD_REQUESTS.len() {
         Fetch::Records(next_position)
     } else {
         Fetch::HrvSupport
-    };
-    Ok(Taken::Answered {
-        samples: records.samples(plan.clock.offset)?,
-        next,
-    })
+    }
 }
 
 /// The vendor app asks whether the watch measures HRV before it reads any.
@@ -1057,7 +1087,7 @@ mod tests {
         assert_eq!(
             stored_ecg_on_its_way().timer(),
             Some(Request::StartTimer {
-                id: TimerId(1),
+                id: TimerId(0),
                 milliseconds: 5_000,
             })
         );
@@ -1067,13 +1097,13 @@ mod tests {
     fn ends_the_stored_ecg_without_a_recording_when_its_timer_fires_first() {
         let mut sync = stored_ecg_on_its_way();
 
-        assert_eq!(sync.time_out(TimerId(1)), Some(Progress::default()));
+        assert_eq!(sync.time_out(TimerId(0)), Some(Progress::default()));
     }
 
     #[test]
     fn asks_for_the_half_hour_steps_once_the_stored_ecg_times_out() {
         let mut sync = stored_ecg_on_its_way();
-        let _ = sync.time_out(TimerId(1));
+        let _ = sync.time_out(TimerId(0));
 
         assert_eq!(sync.queries(), vec![HALF_HOUR_STEPS_QUERY.to_vec()]);
     }
@@ -1083,14 +1113,14 @@ mod tests {
         let mut sync = stored_ecg_on_its_way();
         let _ = sync.take_ecg_samples(&[0xD4, 0xFE]);
 
-        assert_eq!(sync.time_out(TimerId(1)), None);
+        assert_eq!(sync.time_out(TimerId(0)), None);
     }
 
     #[test]
     fn ignores_a_timer_it_did_not_start() {
         let mut sync = stored_ecg_on_its_way();
 
-        assert_eq!(sync.time_out(TimerId(2)), None);
+        assert_eq!(sync.time_out(TimerId(1)), None);
     }
 
     #[test]
@@ -1108,6 +1138,7 @@ mod tests {
                 stored_ecg: None,
             },
             fetch,
+            steps_passed: 0,
         }
     }
 
@@ -1428,6 +1459,7 @@ mod tests {
                 stored_ecg: None,
             },
             fetch: Fetch::ScheduledTemperature(Vec::new()),
+            steps_passed: 0,
         };
         let afternoon_6_slots = reply(
             0x3B,

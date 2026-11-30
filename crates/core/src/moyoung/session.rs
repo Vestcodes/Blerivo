@@ -791,6 +791,20 @@ mod tests {
         }
     }
 
+    fn without_timer(requests: Vec<Request>) -> Vec<Request> {
+        requests
+            .into_iter()
+            .filter(|request| !matches!(request, Request::StartTimer { .. }))
+            .collect()
+    }
+
+    fn reply_timer(steps_passed: u32) -> Request {
+        Request::StartTimer {
+            id: TimerId(steps_passed),
+            milliseconds: 5_000,
+        }
+    }
+
     fn pause(milliseconds: u32) -> Request {
         Request::Pause { milliseconds }
     }
@@ -847,6 +861,7 @@ mod tests {
                 pause(200),
                 write(&[0xFE, 0xEA, 0x20, 0x07, 0xB6, 0x01, 0x00]),
                 pause(200),
+                reply_timer(0),
             ])
         );
     }
@@ -854,7 +869,7 @@ mod tests {
     #[test]
     fn conversation_asks_both_forms_for_the_earlier_night_after_last_night() {
         assert_eq!(
-            progress_after("last night end").map(|progress| progress.requests),
+            progress_after("last night end").map(|progress| without_timer(progress.requests)),
             Some(vec![
                 write(&[0xFE, 0xEA, 0x20, 0x06, 0x33, 0x03]),
                 pause(1_000),
@@ -867,7 +882,7 @@ mod tests {
     #[test]
     fn conversation_asks_both_forms_of_yesterdays_totals_after_the_earlier_night() {
         assert_eq!(
-            progress_after("earlier night").map(|progress| progress.requests),
+            progress_after("earlier night").map(|progress| without_timer(progress.requests)),
             Some(vec![
                 write(&[0xFE, 0xEA, 0x20, 0x06, 0x33, 0x01]),
                 pause(1_000),
@@ -880,7 +895,7 @@ mod tests {
     #[test]
     fn conversation_asks_the_scheduled_heart_rate_after_yesterdays_totals() {
         assert_eq!(
-            progress_after("yesterday totals").map(|progress| progress.requests),
+            progress_after("yesterday totals").map(|progress| without_timer(progress.requests)),
             Some(vec![
                 write(&[0xFE, 0xEA, 0x20, 0x08, 0xB6, 0x02, 0x00, 0x00]),
                 pause(200),
@@ -893,7 +908,7 @@ mod tests {
     #[test]
     fn conversation_asks_whether_the_watch_has_hrv_after_the_spo2_records() {
         assert_eq!(
-            progress_after("spo2 records").map(|progress| progress.requests),
+            progress_after("spo2 records").map(|progress| without_timer(progress.requests)),
             Some(vec![
                 write(&[0xFE, 0xEA, 0x20, 0x07, 0xB9, 0x16, 0x04]),
                 pause(200),
@@ -904,7 +919,7 @@ mod tests {
     #[test]
     fn conversation_asks_for_hrv_records_once_the_watch_has_hrv() {
         assert_eq!(
-            progress_after("hrv support").map(|progress| progress.requests),
+            progress_after("hrv support").map(|progress| without_timer(progress.requests)),
             Some(vec![
                 write(&[0xFE, 0xEA, 0x20, 0x07, 0xB9, 0x16, 0x02]),
                 pause(200),
@@ -915,7 +930,7 @@ mod tests {
     #[test]
     fn conversation_asks_for_stress_records_after_the_hrv_records() {
         assert_eq!(
-            progress_after("hrv records").map(|progress| progress.requests),
+            progress_after("hrv records").map(|progress| without_timer(progress.requests)),
             Some(vec![
                 write(&[0xFE, 0xEA, 0x20, 0x07, 0xB9, 0x11, 0x02]),
                 pause(200),
@@ -926,7 +941,7 @@ mod tests {
     #[test]
     fn conversation_asks_for_breath_rates_after_the_stress_records() {
         assert_eq!(
-            progress_after("stress records").map(|progress| progress.requests),
+            progress_after("stress records").map(|progress| without_timer(progress.requests)),
             Some(vec![
                 write(&[0xFE, 0xEA, 0x20, 0x07, 0xB9, 0x1A, 0x02]),
                 pause(200),
@@ -937,7 +952,7 @@ mod tests {
     #[test]
     fn conversation_asks_for_the_scheduled_temperature_state_after_the_breath_rates() {
         assert_eq!(
-            progress_after("breath rate records").map(|progress| progress.requests),
+            progress_after("breath rate records").map(|progress| without_timer(progress.requests)),
             Some(vec![
                 write(&[0xFE, 0xEA, 0x20, 0x06, 0x3B, 0x03]),
                 pause(500)
@@ -948,7 +963,8 @@ mod tests {
     #[test]
     fn conversation_asks_for_this_morning_once_scheduled_temperature_is_on() {
         assert_eq!(
-            progress_after("scheduled temperature state").map(|progress| progress.requests),
+            progress_after("scheduled temperature state")
+                .map(|progress| without_timer(progress.requests)),
             Some(vec![
                 write(&[0xFE, 0xEA, 0x20, 0x07, 0x3B, 0x04, 0x00]),
                 pause(500)
@@ -959,7 +975,7 @@ mod tests {
     #[test]
     fn conversation_keeps_to_the_0x35_form_once_it_answers() {
         assert_eq!(
-            progress_after("scheduled 0").map(|progress| progress.requests),
+            progress_after("scheduled 0").map(|progress| without_timer(progress.requests)),
             Some(vec![
                 write(&[0xFE, 0xEA, 0x20, 0x06, 0x35, 0x01]),
                 pause(500)
@@ -1141,7 +1157,8 @@ mod tests {
         vec![write(&[0xFE, 0xEA, 0x20, 0x06, 0x59, 0x00]), pause(200)]
     }
 
-    const STORED_ECG_TIMER: TimerId = TimerId(1);
+    /// 27 steps pass before it: last night, an earlier night, yesterday's totals, 4 scheduled parts and 20 ring parts.
+    const STORED_ECG_TIMER: TimerId = TimerId(27);
 
     #[test]
     fn asks_for_the_stored_ecg_after_the_ring_on_a_watch_with_fee8_and_starts_its_timer() {
@@ -1150,10 +1167,7 @@ mod tests {
             Some(vec![
                 write(&[0xFE, 0xEA, 0x20, 0x06, 0x6F, 0x02]),
                 pause(200),
-                Request::StartTimer {
-                    id: STORED_ECG_TIMER,
-                    milliseconds: 5_000
-                },
+                reply_timer(STORED_ECG_TIMER.0),
             ])
         );
     }
@@ -1188,7 +1202,7 @@ mod tests {
 
         assert_eq!(
             progress_in(transcript, "ecg timer").map(|progress| progress.requests),
-            Some(half_hour_steps_query())
+            Some([half_hour_steps_query(), vec![reply_timer(28)]].concat())
         );
     }
 
@@ -1224,7 +1238,7 @@ mod tests {
     #[test]
     fn skips_the_stored_ecg_without_fee8() {
         assert_eq!(
-            requests_after_the_last_ring_part(TI_WATCH, conversation_events()),
+            requests_after_the_last_ring_part(TI_WATCH, conversation_events()).map(without_timer),
             Some(half_hour_steps_query())
         );
     }
@@ -1232,7 +1246,7 @@ mod tests {
     #[test]
     fn skips_the_stored_ecg_without_a_front_end() {
         assert_eq!(
-            requests_after_the_last_ring_part(CONVERSATION, stored_ecg_events()),
+            requests_after_the_last_ring_part(CONVERSATION, stored_ecg_events()).map(without_timer),
             Some(half_hour_steps_query())
         );
     }
@@ -1247,7 +1261,10 @@ mod tests {
                 .map(|(_, progress)| progress.requests)
         });
 
-        assert_eq!(after_ecg, Some(half_hour_steps_query()));
+        assert_eq!(
+            after_ecg,
+            Some([half_hour_steps_query(), vec![reply_timer(28)]].concat())
+        );
     }
 
     #[test]
@@ -1268,5 +1285,127 @@ mod tests {
                 microvolts_per_unit: None,
             }])
         );
+    }
+
+    /// What the session did when the timer of the request sent after `last_heard` fired, and at the end, when the
+    /// watch stayed silent for the `silent` replies.
+    struct SilentConversation {
+        on_timer: Progress,
+        at_end: Progress,
+    }
+
+    fn conversation_with_silence(last_heard: &str, silent: &[&str]) -> Option<SilentConversation> {
+        let mut session = MoyoungSession::new(with_bind_id(CONVERSATION));
+        let mut on_timer = None;
+        let mut at_end = None;
+        for (label, event) in conversation_events() {
+            if silent.contains(&label.as_str()) {
+                continue;
+            }
+            at_end = session.handle(event).ok();
+            if label == last_heard {
+                let timer = at_end.as_ref().and_then(started_timer)?;
+                on_timer = session.handle(Event::TimerFired(timer)).ok();
+                at_end = on_timer.clone();
+            }
+        }
+        Some(SilentConversation {
+            on_timer: on_timer?,
+            at_end: at_end?,
+        })
+    }
+
+    fn started_timer(progress: &Progress) -> Option<TimerId> {
+        progress.requests.iter().find_map(|request| match request {
+            Request::StartTimer { id, .. } => Some(*id),
+            _ => None,
+        })
+    }
+
+    fn finished_when_silent(last_heard: &str, silent: &[&str]) -> Option<bool> {
+        conversation_with_silence(last_heard, silent).map(|silence| silence.at_end.finished)
+    }
+
+    #[test]
+    fn finishes_when_the_watch_never_answers_the_hrv_support_query() {
+        assert_eq!(
+            finished_when_silent("spo2 records", &["hrv support", "hrv records"]),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn finishes_when_the_watch_never_sends_its_hrv_records() {
+        assert_eq!(
+            finished_when_silent("hrv support", &["hrv records"]),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn finishes_when_the_watch_never_sends_its_stress_records() {
+        assert_eq!(
+            finished_when_silent("hrv records", &["stress records"]),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn finishes_when_the_watch_never_sends_its_breath_rate_records() {
+        assert_eq!(
+            finished_when_silent("stress records", &["breath rate records"]),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn finishes_when_the_watch_never_reports_its_temperature_state() {
+        assert_eq!(
+            finished_when_silent(
+                "breath rate records",
+                &["scheduled temperature state", "scheduled temperature 0"]
+            ),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn finishes_when_the_watch_never_sends_its_scheduled_temperature() {
+        assert_eq!(
+            finished_when_silent("scheduled temperature state", &["scheduled temperature 0"]),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn asks_for_stress_once_the_hrv_support_timer_fires() {
+        assert_eq!(
+            conversation_with_silence("spo2 records", &["hrv support", "hrv records"])
+                .map(|silence| without_timer(silence.on_timer.requests)),
+            Some(vec![
+                write(&[0xFE, 0xEA, 0x20, 0x07, 0xB9, 0x11, 0x02]),
+                pause(200),
+            ])
+        );
+    }
+
+    #[test]
+    fn ignores_the_timer_of_a_step_the_watch_answered() {
+        let mut session = MoyoungSession::new(with_bind_id(CONVERSATION));
+        let mut spo2_timer = None;
+        let mut after_late_timer = None;
+        for (label, event) in conversation_events() {
+            let answered_support = label == "hrv support";
+            let progress = session.handle(event).ok();
+            if label == "spo2 records" {
+                spo2_timer = progress.as_ref().and_then(started_timer);
+            }
+            if answered_support {
+                after_late_timer =
+                    spo2_timer.and_then(|timer| session.handle(Event::TimerFired(timer)).ok());
+            }
+        }
+
+        assert_eq!(after_late_timer, Some(Progress::default()));
     }
 }
