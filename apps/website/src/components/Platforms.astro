@@ -21,6 +21,9 @@ import SectionHead from './SectionHead.astro';
           <li>
             <h4 class="name">{platform.name}</h4>
             <p class="muted text-small">Found in {platform.foundIn}.</p>
+            {platform.streams.length > 0 && (
+              <p class="muted text-small">Streams live: {platform.streams.join(', ')}.</p>
+            )}
             <ul class="syncs">
               {platform.syncs.map((reading) => (
                 <li class="tag">{reading}</li>

@@ -2,6 +2,8 @@ use std::num::NonZeroU8;
 use std::ops::BitOr;
 
 use super::{Error, Packet, encode_packet};
+use crate::readings::Measurement;
+use crate::session::{LiveMeasurement, UnsupportedMeasurement};
 
 const DATA_COMMAND: u8 = 0x05;
 const LIVE_MEASUREMENT_KEY: u8 = 0x23;
@@ -22,6 +24,19 @@ impl HealthTypes {
     pub const HEART_RATE: HealthTypes = HealthTypes(0x0001);
     pub const SPO2: HealthTypes = HealthTypes(0x0002);
     pub const BLOOD_PRESSURE: HealthTypes = HealthTypes(0x0004);
+}
+
+impl TryFrom<LiveMeasurement> for HealthTypes {
+    type Error = UnsupportedMeasurement;
+
+    fn try_from(measurement: LiveMeasurement) -> Result<Self, UnsupportedMeasurement> {
+        match measurement {
+            LiveMeasurement::HeartRate => Ok(HealthTypes::HEART_RATE),
+            LiveMeasurement::OxygenSaturation => Ok(HealthTypes::SPO2),
+            LiveMeasurement::BloodPressure => Ok(HealthTypes::BLOOD_PRESSURE),
+            unsupported => Err(UnsupportedMeasurement(unsupported)),
+        }
+    }
 }
 
 impl BitOr for HealthTypes {
@@ -55,6 +70,33 @@ pub struct LiveReading {
     pub spo2_percent: u8,
     pub systolic_mmhg: u8,
     pub diastolic_mmhg: u8,
+}
+
+impl LiveReading {
+    /// The value `measurement` asks for; a zero is taken as not measured yet.
+    pub fn value_of(&self, measurement: LiveMeasurement) -> Option<Measurement> {
+        match measurement {
+            LiveMeasurement::HeartRate if self.heart_rate_bpm != 0 => {
+                Some(Measurement::HeartRate {
+                    bpm: self.heart_rate_bpm,
+                })
+            }
+            LiveMeasurement::OxygenSaturation if self.spo2_percent != 0 => {
+                Some(Measurement::OxygenSaturation {
+                    percent: self.spo2_percent,
+                })
+            }
+            LiveMeasurement::BloodPressure
+                if self.systolic_mmhg != 0 && self.diastolic_mmhg != 0 =>
+            {
+                Some(Measurement::BloodPressure {
+                    systolic_mmhg: u16::from(self.systolic_mmhg),
+                    diastolic_mmhg: u16::from(self.diastolic_mmhg),
+                })
+            }
+            _ => None,
+        }
+    }
 }
 
 /// Reads bytes 6-9; the respiratory, temperature and stress bytes after them are not decoded.
@@ -125,6 +167,52 @@ mod tests {
             Ok(LiveReading {
                 heart_rate_bpm: 72,
                 spo2_percent: 98,
+                systolic_mmhg: 120,
+                diastolic_mmhg: 80
+            })
+        );
+    }
+
+    #[test]
+    fn measures_live_heart_rate_with_health_type_1() {
+        assert_eq!(
+            HealthTypes::try_from(LiveMeasurement::HeartRate),
+            Ok(HealthTypes::HEART_RATE)
+        );
+    }
+
+    #[test]
+    fn has_no_live_measurement_for_stress() {
+        assert_eq!(
+            HealthTypes::try_from(LiveMeasurement::Stress),
+            Err(UnsupportedMeasurement(LiveMeasurement::Stress))
+        );
+    }
+
+    #[test]
+    fn takes_a_zero_heart_rate_as_not_measured_yet() {
+        let reading = LiveReading {
+            heart_rate_bpm: 0,
+            spo2_percent: 98,
+            systolic_mmhg: 120,
+            diastolic_mmhg: 80,
+        };
+
+        assert_eq!(reading.value_of(LiveMeasurement::HeartRate), None);
+    }
+
+    #[test]
+    fn gives_blood_pressure_once_both_values_are_measured() {
+        let reading = LiveReading {
+            heart_rate_bpm: 72,
+            spo2_percent: 98,
+            systolic_mmhg: 120,
+            diastolic_mmhg: 80,
+        };
+
+        assert_eq!(
+            reading.value_of(LiveMeasurement::BloodPressure),
+            Some(Measurement::BloodPressure {
                 systolic_mmhg: 120,
                 diastolic_mmhg: 80
             })

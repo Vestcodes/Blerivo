@@ -3,11 +3,15 @@
 //! The app keeps one queue. It runs one request at a time, feeds each completion and every notification to
 //! [`Session::handle`], and appends the requests that come back. It ends the session when `finished` is set or
 //! when no event arrives within its own timeout. Timers run beside the queue and report back when they fire.
+//!
+//! A live session runs the same handshake, then streams one [`LiveMeasurement`] instead of reading the history. It
+//! keeps `finished` unset until the watch ends the measurement or the app calls [`Session::stop`].
 
 use std::error::Error;
 use std::fmt;
 
 use crate::readings::{EcgRecording, Sample};
+use crate::time::UnixSeconds;
 
 const SIG_BASE_UUID: u128 = 0x0000_0000_0000_1000_8000_0080_5F9B_34FB;
 const SHORT_UUID_SHIFT: u32 = 96;
@@ -89,6 +93,42 @@ pub struct Progress {
 
 pub type SessionError = Box<dyn Error + Send + Sync>;
 
+/// What a live session asks the watch to measure; a watch runs one measurement at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LiveMeasurement {
+    HeartRate,
+    OxygenSaturation,
+    BloodPressure,
+    Stress,
+    HeartRateVariability,
+    SkinTemperature,
+    Ecg,
+    /// Steps, distance and energy as the watch counts them through the day.
+    Activity,
+}
+
+/// Reads the current time, so live readings carry the instant they arrived; the SDKs pass the system clock.
+pub type Clock = fn() -> UnixSeconds;
+
+/// What a live session needs on top of a driver's own configuration.
+#[derive(Debug, Clone, Copy)]
+pub struct LiveSettings {
+    pub measurement: LiveMeasurement,
+    pub clock: Clock,
+}
+
+/// The driver cannot stream this measurement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnsupportedMeasurement(pub LiveMeasurement);
+
+impl fmt::Display for UnsupportedMeasurement {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "this watch does not stream {:?}", self.0)
+    }
+}
+
+impl Error for UnsupportedMeasurement {}
+
 /// Bytes the app stores per watch and hands to the next session, such as a completed bind.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SavedState(pub Vec<u8>);
@@ -105,6 +145,15 @@ pub trait Session {
     /// What the app must keep for the next sync; store it whenever it changes, even if the sync later fails.
     fn saved_state(&self) -> Option<SavedState> {
         None
+    }
+
+    /// Ends the session: run the requests that come back, which stop a live measurement, and go on handling events
+    /// until `finished` is set.
+    fn stop(&mut self) -> Result<Progress, SessionError> {
+        Ok(Progress {
+            finished: true,
+            ..Progress::default()
+        })
     }
 }
 

@@ -1,6 +1,6 @@
 ---
 title: Sessions
-description: Learn how a sans-IO session tells your app what to send and turns replies into readings.
+description: Learn how a sans-IO session tells your app what to send and turns replies into readings, from the history or live.
 type: concept
 ---
 
@@ -46,6 +46,34 @@ Characteristic UUIDs come back in the 36-character form and are accepted in 4, 8
 Every constructor takes `SyncSettings`: the phone's wall-clock time, the UTC offset in force now (daylight saving
 included), and how many days before today to read. Drivers whose watch decides what it sends ignore the day count.
 
+## Live mode
+
+Set `live_measurement` in `SyncSettings` to stream one measurement instead of reading the history. The session runs
+the same handshake, then starts the measurement, and readings come back in `samples` as they arrive. `finished` stays
+unset until the watch ends the measurement itself or you call `stop()`.
+
+- `stop()` returns the requests that end the measurement. Run them and go on handling events until `finished` is set,
+  or until your own timeout.
+- Each reading is dated by the system clock when `handle` returns it. A reading at one instant has `start` equal to
+  `end`.
+- `Activity` readings are running totals: each sample covers the span the watch counts over, such as local midnight
+  to now.
+- Live ECG arrives in pieces. Every piece is an `EcgRecording` with the recording's `start`; append each piece's
+  `raw_samples` to the ones before.
+- A watch runs one measurement at a time. A constructor whose watch cannot stream the measurement fails with
+  `UnsupportedMeasurement`. Each protocol page lists what it streams.
+
+| `live_measurement` | Readings |
+| --- | --- |
+| `HeartRate` | Heart rate |
+| `OxygenSaturation` | SpO2 |
+| `BloodPressure` | Blood pressure |
+| `Stress` | Stress |
+| `HeartRateVariability` | Heart-rate variability |
+| `SkinTemperature` | Skin temperature |
+| `Ecg` | ECG recordings |
+| `Activity` | Steps, distance and energy |
+
 ## Errors
 
 `handle` and the constructors fail with a `SessionError`:
@@ -55,6 +83,7 @@ included), and how many days before today to read. Drivers whose watch decides w
 - `InvalidSavedState`: the bytes are not a state this driver saved; forget them and connect without.
 - `InvalidBluetoothAddress`: the watch needs its 6-byte Bluetooth address, which iOS cannot read.
 - `RandomnessUnavailable`: the system could not supply the random bytes a first bind needs.
+- `UnsupportedMeasurement`: this watch cannot stream the measurement `live_measurement` asks for.
 - `Interrupted`: an earlier call panicked; start a new session.
 
 

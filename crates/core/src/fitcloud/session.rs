@@ -1,17 +1,25 @@
+use std::num::NonZeroU8;
+
 use super::link::{COMMANDS, Inbound, Link, REPLIES};
 use super::packet::answer;
 use super::sync::HistorySync;
 use super::{
-    DeviceInfo, Error, Feature, MacAddress, Packet, SessionKey, UserId, bind_request,
-    config_request, decode_bind_result, decode_device_info, decode_login_result,
-    extra_firmware_request, is_extra_firmware_reply, login_request, sdk_functions_request,
-    set_time_request,
+    DeviceInfo, Error, Feature, HealthTypes, MacAddress, Packet, SessionKey, UserId, bind_request,
+    config_request, decode_bind_result, decode_device_info, decode_live_reading,
+    decode_login_result, extra_firmware_request, is_extra_firmware_reply, live_measurement_request,
+    login_request, sdk_functions_request, set_time_request, stop_live_measurement_request,
 };
-use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError};
+use crate::readings::Sample;
+use crate::session::{
+    Characteristic, Clock, Event, LiveMeasurement, LiveSettings, Progress, Request, Session,
+    SessionError, UnsupportedMeasurement,
+};
 use crate::time::{LocalDateTime, UtcOffset};
 
 const SHORT_UUID_SHIFT: u32 = 96;
 const REQUESTED_MTU: u16 = 515;
+/// The longest a live measurement runs; the app stops it sooner.
+const LONGEST_LIVE_MINUTES: NonZeroU8 = NonZeroU8::MAX;
 
 /// How the watch learns the user: NoiseFit binds on a new pairing and logs in on every later connect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,12 +58,27 @@ pub struct SessionConfig {
     pub auth: AuthMode,
 }
 
-/// One FitCloud history sync: bind or log in, announce the SDK functions, read the features, set the clock, then
-/// pull the history.
+/// One FitCloud session: bind or log in, announce the SDK functions, read the features, set the clock, then pull
+/// the history or stream a live measurement.
 pub struct FitCloudSession {
     config: SessionConfig,
+    purpose: Purpose,
     link: Link,
     step: Step,
+}
+
+#[derive(Clone, Copy)]
+enum Purpose {
+    History,
+    Live(LiveStream),
+}
+
+/// A live measurement: what was asked for, its health types, and the clock that dates each reading.
+#[derive(Clone, Copy)]
+struct LiveStream {
+    measurement: LiveMeasurement,
+    types: HealthTypes,
+    clock: Clock,
 }
 
 enum Step {
@@ -65,6 +88,7 @@ enum Step {
     ReadingDeviceInfo,
     ReadingExtraFirmware(DeviceInfo),
     Syncing(HistorySync),
+    Streaming(LiveStream),
     /// Waits until the watch has acknowledged every frame and the last write is done.
     Closing,
     Finished,
@@ -77,9 +101,23 @@ impl FitCloudSession {
         let key = SessionKey::new(&config.user_id, config.address);
         FitCloudSession {
             config,
+            purpose: Purpose::History,
             link: Link::new(key),
             step: Step::AwaitingServices,
         }
+    }
+
+    /// Streams heart rate, SpO2 or blood pressure until stopped.
+    pub fn live(config: SessionConfig, live: LiveSettings) -> Result<Self, UnsupportedMeasurement> {
+        let stream = LiveStream {
+            measurement: live.measurement,
+            types: HealthTypes::try_from(live.measurement)?,
+            clock: live.clock,
+        };
+        Ok(FitCloudSession {
+            purpose: Purpose::Live(stream),
+            ..Self::new(config)
+        })
     }
 
     fn advance(&mut self, step: Step, event: Event) -> Advance {
@@ -177,9 +215,10 @@ impl FitCloudSession {
             Step::Authenticating => self.authenticated(packet),
             Step::ReadingDeviceInfo => self.identified(packet),
             Step::ReadingExtraFirmware(device) if is_extra_firmware_reply(packet) => {
-                self.set_clock_then_sync(device)
+                self.set_clock_then_start(device)
             }
             Step::Syncing(history) => self.take_history(history, packet),
+            Step::Streaming(stream) => take_live_reading(stream, packet),
             step => unchanged(step),
         }
     }
@@ -203,18 +242,27 @@ impl FitCloudSession {
         if device.supports(Feature::EXTRA_FIRMWARE) {
             return Ok((Step::ReadingExtraFirmware(device), requesting(requests)));
         }
-        let (step, progress) = self.set_clock_then_sync(device)?;
+        let (step, progress) = self.set_clock_then_start(device)?;
         requests.extend(progress.requests);
         Ok((step, requesting(requests)))
     }
 
     /// The vendor app sets the clock before every sync.
-    fn set_clock_then_sync(&mut self, device: DeviceInfo) -> Advance {
-        let history = HistorySync::new(device, self.config.offset);
+    fn set_clock_then_start(&mut self, device: DeviceInfo) -> Advance {
         let mut packets = vec![set_time_request(self.config.now)?];
-        packets.extend(history.queries());
+        let step = match self.purpose {
+            Purpose::History => {
+                let history = HistorySync::new(device, self.config.offset);
+                packets.extend(history.queries());
+                Step::Syncing(history)
+            }
+            Purpose::Live(stream) => {
+                packets.push(live_measurement_request(stream.types, LONGEST_LIVE_MINUTES));
+                Step::Streaming(stream)
+            }
+        };
         let requests = self.link.send(packets)?;
-        Ok((Step::Syncing(history), requesting(requests)))
+        Ok((step, requesting(requests)))
     }
 
     fn take_history(&mut self, mut history: HistorySync, packet: &Packet) -> Advance {
@@ -241,6 +289,36 @@ impl Session for FitCloudSession {
         self.step = step;
         Ok(progress)
     }
+
+    /// A live measurement closes once the watch has acknowledged the stop; anything else ends at once.
+    fn stop(&mut self) -> Result<Progress, SessionError> {
+        let Step::Streaming(_) = std::mem::replace(&mut self.step, Step::Finished) else {
+            return Ok(finished());
+        };
+        let requests = self.link.send(vec![stop_live_measurement_request()])?;
+        self.step = Step::Closing;
+        Ok(requesting(requests))
+    }
+}
+
+/// Other packets, such as battery pushes, go by unread.
+fn take_live_reading(stream: LiveStream, packet: &Packet) -> Advance {
+    let measurement = answer(decode_live_reading(packet))?
+        .and_then(|reading| reading.value_of(stream.measurement));
+    let now = (stream.clock)();
+    let samples = measurement
+        .map(|measurement| Sample {
+            start: now,
+            end: now,
+            measurement,
+        })
+        .into_iter()
+        .collect();
+    let progress = Progress {
+        samples,
+        ..Progress::default()
+    };
+    Ok((Step::Streaming(stream), progress))
 }
 
 /// FF02 and FF03 count only inside service 01FF.
@@ -542,6 +620,110 @@ mod tests {
         assert_eq!(
             requests_after(plus(connecting(), [elsewhere])),
             Ok(Vec::new())
+        );
+    }
+
+    const LIVE_RESULT: &str = "ab000010c7de000a050024000b0000000000004862507810";
+
+    fn session_clock() -> UnixSeconds {
+        UnixSeconds(1_796_000_000)
+    }
+
+    /// Plays the events on a live heart-rate session and hands back the session.
+    fn live_heart_rate_after(events: Vec<Event>) -> Result<FitCloudSession, SessionError> {
+        let live = LiveSettings {
+            measurement: LiveMeasurement::HeartRate,
+            clock: session_clock,
+        };
+        let mut session = FitCloudSession::live(config(AuthMode::Login), live)?;
+        for event in events {
+            session.handle(event)?;
+        }
+        Ok(session)
+    }
+
+    fn clock_set() -> Vec<Event> {
+        plus(
+            logged_in(),
+            [notified(CONFIG_WITHOUT_FEATURES), watch_ack(4)],
+        )
+    }
+
+    fn streaming() -> Vec<Event> {
+        plus(clock_set(), [watch_ack(5)])
+    }
+
+    fn live_progress(events: Vec<Event>, last: Event) -> Result<Progress, SessionError> {
+        live_heart_rate_after(events)?.handle(last)
+    }
+
+    #[test]
+    fn starts_the_live_measurement_once_the_clock_is_set() {
+        let progress = live_progress(clock_set(), watch_ack(5));
+
+        assert_eq!(
+            progress.map(|progress| progress.requests).ok(),
+            Some(vec![write("ab00000982ce00060500230004000105ff")])
+        );
+    }
+
+    #[test]
+    fn dates_a_live_heart_rate_by_the_clock() {
+        let progress = live_progress(streaming(), notified(LIVE_RESULT));
+
+        assert_eq!(
+            progress.map(|progress| progress.samples).ok(),
+            Some(vec![Sample {
+                start: session_clock(),
+                end: session_clock(),
+                measurement: Measurement::HeartRate { bpm: 72 },
+            }])
+        );
+    }
+
+    #[test]
+    fn sends_the_stop_once_stopped_while_streaming() {
+        let stopped = live_heart_rate_after(plus(streaming(), [watch_ack(6)]))
+            .and_then(|mut session| session.stop());
+
+        assert_eq!(
+            stopped.map(|progress| progress.requests).ok(),
+            Some(vec![write("ab00000902df0007050023000400000500")])
+        );
+    }
+
+    #[test]
+    fn finishes_once_the_watch_acknowledges_the_stop() {
+        let mut session = live_heart_rate_after(plus(streaming(), [watch_ack(6)]))
+            .expect("the handshake goes through");
+        session.stop().expect("the stop goes out");
+
+        assert_eq!(
+            session
+                .handle(watch_ack(7))
+                .map(|progress| progress.finished)
+                .ok(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn finishes_at_once_when_stopped_before_streaming() {
+        let stopped = live_heart_rate_after(connecting()).and_then(|mut session| session.stop());
+
+        assert_eq!(stopped.map(|progress| progress.finished).ok(), Some(true));
+    }
+
+    #[test]
+    fn refuses_a_live_measurement_fitcloud_cannot_stream() {
+        let live = LiveSettings {
+            measurement: LiveMeasurement::Activity,
+            clock: session_clock,
+        };
+
+        assert_eq!(
+            FitCloudSession::live(config(AuthMode::Login), live).err(),
+            Some(UnsupportedMeasurement(LiveMeasurement::Activity))
         );
     }
 

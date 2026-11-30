@@ -1905,6 +1905,58 @@ const FfiConverterTypeSourceSamples = (() => {
 })();
 
 /**
+ * What a live session asks the watch to measure; a watch runs one measurement at a time.
+ */
+export enum LiveMeasurement {
+    HeartRate,
+    OxygenSaturation,
+    BloodPressure,
+    Stress,
+    HeartRateVariability,
+    SkinTemperature,
+    Ecg,
+    /**
+     * Steps, distance and energy as the watch counts them through the day.
+     */
+    Activity
+}
+
+const FfiConverterTypeLiveMeasurement = (() => {
+    type TypeName = LiveMeasurement;
+    class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+        readFromCursor(c: Cursor): TypeName {
+            switch (c.readI32()) {
+                case 1: return LiveMeasurement.HeartRate;
+                case 2: return LiveMeasurement.OxygenSaturation;
+                case 3: return LiveMeasurement.BloodPressure;
+                case 4: return LiveMeasurement.Stress;
+                case 5: return LiveMeasurement.HeartRateVariability;
+                case 6: return LiveMeasurement.SkinTemperature;
+                case 7: return LiveMeasurement.Ecg;
+                case 8: return LiveMeasurement.Activity;
+                default: throw new UniffiInternalError.UnexpectedEnumCase();
+            }
+        }
+        writeIntoCursor(value: TypeName, c: Cursor): void {
+            switch (value) {
+                case LiveMeasurement.HeartRate: return c.writeI32(1);
+                case LiveMeasurement.OxygenSaturation: return c.writeI32(2);
+                case LiveMeasurement.BloodPressure: return c.writeI32(3);
+                case LiveMeasurement.Stress: return c.writeI32(4);
+                case LiveMeasurement.HeartRateVariability: return c.writeI32(5);
+                case LiveMeasurement.SkinTemperature: return c.writeI32(6);
+                case LiveMeasurement.Ecg: return c.writeI32(7);
+                case LiveMeasurement.Activity: return c.writeI32(8);
+            }
+        }
+        allocationSize(value: TypeName): number {
+            return 4;
+        }
+    }
+    return new FFIConverter();
+})();
+
+/**
  * What every driver needs before it connects.
  */
 export type SyncSettings = {
@@ -1916,7 +1968,11 @@ export type SyncSettings = {
     /**
      * Days before today to read; drivers whose watch decides what it sends ignore it.
      */
-    historyDays: number
+    historyDays: number,
+    /**
+     * Set it to stream this measurement live instead of reading the history.
+     */
+    liveMeasurement?: LiveMeasurement
 }
 
 /**
@@ -1924,6 +1980,7 @@ export type SyncSettings = {
  */
 export const SyncSettings = (() => {
     const defaults = () => ({
+        liveMeasurement: undefined
     });
     const create = (() => {
         return uniffiCreateRecord<SyncSettings, ReturnType<typeof defaults>>(defaults);
@@ -1942,18 +1999,21 @@ const FfiConverterTypeSyncSettings = (() => {
             return {
                 now: FfiConverterTypeLocalDateTime.readFromCursor(c), 
                 utcOffsetMinutes: FfiConverterInt16.readFromCursor(c), 
-                historyDays: FfiConverterUInt8.readFromCursor(c)
+                historyDays: FfiConverterUInt8.readFromCursor(c), 
+                liveMeasurement: FfiConverterOptionalTypeLiveMeasurement.readFromCursor(c)
             };
         }
         writeIntoCursor(value: TypeName, c: Cursor): void {
             FfiConverterTypeLocalDateTime.writeIntoCursor(value.now, c);
             FfiConverterInt16.writeIntoCursor(value.utcOffsetMinutes, c);
             FfiConverterUInt8.writeIntoCursor(value.historyDays, c);
+            FfiConverterOptionalTypeLiveMeasurement.writeIntoCursor(value.liveMeasurement, c);
         }
         allocationSize(value: TypeName): number {
             return FfiConverterTypeLocalDateTime.allocationSize(value.now) +
              FfiConverterInt16.allocationSize(value.utcOffsetMinutes) +
-             FfiConverterUInt8.allocationSize(value.historyDays);
+             FfiConverterUInt8.allocationSize(value.historyDays) +
+             FfiConverterOptionalTypeLiveMeasurement.allocationSize(value.liveMeasurement);
             
         }
     };
@@ -2644,7 +2704,8 @@ export enum SessionError_Tags {
     Interrupted = "Interrupted",
     InvalidSavedState = "InvalidSavedState",
     InvalidBluetoothAddress = "InvalidBluetoothAddress",
-    RandomnessUnavailable = "RandomnessUnavailable"
+    RandomnessUnavailable = "RandomnessUnavailable",
+    UnsupportedMeasurement = "UnsupportedMeasurement"
 }
 export const SessionError = (() => {
 
@@ -2858,6 +2919,48 @@ Readonly<{message: string}> {
 
     }
 
+    type UnsupportedMeasurement__interface = {
+        tag: SessionError_Tags.UnsupportedMeasurement;
+        inner: 
+Readonly<{measurement: LiveMeasurement}>
+    };
+    /**
+     * This watch cannot stream the measurement `live_measurement` asks for.
+     */
+    class UnsupportedMeasurement_ extends UniffiError implements UnsupportedMeasurement__interface {
+        /**
+         * @private
+         * This field is private and should not be used, use `tag` instead.
+         */
+        readonly [uniffiTypeNameSymbol] = "SessionError";
+        readonly tag = SessionError_Tags.UnsupportedMeasurement;
+        readonly inner: 
+Readonly<{measurement: LiveMeasurement}>;
+        constructor(
+inner: {measurement: LiveMeasurement }) {
+            super("SessionError", "UnsupportedMeasurement");
+
+            this.inner = Object.freeze(inner);
+        }
+        static new(
+inner: {measurement: LiveMeasurement }): UnsupportedMeasurement_ {
+            return new UnsupportedMeasurement_(inner);
+        }
+
+        static instanceOf(obj: any): obj is UnsupportedMeasurement_ {
+            return obj.tag === SessionError_Tags.UnsupportedMeasurement;
+        }
+        static hasInner(obj: any): obj is UnsupportedMeasurement_ {
+            return UnsupportedMeasurement_.instanceOf(obj);
+        }
+
+        static getInner(obj: UnsupportedMeasurement_): 
+Readonly<{measurement: LiveMeasurement}> {
+            return obj.inner;
+        }
+
+    }
+
     function instanceOf(obj: any): obj is SessionError {
         return obj[uniffiTypeNameSymbol] === "SessionError";
     }
@@ -2869,12 +2972,13 @@ Readonly<{message: string}> {
   Interrupted: Interrupted_, 
   InvalidSavedState: InvalidSavedState_, 
   InvalidBluetoothAddress: InvalidBluetoothAddress_, 
-  RandomnessUnavailable: RandomnessUnavailable_
+  RandomnessUnavailable: RandomnessUnavailable_, 
+  UnsupportedMeasurement: UnsupportedMeasurement_
     });
 
 })();
 export type SessionError = InstanceType<
-    typeof SessionError['InvalidUuid' | 'Watch' | 'Interrupted' | 'InvalidSavedState' | 'InvalidBluetoothAddress' | 'RandomnessUnavailable']
+    typeof SessionError['InvalidUuid' | 'Watch' | 'Interrupted' | 'InvalidSavedState' | 'InvalidBluetoothAddress' | 'RandomnessUnavailable' | 'UnsupportedMeasurement']
 >;
 
 // FfiConverter for enum SessionError
@@ -2889,6 +2993,7 @@ const FfiConverterTypeSessionError = (() => {
                 case 4: return new SessionError.InvalidSavedState();
                 case 5: return new SessionError.InvalidBluetoothAddress();
                 case 6: return new SessionError.RandomnessUnavailable({message: FfiConverterString.readFromCursor(c) });
+                case 7: return new SessionError.UnsupportedMeasurement({measurement: FfiConverterTypeLiveMeasurement.readFromCursor(c) });
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
@@ -2924,6 +3029,12 @@ const FfiConverterTypeSessionError = (() => {
                     FfiConverterString.writeIntoCursor(inner.message, c);
                     return;
                 }
+                case SessionError_Tags.UnsupportedMeasurement: {
+                    c.writeI32(7);
+                    const inner = value.inner;
+                    FfiConverterTypeLiveMeasurement.writeIntoCursor(inner.measurement, c);
+                    return;
+                }
                 default:
                     // Throwing from here means that SessionError_Tags hasn't matched an ordinal.
                     throw new UniffiInternalError.UnexpectedEnumCase();
@@ -2956,6 +3067,12 @@ const FfiConverterTypeSessionError = (() => {
                     const inner = value.inner;
                     let size = 4;
                     size += FfiConverterString.allocationSize(inner.message);
+                    return size;
+                }
+                case SessionError_Tags.UnsupportedMeasurement: {
+                    const inner = value.inner;
+                    let size = 4;
+                    size += FfiConverterTypeLiveMeasurement.allocationSize(inner.measurement);
                     return size;
                 }
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
@@ -3142,6 +3259,11 @@ export interface WatchSessionLike {
  * Bytes to store for this watch whenever they change, even if the sync later fails; pass them to the next session.
  */
     savedState(): ArrayBuffer | undefined;
+/**
+ * Ends the session: run the requests that come back, which stop a live measurement, and go on handling events
+ * until `finished` is set.
+ */
+    stop() /*throws*/: Progress;
 }
 /**
  * @deprecated Use `WatchSessionLike` instead.
@@ -3515,6 +3637,27 @@ private constructor(pointer: UniffiHandle) {
     }
     }
     
+/**
+ * Ends the session: run the requests that come back, which stop a live measurement, and go on handling events
+ * until `finished` is set.
+ */
+    stop(): Progress /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+            /*liftError:*/ FfiConverterTypeSessionError.lift.bind(FfiConverterTypeSessionError),
+            /*caller:*/ (callStatus) => {
+                return nativeModule().ubrn_uniffi_blerivo_fn_method_watchsession_stop(
+                uniffiTypeWatchSessionObjectFactory.clonePointer(this),
+                callStatus);
+            },
+            /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+        return FfiConverterTypeProgress.lift(__rb);
+    } finally {
+        nativeModule().rustbuffer_free(__rb);
+    }
+    }
+    
 
     uniffiDestroy(): void {
         const ptr = (this as any)[destructorGuardSymbol];
@@ -3599,6 +3742,9 @@ const FfiConverterSequenceTypeSample = new FfiConverterArray(FfiConverterTypeSam
 
 // FfiConverter for Array<EcgRecording>
 const FfiConverterSequenceTypeEcgRecording = new FfiConverterArray(FfiConverterTypeEcgRecording);
+
+// FfiConverter for LiveMeasurement | undefined
+const FfiConverterOptionalTypeLiveMeasurement = new FfiConverterOptional(FfiConverterTypeLiveMeasurement);
 
 // FfiConverter for Array<Characteristic>
 const FfiConverterSequenceTypeCharacteristic = new FfiConverterArray(FfiConverterTypeCharacteristic);
@@ -3718,6 +3864,9 @@ function uniffiEnsureInitialized() {
     if (nativeModule().ubrn_uniffi_blerivo_checksum_method_watchsession_saved_state() !== 16186) {
         throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_method_watchsession_saved_state");
     }
+    if (nativeModule().ubrn_uniffi_blerivo_checksum_method_watchsession_stop() !== 59666) {
+        throw new UniffiInternalError.ApiChecksumMismatch("uniffi_blerivo_checksum_method_watchsession_stop");
+    }
 
     }
 
@@ -3731,6 +3880,7 @@ export default Object.freeze({
     FfiConverterTypeHourFormat,
     FfiConverterTypeKahaHistory,
     FfiConverterTypeKahaPhoneTypeCommand,
+    FfiConverterTypeLiveMeasurement,
     FfiConverterTypeLocalDateTime,
     FfiConverterTypeMeasurement,
     FfiConverterTypeMergeError,

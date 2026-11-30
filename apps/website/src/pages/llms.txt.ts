@@ -3,9 +3,10 @@ import { readingCoverage, readingCoveragePercent } from '../coverage';
 import { links } from '../links';
 import { platforms, type Platform } from '../platforms';
 
-function formatPlatform({ name, foundIn, syncs, note }: Platform) {
+function formatPlatform({ name, foundIn, syncs, streams, note }: Platform) {
+  const live = streams.length > 0 ? ` Streams live: ${streams.join(', ')}.` : '';
   const caveat = note ? ` ${note}` : '';
-  return `- ${name}: found in ${foundIn}. Readings: ${syncs.join(', ')}.${caveat}`;
+  return `- ${name}: found in ${foundIn}. Readings: ${syncs.join(', ')}.${live}${caveat}`;
 }
 
 const summary = `# Blerivo

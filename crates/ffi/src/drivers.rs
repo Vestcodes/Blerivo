@@ -230,6 +230,7 @@ impl WatchSession {
         function_bits: Option<u16>,
         ecg_front_end: Option<MoyoungEcgFrontEnd>,
     ) -> Result<Self, SessionError> {
+        settings.require_history()?;
         let config = moyoung::SessionConfig {
             now: settings.local_now(),
             offset: settings.offset(),
@@ -246,6 +247,7 @@ impl WatchSession {
         settings: SyncSettings,
         saved_state: Option<Vec<u8>>,
     ) -> Result<Self, SessionError> {
+        settings.require_history()?;
         let pairing = read_saved_state(saved_state, zh_navplus::Pairing::from_saved_state)?
             .unwrap_or(zh_navplus::Pairing::First);
         let config = zh_navplus::SessionConfig {
@@ -264,6 +266,7 @@ impl WatchSession {
         phone_type_command: KahaPhoneTypeCommand,
         histories: Vec<KahaHistory>,
     ) -> Result<Self, SessionError> {
+        settings.require_history()?;
         refuse_saved_state(saved_state)?;
         let config = kaha::SessionConfig {
             now: settings.local_now(),
@@ -277,6 +280,7 @@ impl WatchSession {
 
     #[uniffi::constructor]
     pub fn ido(settings: SyncSettings, saved_state: Option<Vec<u8>>) -> Result<Self, SessionError> {
+        settings.require_history()?;
         let (pairing, resume_offsets) =
             match read_saved_state(saved_state, ido::SyncState::from_saved_state)? {
                 Some(state) => (state.pairing, state.resume_offsets),
@@ -294,6 +298,7 @@ impl WatchSession {
 
     #[uniffi::constructor]
     pub fn sma(settings: SyncSettings, saved_state: Option<Vec<u8>>) -> Result<Self, SessionError> {
+        settings.require_history()?;
         let (pairing, last_activity) =
             match read_saved_state(saved_state, sma::SyncState::from_saved_state)? {
                 Some(state) => (sma::Pairing::LogIn(state.watch), state.last_activity),
@@ -316,6 +321,7 @@ impl WatchSession {
         bluetooth_address: Option<Vec<u8>>,
         hour_format: HourFormat,
     ) -> Result<Self, SessionError> {
+        settings.require_history()?;
         refuse_saved_state(saved_state)?;
         let config = eastapex::SessionConfig {
             now: settings.local_now(),
@@ -343,7 +349,10 @@ impl WatchSession {
             address: BluetoothAddress::try_from(bluetooth_address)?.into(),
             auth: auth.into(),
         };
-        Ok(Self::driving(fitcloud::FitCloudSession::new(config)))
+        Ok(Self::driving(match settings.live() {
+            None => fitcloud::FitCloudSession::new(config),
+            Some(live) => fitcloud::FitCloudSession::live(config, live)?,
+        }))
     }
 
     #[uniffi::constructor]
@@ -351,6 +360,7 @@ impl WatchSession {
         settings: SyncSettings,
         saved_state: Option<Vec<u8>>,
     ) -> Result<Self, SessionError> {
+        settings.require_history()?;
         refuse_saved_state(saved_state)?;
         let config = touchgui::SessionConfig {
             now: settings.local_now(),
@@ -369,6 +379,7 @@ impl WatchSession {
         hour_format: HourFormat,
         device_type: WiiteerDeviceType,
     ) -> Result<Self, SessionError> {
+        settings.require_history()?;
         refuse_saved_state(saved_state)?;
         let config = wiiteer::SessionConfig {
             now: settings.local_now(),
@@ -388,6 +399,7 @@ impl WatchSession {
         bluetooth_address: Option<Vec<u8>>,
         time_zone: RyeexTimeZone,
     ) -> Result<Self, SessionError> {
+        settings.require_history()?;
         let pairing = match read_saved_state(saved_state, ryeex::from_saved_state)? {
             Some(token) => ryeex::Pairing::Bound(token),
             None => ryeex::Pairing::Unbound(new_ryeex_bind(bluetooth_address)?),
@@ -408,6 +420,7 @@ impl WatchSession {
         time_zone: NoiseWearTimeZone,
         hour_format: HourFormat,
     ) -> Result<Self, SessionError> {
+        settings.require_history()?;
         let pairing = match read_saved_state(saved_state, noise_wear::PairingKey::from_saved_state)?
         {
             Some(key) => noise_wear::Pairing::Reconnect(key),
@@ -429,6 +442,7 @@ impl WatchSession {
         settings: SyncSettings,
         saved_state: Option<Vec<u8>>,
     ) -> Result<Self, SessionError> {
+        settings.require_history()?;
         refuse_saved_state(saved_state)?;
         let config = yc_ute::SessionConfig {
             now: settings.local_now(),
@@ -443,6 +457,7 @@ impl WatchSession {
         settings: SyncSettings,
         saved_state: Option<Vec<u8>>,
     ) -> Result<Self, SessionError> {
+        settings.require_history()?;
         let pairing = read_saved_state(saved_state, appscomm::Pairing::from_saved_state)?
             .unwrap_or(appscomm::Pairing::Unbound);
         let config = appscomm::SessionConfig {
@@ -460,6 +475,7 @@ impl WatchSession {
         saved_state: Option<Vec<u8>>,
         user_id: Vec<u8>,
     ) -> Result<Self, SessionError> {
+        settings.require_history()?;
         refuse_saved_state(saved_state)?;
         let config = creek::SessionConfig {
             now: settings.local_now(),
@@ -474,6 +490,7 @@ impl WatchSession {
         settings: SyncSettings,
         saved_state: Option<Vec<u8>>,
     ) -> Result<Self, SessionError> {
+        settings.require_history()?;
         refuse_saved_state(saved_state)?;
         let config = qc_ring::SessionConfig {
             now: settings.local_now(),
@@ -488,6 +505,7 @@ impl WatchSession {
         settings: SyncSettings,
         saved_state: Option<Vec<u8>>,
     ) -> Result<Self, SessionError> {
+        settings.require_history()?;
         refuse_saved_state(saved_state)?;
         let config = j1860::SessionConfig {
             now: settings.local_now(),
@@ -503,6 +521,7 @@ impl WatchSession {
         saved_state: Option<Vec<u8>>,
         account_id: String,
     ) -> Result<Self, SessionError> {
+        settings.require_history()?;
         let history_start =
             match read_saved_state(saved_state, rt_thread::SyncCheckpoint::from_saved_state)? {
                 Some(checkpoint) => rt_thread::HistoryStart::AfterCheckpoint(checkpoint),
@@ -525,6 +544,7 @@ impl WatchSession {
         phone_name: String,
         system_version: String,
     ) -> Result<Self, SessionError> {
+        settings.require_history()?;
         let config = zh_berry::SessionConfig {
             now: settings.local_now(),
             offset: settings.offset(),
@@ -543,6 +563,7 @@ impl WatchSession {
         settings: SyncSettings,
         saved_state: Option<Vec<u8>>,
     ) -> Result<Self, SessionError> {
+        settings.require_history()?;
         let config = zh_berry::SessionConfig {
             now: settings.local_now(),
             offset: settings.offset(),
@@ -557,6 +578,7 @@ impl WatchSession {
         settings: SyncSettings,
         saved_state: Option<Vec<u8>>,
     ) -> Result<Self, SessionError> {
+        settings.require_history()?;
         let pairing = match read_saved_state(saved_state, zh_apricot::WatchToken::from_saved_state)?
         {
             Some(token) => zh_apricot::Pairing::Bound(token),
@@ -609,7 +631,7 @@ fn new_ryeex_bind(bluetooth_address: Option<Vec<u8>>) -> Result<ryeex::NewBind, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::{Characteristic, Event, LocalDateTime, Request};
+    use crate::session::{Characteristic, Event, LiveMeasurement, LocalDateTime, Request};
 
     const SETTINGS: SyncSettings = SyncSettings {
         now: LocalDateTime {
@@ -622,6 +644,7 @@ mod tests {
         },
         utc_offset_minutes: 330,
         history_days: 1,
+        live_measurement: None,
     };
     const WATCH_ADDRESS: [u8; 6] = [0xC8, 0x0F, 0x10, 0x12, 0x34, 0x56];
     const NORDIC_UART_SERVICE: &str = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
@@ -768,6 +791,28 @@ mod tests {
                 on("000001ff-3c17-d293-8e48-14fe2e4da212", &["FF02", "FF03"])
             ),
             Ok(Some(Request::RequestMtu { mtu: 515 }))
+        );
+    }
+
+    #[test]
+    fn refuses_a_fitcloud_live_measurement_it_cannot_stream() {
+        let settings = SyncSettings {
+            live_measurement: Some(LiveMeasurement::Ecg),
+            ..SETTINGS
+        };
+        let session = WatchSession::fitcloud(
+            settings,
+            None,
+            Some(WATCH_ADDRESS.to_vec()),
+            "user-1".to_owned(),
+            FitCloudAuth::Login,
+        );
+
+        assert_eq!(
+            session.err(),
+            Some(SessionError::UnsupportedMeasurement {
+                measurement: LiveMeasurement::Ecg
+            })
         );
     }
 

@@ -173,6 +173,11 @@ abstract class WatchSession implements RustOpaqueInterface {
     savedState: savedState,
   );
 
+  /// Ends the session: run the requests that come back, which stop a live measurement, and go on handling events
+  /// until `finished` is set.
+  /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
+  Progress stop();
+
   /// One conversation with one watch; feed it every Bluetooth event and run the requests it returns.
   static WatchSession touchgui({
     required SyncSettings settings,
@@ -312,6 +317,20 @@ enum KahaHistory {
 
 /// Whether the KaHa watch type takes the phone-type command after the clock.
 enum KahaPhoneTypeCommand { supported, unsupported }
+
+/// What a live session asks the watch to measure; a watch runs one measurement at a time.
+enum LiveMeasurement {
+  heartRate,
+  oxygenSaturation,
+  bloodPressure,
+  stress,
+  heartRateVariability,
+  skinTemperature,
+  ecg,
+
+  /// Steps, distance and energy as the watch counts them through the day.
+  activity,
+}
 
 /// The phone's wall-clock time, without a time zone.
 class LocalDateTime {
@@ -489,6 +508,11 @@ sealed class SessionError with _$SessionError implements FrbException {
   /// The system could not supply the random bytes a first bind needs.
   const factory SessionError.randomnessUnavailable({required String message}) =
       SessionError_RandomnessUnavailable;
+
+  /// This watch cannot stream the measurement `live_measurement` asks for.
+  const factory SessionError.unsupportedMeasurement({
+    required LiveMeasurement measurement,
+  }) = SessionError_UnsupportedMeasurement;
 }
 
 /// What every driver needs before it connects.
@@ -501,15 +525,22 @@ class SyncSettings {
   /// Days before today to read; drivers whose watch decides what it sends ignore it.
   final int historyDays;
 
+  /// Set it to stream this measurement live instead of reading the history.
+  final LiveMeasurement? liveMeasurement;
+
   const SyncSettings({
     required this.now,
     required this.utcOffsetMinutes,
     required this.historyDays,
+    this.liveMeasurement,
   });
 
   @override
   int get hashCode =>
-      now.hashCode ^ utcOffsetMinutes.hashCode ^ historyDays.hashCode;
+      now.hashCode ^
+      utcOffsetMinutes.hashCode ^
+      historyDays.hashCode ^
+      liveMeasurement.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -518,7 +549,8 @@ class SyncSettings {
           runtimeType == other.runtimeType &&
           now == other.now &&
           utcOffsetMinutes == other.utcOffsetMinutes &&
-          historyDays == other.historyDays;
+          historyDays == other.historyDays &&
+          liveMeasurement == other.liveMeasurement;
 }
 
 @freezed
