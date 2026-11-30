@@ -565,7 +565,9 @@ mod tests {
     const TODAY_BLOOD_PRESSURE_START: &str = "33daaddaad01100004000d00000c010000d46b";
     const TODAY_RESPIRATION_START: &str = "33daaddaad01100004000f00000e0100005fe6";
     const TODAY_RESPIRATION_STOP: &str = "33daaddaad01100004001000010e0100009cf1";
-    const EARLIER_HEART_RATE_START: &str = "33daaddaad011000040013000003000000f98d";
+    const TODAY_HRV_START: &str = "33daaddaad011000040011000010010000515a";
+    const TODAY_HRV_STOP: &str = "33daaddaad0110000400120001100100008228";
+    const EARLIER_HEART_RATE_START: &str = "33daaddaad011000040015000003000000dc2c";
 
     fn hex(text: &str) -> Vec<u8> {
         (0..text.len())
@@ -702,9 +704,17 @@ mod tests {
             ),
             health("respiration stopped 2", "33000000000000c2a6"),
             written.clone(),
+            health("hrv today 1", "33daaddaad013900040011000010010000050016"),
+            health("hrv today 2", "33002000000000ea070b1d1c0200000a00000000"),
+            health("hrv today 3", "330000000000000000000a2d050005c905c80501"),
+            health("hrv today 4", "33800f"),
+            written.clone(),
+            health("hrv stopped 1", "33daaddaad011900040012000110010000000000"),
+            health("hrv stopped 2", "330000000000002e74"),
+            written.clone(),
             health(
                 "heart rate today 1",
-                "33daaddaad013c0004001100000301780003001d",
+                "33daaddaad013c0004001300000301780003001d",
             ),
             health(
                 "heart rate today 2",
@@ -714,17 +724,17 @@ mod tests {
                 "heart rate today 3",
                 "337814008c1e00a02800b42c01060000000048ff",
             ),
-            health("heart rate today 4", "33002d4b3287"),
+            health("heart rate today 4", "33002d4bd40f"),
             written.clone(),
             health(
                 "heart rate more days 1",
-                "33daaddaad011900040012000103010000000000",
+                "33daaddaad011900040014000103010000000000",
             ),
-            health("heart rate more days 2", "330000000000011ebd"),
+            health("heart rate more days 2", "33000000000001a57d"),
             written.clone(),
             health(
                 "heart rate earlier 1",
-                "33daaddaad013a0004001300000300000002001d",
+                "33daaddaad013a0004001500000300000002001d",
             ),
             health(
                 "heart rate earlier 2",
@@ -734,13 +744,13 @@ mod tests {
                 "heart rate earlier 3",
                 "337814008c1e00a02800b42c010400000000405a",
             ),
-            health("heart rate earlier 4", "333d4b39"),
+            health("heart rate earlier 4", "333d7086"),
             written.clone(),
             health(
                 "heart rate stopped 1",
-                "33daaddaad011900040014000103000000000000",
+                "33daaddaad011900040016000103000000000000",
             ),
-            health("heart rate stopped 2", "33000000000000f16e"),
+            health("heart rate stopped 2", "33000000000000982e"),
         ]
     }
 
@@ -867,7 +877,7 @@ mod tests {
         assert_eq!(
             converse().map(|(_, session)| session.saved_state()),
             Ok(Some(SavedState(hex(
-                "020201ea070b1d01050000000204000000037b00000008260000000a020000000c020000000e03000000"
+                "020201ea070b1d01050000000204000000037b00000008260000000a020000000c020000000e030000001005000000"
             ))))
         );
     }
@@ -909,6 +919,22 @@ mod tests {
         assert_eq!(
             requests_after_event("respiration today 3"),
             Some(vec![write_request(&hex(TODAY_RESPIRATION_STOP))])
+        );
+    }
+
+    #[test]
+    fn conversation_asks_for_hrv_once_respiration_is_stopped() {
+        assert_eq!(
+            requests_after_event("respiration stopped 2"),
+            Some(vec![write_request(&hex(TODAY_HRV_START))])
+        );
+    }
+
+    #[test]
+    fn conversation_stops_hrv_once_its_record_arrived() {
+        assert_eq!(
+            requests_after_event("hrv today 4"),
+            Some(vec![write_request(&hex(TODAY_HRV_STOP))])
         );
     }
 
@@ -974,6 +1000,9 @@ mod tests {
             reading(at, Measurement::RespiratoryRate { breaths_per_minute })
         };
 
+        let hrv =
+            |at, milliseconds| reading(at, Measurement::HeartRateVariability { milliseconds });
+
         assert_eq!(
             samples,
             Ok(vec![
@@ -996,6 +1025,9 @@ mod tests {
                 blood_pressure(1_795_917_600, 118, 76),
                 respiratory_rate(1_795_894_200, 16),
                 respiratory_rate(1_795_901_400, 60),
+                hrv(1_795_923_600, 45),
+                hrv(1_795_924_500, 200),
+                hrv(1_795_924_800, 1),
                 heart_rate(1_795_923_000, 72),
                 heart_rate(1_795_923_300, 75),
                 resting(1_795_890_600, 1_795_977_000),

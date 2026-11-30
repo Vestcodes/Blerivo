@@ -30,7 +30,7 @@ pub use commands::{
 };
 pub use day_series::{
     DaySeries, HeartRateDay, HeartRateZone, SeriesItem, decode_heart_rate_day, decode_hrv_day,
-    decode_spo2_day, decode_stress_day, spo2_samples, stress_samples,
+    decode_spo2_day, decode_stress_day, hrv_samples, spo2_samples, stress_samples,
 };
 pub use error::Error;
 pub use health::{

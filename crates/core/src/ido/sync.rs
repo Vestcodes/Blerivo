@@ -2,9 +2,9 @@ use super::state::ResumeOffsets;
 use super::{
     Error, HealthDataType, HealthQuery, HealthRecord, HealthReply, HistoryDay, LongFrame,
     decode_blood_pressure_day, decode_daily_activity, decode_health_reply, decode_health_size,
-    decode_heart_rate_day, decode_respiration_day, decode_sleep, decode_spo2_day,
+    decode_heart_rate_day, decode_hrv_day, decode_respiration_day, decode_sleep, decode_spo2_day,
     decode_stress_day, decode_temperature, health_size_request, health_sync_start_request,
-    health_sync_stop_request, spo2_samples, stress_samples,
+    health_sync_stop_request, hrv_samples, spo2_samples, stress_samples,
 };
 use crate::readings::Sample;
 use crate::session::SessionError;
@@ -15,7 +15,7 @@ const FROM_THE_FIRST_ITEM: u16 = 0;
 const TODAY: u8 = 0;
 
 /// The record types whose readings have documented units and times, in the order the vendor library syncs them.
-const SYNC_ORDER: [Synced; 8] = [
+const SYNC_ORDER: [Synced; 9] = [
     Synced::Spo2,
     Synced::Stress,
     Synced::Sleep,
@@ -23,6 +23,7 @@ const SYNC_ORDER: [Synced; 8] = [
     Synced::Temperature,
     Synced::BloodPressure,
     Synced::Respiration,
+    Synced::Hrv,
     Synced::HeartRate,
 ];
 
@@ -62,6 +63,7 @@ enum Synced {
     Temperature,
     BloodPressure,
     Respiration,
+    Hrv,
     HeartRate,
 }
 
@@ -170,6 +172,7 @@ impl Synced {
             Synced::Temperature => HealthDataType::Temperature,
             Synced::BloodPressure => HealthDataType::BloodPressure,
             Synced::Respiration => HealthDataType::Respiration,
+            Synced::Hrv => HealthDataType::Hrv,
             Synced::HeartRate => HealthDataType::HeartRate,
         }
     }
@@ -188,6 +191,7 @@ impl Synced {
             Synced::Temperature => decode_temperature(bytes)?.samples(offset)?,
             Synced::BloodPressure => decode_blood_pressure_day(bytes)?.samples(offset)?,
             Synced::Respiration => decode_respiration_day(bytes)?.samples(offset)?,
+            Synced::Hrv => hrv_samples(&decode_hrv_day(bytes)?, offset)?,
             Synced::HeartRate => decode_heart_rate_day(bytes)?.samples(offset)?,
         };
         Ok(samples)
@@ -535,7 +539,7 @@ mod tests {
             .map(|synced| synced.data_type().code())
             .collect();
 
-        assert_eq!(order, vec![1, 2, 7, 8, 10, 12, 14, 3]);
+        assert_eq!(order, vec![1, 2, 7, 8, 10, 12, 14, 16, 3]);
     }
 
     #[test]
