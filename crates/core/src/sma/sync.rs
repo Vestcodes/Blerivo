@@ -4,17 +4,17 @@ use super::commands::{BoundWatch, SleepAlgorithm};
 use super::frame::Frame;
 use super::records::{
     ActivityRecord, History, SleepPoint, decode_activity_records, decode_blood_oxygen_records,
-    decode_blood_pressure_records, decode_heart_rate_records, decode_sleep_points,
-    decode_stress_records, decode_temperature_records, history_delete_request,
-    history_read_request,
+    decode_blood_pressure_records, decode_heart_rate_records,
+    decode_heart_rate_variability_records, decode_sleep_points, decode_stress_records,
+    decode_temperature_records, history_delete_request, history_read_request,
 };
 use super::sleep::sleep_samples;
 use crate::readings::{InstantOutOfRange, Sample};
 use crate::session::SessionError;
 use crate::time::UtcOffset;
 
-/// boAt's order.
-const SYNCED_HISTORIES: [SyncedHistory; 7] = [
+/// boAt's order, then heart rate variability.
+const SYNCED_HISTORIES: [SyncedHistory; 8] = [
     SyncedHistory::Activity,
     SyncedHistory::Sleep,
     SyncedHistory::HeartRate,
@@ -22,6 +22,7 @@ const SYNCED_HISTORIES: [SyncedHistory; 7] = [
     SyncedHistory::Temperature,
     SyncedHistory::BloodOxygen,
     SyncedHistory::Stress,
+    SyncedHistory::HeartRateVariability,
 ];
 const FINAL_BATCH_MOST_RECORDS: usize = 1;
 
@@ -34,6 +35,7 @@ enum SyncedHistory {
     Temperature,
     BloodOxygen,
     Stress,
+    HeartRateVariability,
 }
 
 impl SyncedHistory {
@@ -46,6 +48,7 @@ impl SyncedHistory {
             SyncedHistory::Temperature => History::Temperature,
             SyncedHistory::BloodOxygen => History::BloodOxygen,
             SyncedHistory::Stress => History::Stress,
+            SyncedHistory::HeartRateVariability => History::HeartRateVariability,
         }
     }
 }
@@ -178,6 +181,11 @@ impl HistorySync {
             SyncedHistory::Stress => readings(decode_stress_records(payload)?, |record| {
                 record.sample(offset)
             }),
+            SyncedHistory::HeartRateVariability => {
+                readings(decode_heart_rate_variability_records(payload)?, |record| {
+                    record.sample(offset)
+                })
+            }
         }
     }
 
@@ -315,7 +323,7 @@ mod tests {
 
     #[test]
     fn reads_the_listed_histories_in_boat_order() {
-        let sync = sync_of(vec![0x050D, 0x0509, 0x0505, 0x0502]);
+        let sync = sync_of(vec![0x050A, 0x050D, 0x0509, 0x0505, 0x0502]);
 
         assert_eq!(
             requests_until_done(sync),
@@ -324,6 +332,7 @@ mod tests {
                 history_read_request(History::Sleep),
                 history_read_request(History::BloodOxygen),
                 history_read_request(History::Stress),
+                history_read_request(History::HeartRateVariability),
             ]
         );
     }
@@ -375,6 +384,23 @@ mod tests {
             samples_of(&mut sync, &read_reply(0x0D, &in_and_out_of_scale))
                 .map(|samples| samples.len()),
             Some(1)
+        );
+    }
+
+    #[test]
+    fn drops_a_heart_rate_variability_of_zero_from_a_batch() {
+        let mut sync = sync_of(vec![0x050A]);
+        let value_then_none = [
+            0x32, 0x9E, 0x98, 0x00, 48, 55, 0x32, 0x9E, 0xA6, 0x10, 0, 55,
+        ];
+
+        assert_eq!(
+            samples_of(&mut sync, &read_reply(0x0A, &value_then_none)),
+            Some(vec![Sample {
+                start: UnixSeconds(1_795_919_400),
+                end: UnixSeconds(1_795_919_400),
+                measurement: Measurement::HeartRateVariability { milliseconds: 48 },
+            }])
         );
     }
 
