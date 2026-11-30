@@ -431,7 +431,6 @@ impl WatchSession {
         time_zone: NoiseWearTimeZone,
         hour_format: HourFormat,
     ) -> Result<Self, SessionError> {
-        settings.require_history()?;
         let pairing = match read_saved_state(saved_state, noise_wear::PairingKey::from_saved_state)?
         {
             Some(key) => noise_wear::Pairing::Reconnect(key),
@@ -445,7 +444,10 @@ impl WatchSession {
             pairing,
             session_numbers: randomness::noise_wear_session_numbers()?,
         };
-        Ok(Self::driving(noise_wear::NoiseWearSession::new(config)))
+        Ok(Self::driving(match settings.live() {
+            None => noise_wear::NoiseWearSession::new(config),
+            Some(live) => noise_wear::NoiseWearSession::live(config, live)?,
+        }))
     }
 
     #[uniffi::constructor]

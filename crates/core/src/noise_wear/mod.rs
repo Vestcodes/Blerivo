@@ -15,6 +15,7 @@ mod properties;
 mod samples;
 mod session;
 mod sport;
+mod stream;
 mod sync;
 mod transfer;
 

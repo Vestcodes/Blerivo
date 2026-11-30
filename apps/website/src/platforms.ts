@@ -106,7 +106,7 @@ export const platforms: Platform[] = [
     name: 'Noise_Wear',
     foundIn: 'watches on Noise’s own protocol',
     syncs: ['Steps', 'Distance', 'Energy burned (kind not stated)', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Skin temperature', 'Sleep'],
-    streams: [],
+    streams: ['Heart rate', 'SpO2', 'Stress'],
   },
   {
     name: 'Ryeex',

@@ -92,6 +92,19 @@ impl Link {
         })
     }
 
+    /// The answer to a watch request goes out behind any transfer still awaiting its ack.
+    pub(super) fn reply(
+        &mut self,
+        message: &[u8],
+        protection: &impl Protection,
+    ) -> Result<Vec<Request>, Error> {
+        let session = TransferSession(self.numbers.draw());
+        let transfer = OutgoingTransfer::new(session, protection, message, self.chunk_size)?;
+        let opening = self.outgoing.is_empty().then(|| transfer.command_packet());
+        self.outgoing.push_back(transfer);
+        Ok(self.writes(opening.into_iter().collect()))
+    }
+
     pub(super) fn take(&mut self, value: &[u8]) -> Result<Received, Error> {
         let mut received = Received::default();
         for packet in split_glued_packets(value) {
@@ -295,5 +308,44 @@ mod tests {
         let mut link = sending(&get_device_status());
 
         assert_eq!(written(link.take(&hex("0000033412"))), Ok(vec![]));
+    }
+
+    fn replies(link: &mut Link) -> Vec<Vec<u8>> {
+        written(link.reply(b"ab", &Plain).map(|writes| Received {
+            writes,
+            message: None,
+        }))
+        .unwrap_or_default()
+    }
+
+    #[test]
+    fn opens_a_reply_at_once_when_no_transfer_awaits_its_ack() {
+        let mut link = Link::new(PACKETS, SessionNumbers::starting_at(0x1000));
+
+        assert_eq!(replies(&mut link), vec![hex("0000000010000100")]);
+    }
+
+    #[test]
+    fn queues_a_reply_behind_a_transfer_awaiting_its_ack() {
+        let mut link = sending(&Command {
+            cmd: Cmd::PROP_SET,
+            body: Vec::new(),
+        });
+
+        assert_eq!(replies(&mut link), Vec::<Vec<u8>>::new());
+    }
+
+    #[test]
+    fn opens_a_queued_reply_once_the_earlier_transfer_is_acked() {
+        let mut link = sending(&Command {
+            cmd: Cmd::PROP_SET,
+            body: Vec::new(),
+        });
+        let _ = replies(&mut link);
+
+        assert_eq!(
+            written(link.take(&hex("0000010110000800"))),
+            Ok(vec![hex("0000000210000100")])
+        );
     }
 }
