@@ -8,6 +8,7 @@ mod events;
 mod frame;
 mod history;
 mod link;
+mod live;
 mod message;
 mod records;
 mod session;

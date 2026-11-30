@@ -29,7 +29,7 @@ const BAD_RECORD_TIME: u32 = u32::MAX;
 const CENTIMETRES_PER_METRE: u32 = 100;
 const HIGHEST_STRESS_SCORE: u32 = 100;
 /// Heart rate, SpO2 and stress readings the vendor SDK keeps.
-const VALID_READING: Range<u32> = 1..65_535;
+pub(super) const VALID_READING: Range<u32> = 1..65_535;
 
 /// The records of one 8803 frame; ack every frame with `history_ack`, decoded or not.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -7,8 +7,12 @@ use super::events::{WatchEvent, decode_event};
 use super::frame::Frame;
 use super::history::history_ack;
 use super::link::{COMMANDS, Channel, EVENTS, HISTORY, Link, OTA_CONTROL};
+use super::live::LiveChannel;
 use super::sync::HistorySync;
-use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError};
+use crate::session::{
+    Characteristic, Clock, Event, LiveSettings, Progress, Request, Session, SessionError,
+    UnsupportedMeasurement,
+};
 use crate::time::{LocalDateTime, UtcOffset};
 
 const REQUIRED_CHARACTERISTICS: [Characteristic; 3] = [COMMANDS, EVENTS, HISTORY];
@@ -30,12 +34,26 @@ pub struct SessionConfig {
     pub bluetooth_address: [u8; 6],
 }
 
-/// One EastApex history sync: set the clock, read the features and watch info, bind an unbound watch, then
-/// ack and take the upload until the watch reports its end.
+/// One EastApex session: set the clock, read the features and watch info, bind an unbound watch, then ack and
+/// take the upload until the watch reports its end, or stream one live vital until stopped.
 pub struct EastApexSession {
     config: SessionConfig,
+    purpose: Purpose,
     link: Link,
     step: Step,
+}
+
+#[derive(Clone, Copy)]
+enum Purpose {
+    History,
+    Live(LiveStream),
+}
+
+/// A live vital, and the clock that dates its readings.
+#[derive(Clone, Copy)]
+struct LiveStream {
+    channel: LiveChannel,
+    clock: Clock,
 }
 
 enum Step {
@@ -45,6 +63,9 @@ enum Step {
     ReadingWatchInfo,
     Binding,
     Syncing(HistorySync),
+    Streaming(LiveStream),
+    /// Waits until the watch answers the switch off.
+    Closing,
     Finished,
 }
 
@@ -54,9 +75,22 @@ impl EastApexSession {
     pub fn new(config: SessionConfig) -> Self {
         EastApexSession {
             config,
+            purpose: Purpose::History,
             link: Link::new(),
             step: Step::AwaitingServices,
         }
+    }
+
+    /// Streams heart rate, stress or SpO2 from the watch's real-time report until stopped.
+    pub fn live(config: SessionConfig, live: LiveSettings) -> Result<Self, UnsupportedMeasurement> {
+        let stream = LiveStream {
+            channel: LiveChannel::try_from(live.measurement)?,
+            clock: live.clock,
+        };
+        Ok(EastApexSession {
+            purpose: Purpose::Live(stream),
+            ..Self::new(config)
+        })
     }
 
     fn advance(&mut self, step: Step, event: Event) -> Advance {
@@ -133,7 +167,14 @@ impl EastApexSession {
             Step::ReadingWatchInfo => on_answer(frame, decode_watch_info, step, |info| {
                 self.bind_when_unbound(info.binding)
             }),
-            Step::Binding => on_answer(frame, decode_respond, step, |()| self.bound()),
+            Step::Binding => on_answer(frame, decode_respond, step, |()| self.start()),
+            Step::Streaming(_) => {
+                answer(frame, decode_respond)?;
+                unchanged(step)
+            }
+            Step::Closing => on_answer(frame, decode_respond, step, |()| {
+                Ok((Step::Finished, finished()))
+            }),
             Step::Syncing(sync) => {
                 answer(frame, decode_respond)?;
                 unchanged(Step::Syncing(sync))
@@ -149,11 +190,20 @@ impl EastApexSession {
                 let bind = bind_request(self.config.bluetooth_address);
                 self.ask(Step::Binding, &bind)
             }
-            BindingState::Bound | BindingState::Other(_) => self.bound(),
+            BindingState::Bound | BindingState::Other(_) => self.start(),
         }
     }
 
-    fn bound(&self) -> Advance {
+    fn start(&self) -> Advance {
+        match self.purpose {
+            Purpose::History => self.start_history(),
+            Purpose::Live(stream) => {
+                self.ask(Step::Streaming(stream), &LiveChannel::start_request())
+            }
+        }
+    }
+
+    fn start_history(&self) -> Advance {
         let sync = HistorySync::new(self.config.offset);
         let upload = sync.request();
         self.ask(Step::Syncing(sync), &upload)
@@ -172,6 +222,15 @@ impl EastApexSession {
     }
 
     fn take_event(&mut self, step: Step, frame: &Frame) -> Advance {
+        if let Step::Streaming(stream) = step {
+            if let Some(sample) = stream.channel.sample(frame, (stream.clock)())? {
+                let progress = Progress {
+                    samples: vec![sample],
+                    ..Progress::default()
+                };
+                return Ok((step, progress));
+            }
+        }
         match (decode_event(frame)?, step) {
             (WatchEvent::MtuReported(piece_size), step) => {
                 self.link.resize(piece_size);
@@ -195,6 +254,15 @@ impl Session for EastApexSession {
         let (step, progress) = self.advance(step, event)?;
         self.step = step;
         Ok(progress)
+    }
+
+    /// A live vital closes once the watch answers the switch off; anything else ends at once.
+    fn stop(&mut self) -> Result<Progress, SessionError> {
+        let Step::Streaming(_) = std::mem::replace(&mut self.step, Step::Finished) else {
+            return Ok(finished());
+        };
+        self.step = Step::Closing;
+        Ok(requesting(self.link.command(&LiveChannel::stop_request())))
     }
 }
 
@@ -260,6 +328,7 @@ fn finished() -> Progress {
 mod tests {
     use super::*;
     use crate::readings::{Measurement, Sample, SleepStage};
+    use crate::session::LiveMeasurement;
     use crate::time::UnixSeconds;
 
     const NOVEMBER_29_2026_10_AM: LocalDateTime = LocalDateTime {
@@ -717,6 +786,203 @@ mod tests {
                     Measurement::RestingHeartRate { bpm: 58 }
                 ),
             ])
+        );
+    }
+
+    const REAL_TIME_START: [u8; 8] = [0xEA, 0x04, 0x00, 0x34, 0x00, 0x08, 0x01, 0xEF];
+    const REAL_TIME_STOP: [u8; 6] = [0xEA, 0x02, 0x00, 0x34, 0x00, 0xEF];
+    const REAL_TIME_REPORT: [u8; 12] = [
+        0xEA, 0x08, 0x00, 0xD7, 0x07, 0x28, 0x48, 0x30, 0x2A, 0x38, 0x61, 0xEF,
+    ];
+    const REAL_TIME_REPORT_WITHOUT_HEART_RATE: [u8; 10] =
+        [0xEA, 0x06, 0x00, 0xD7, 0x07, 0x30, 0x2A, 0x38, 0x61, 0xEF];
+    const MEASUREMENT_REPORT: [u8; 10] =
+        [0xEA, 0x06, 0x00, 0xD9, 0x07, 0x08, 0x01, 0x10, 0x48, 0xEF];
+
+    fn session_clock() -> UnixSeconds {
+        UnixSeconds(1_796_000_000)
+    }
+
+    fn live_session(measurement: LiveMeasurement) -> Result<EastApexSession, SessionError> {
+        let live = LiveSettings {
+            measurement,
+            clock: session_clock,
+        };
+        Ok(EastApexSession::live(CONFIG, live)?)
+    }
+
+    /// A live session that has asked the bound watch to switch the real-time report on.
+    fn streaming(measurement: LiveMeasurement) -> EastApexSession {
+        let mut session = live_session(measurement).expect("the measurement is streamed");
+        let connected = Event::Connected {
+            characteristics: vec![COMMANDS, EVENTS, HISTORY, OTA_CONTROL],
+        };
+        for event in [
+            connected,
+            reply(&RESPOND),
+            reply(&FEATURES_REPLY),
+            reply(&BOUND_WATCH_INFO),
+        ] {
+            session.handle(event).expect("the handshake goes through");
+        }
+        session
+    }
+
+    fn report(value: &[u8]) -> Event {
+        notified(EVENTS, value)
+    }
+
+    fn live_samples(measurement: LiveMeasurement, event: Event) -> Option<Vec<Sample>> {
+        let mut session = streaming(measurement);
+        session.handle(event).ok().map(|progress| progress.samples)
+    }
+
+    fn instant(measurement: Measurement) -> Sample {
+        Sample {
+            start: session_clock(),
+            end: session_clock(),
+            measurement,
+        }
+    }
+
+    #[test]
+    fn switches_the_real_time_report_on_once_the_watch_is_bound() {
+        let mut session = live_session(LiveMeasurement::HeartRate).expect("heart rate streams");
+        for event in [
+            Event::Connected {
+                characteristics: vec![COMMANDS, EVENTS, HISTORY],
+            },
+            reply(&RESPOND),
+            reply(&FEATURES_REPLY),
+        ] {
+            session.handle(event).expect("the handshake goes through");
+        }
+
+        assert_eq!(
+            requests_after(&mut session, reply(&BOUND_WATCH_INFO)),
+            Some(vec![write(&REAL_TIME_START)])
+        );
+    }
+
+    #[test]
+    fn dates_a_live_heart_rate_by_the_clock() {
+        assert_eq!(
+            live_samples(LiveMeasurement::HeartRate, report(&REAL_TIME_REPORT)),
+            Some(vec![instant(Measurement::HeartRate { bpm: 72 })])
+        );
+    }
+
+    #[test]
+    fn takes_the_stress_score_from_the_real_time_report() {
+        assert_eq!(
+            live_samples(LiveMeasurement::Stress, report(&REAL_TIME_REPORT)),
+            Some(vec![instant(Measurement::Stress { score: 42 })])
+        );
+    }
+
+    #[test]
+    fn takes_the_oxygen_saturation_from_the_real_time_report() {
+        assert_eq!(
+            live_samples(LiveMeasurement::OxygenSaturation, report(&REAL_TIME_REPORT)),
+            Some(vec![instant(Measurement::OxygenSaturation { percent: 97 })])
+        );
+    }
+
+    #[test]
+    fn gives_no_heart_rate_for_a_report_without_one() {
+        assert_eq!(
+            live_samples(
+                LiveMeasurement::HeartRate,
+                report(&REAL_TIME_REPORT_WITHOUT_HEART_RATE)
+            ),
+            Some(Vec::new())
+        );
+    }
+
+    #[test]
+    fn gives_no_reading_for_a_measurement_report() {
+        assert_eq!(
+            live_samples(LiveMeasurement::HeartRate, report(&MEASUREMENT_REPORT)),
+            Some(Vec::new())
+        );
+    }
+
+    #[test]
+    fn fails_when_the_watch_rejects_the_real_time_switch() {
+        let mut session = streaming(LiveMeasurement::HeartRate);
+
+        assert_eq!(
+            error_after(&mut session, reply(&REJECTED)),
+            Some(Error::Rejected { code: 1 })
+        );
+    }
+
+    #[test]
+    fn sends_the_switch_off_once_stopped_while_streaming() {
+        let stopped = streaming(LiveMeasurement::HeartRate).stop();
+
+        assert_eq!(
+            stopped.map(|progress| progress.requests).ok(),
+            Some(vec![write(&REAL_TIME_STOP)])
+        );
+    }
+
+    #[test]
+    fn stays_open_until_the_watch_answers_the_switch_off() {
+        let mut session = streaming(LiveMeasurement::HeartRate);
+        let stopped = session.stop().expect("the switch off goes out");
+
+        assert!(!stopped.finished);
+    }
+
+    #[test]
+    fn stays_open_for_a_reading_that_arrives_after_the_switch_off() {
+        let mut session = streaming(LiveMeasurement::HeartRate);
+        session.stop().expect("the switch off goes out");
+
+        assert_eq!(
+            session
+                .handle(report(&REAL_TIME_REPORT))
+                .map(|progress| progress.finished)
+                .ok(),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn finishes_once_the_watch_answers_the_switch_off() {
+        let mut session = streaming(LiveMeasurement::HeartRate);
+        session.stop().expect("the switch off goes out");
+
+        assert_eq!(
+            session
+                .handle(reply(&RESPOND))
+                .map(|progress| progress.finished)
+                .ok(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn finishes_at_once_when_stopped_before_streaming() {
+        let mut session = live_session(LiveMeasurement::HeartRate).expect("heart rate streams");
+
+        assert_eq!(
+            session.stop().map(|progress| progress.finished).ok(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn refuses_a_live_measurement_eastapex_cannot_stream() {
+        let live = LiveSettings {
+            measurement: LiveMeasurement::Activity,
+            clock: session_clock,
+        };
+
+        assert_eq!(
+            EastApexSession::live(CONFIG, live).err(),
+            Some(UnsupportedMeasurement(LiveMeasurement::Activity))
         );
     }
 }

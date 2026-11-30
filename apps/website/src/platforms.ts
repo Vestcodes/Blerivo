@@ -49,7 +49,7 @@ export const platforms: Platform[] = [
     name: 'EastApex',
     foundIn: 'boAt Leap Call, Storm Call, Wave Call and others',
     syncs: ['Sleep', 'Steps', 'Distance', 'Active energy', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress'],
-    streams: [],
+    streams: ['Heart rate', 'SpO2', 'Stress'],
     note: `Binding a new watch ${iosCannotReadAddress}.`,
   },
   {
