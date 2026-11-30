@@ -1,4 +1,5 @@
 ---
+import { liveProtocolCount } from '../coverage';
 import { links } from '../links';
 import { platforms } from '../platforms';
 import Button from './Button.astro';
@@ -16,7 +17,7 @@ const capabilities: Capability[] = [
   {
     icon: 'bluetooth',
     title: 'Sans-IO watch sessions',
-    text: `${platforms.length} OEM watch protocols each have a sync session in the Rust core. Your app performs the Bluetooth requests a session returns and reports what happened; the session turns the replies into readings.`,
+    text: `${platforms.length} OEM watch protocols each have a sync session in the Rust core, and ${liveProtocolCount} of them also stream live readings as the watch measures. Your app performs the Bluetooth requests a session returns and reports what happened; the session turns the replies into readings.`,
     action: { href: '#platforms', label: 'See the protocols' },
   },
   {
