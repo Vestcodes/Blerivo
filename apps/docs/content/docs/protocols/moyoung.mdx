@@ -21,12 +21,33 @@ Found in many Fire-Boltt, Noise, Boult and Zebronics watches. Brand names descri
 - Skin temperature
 - Stored ECG
 
+## What it streams
+
+- Heart rate
+- SpO2
+- Blood pressure
+- Stress
+- Heart-rate variability
+- Skin temperature
+- ECG
+- Steps
+- Distance
+- Active energy
+
 ## How a sync runs
 
 Identify the protocol, bind when asked, set the clock, then pull the history. After the nights it reads each
 earlier day's totals, and it ends with the heart-rate variability, stress and breath-rate records. The heart-rate variability records are read only when the watch says it measures them. After the heart-rate ring, a watch with
 FEE8 hands over its last stored ECG when the session knows its ECG chip.
 If the watch reports scheduled temperature as switched on, the sync then reads today's 30-minute temperatures.
+
+A live session runs the same steps up to the clock, then starts the measurement the session names. Heart rate runs
+the watch's dynamic heart rate, whose 0x68 replies carry each rate until the session stops it with 0x68 FF. SpO2,
+blood pressure, stress, heart-rate variability and skin temperature are spot measurements: the session starts one,
+takes the watch's result and finishes. The ECG starts with 0x6F 01, hands over each FEE7 or FEE8 notification as an
+[ECG recording](/concepts/ecg-recordings) that starts when its first piece arrived, and finishes when the watch ends
+the recording; the session answers with the stop. Activity reads the day's totals once and then follows the watch's
+FEE1 updates. Every reading is dated by the clock. Stopping sends the measurement's stop and ends the session.
 
 ## Constructor
 
@@ -38,7 +59,7 @@ Besides `settings` and `saved_state`:
 
 - `function_bits`: The function bits of the watch's FEEA advertisement, when it has them.
 - `ecg_front_end`: The watch's ECG chip, TYHX or TI (`is_ecg` 1 or 2). It
-  sets the sample width. Without it, the stored ECG is not read.
+  sets the sample width. Without it, the stored ECG is not read and a live ECG is refused.
 
 ## Limits
 
@@ -56,3 +77,17 @@ Besides `settings` and `saved_state`:
   a TYHX value above 2,147,483,647 is kept as 2,147,483,647.
 - Every sync hands over the watch's last stored ECG again, so keep one recording per start time.
 - A watch that sends no stored ECG within 5 s gets none, and the sync goes on.
+- Live heart rate streams the dynamic heart rate and skips a rate outside 40 to 200. The single heart rate (0x6D) and
+  the standard heart-rate characteristic (2A37) are not used, since both show up during any heart-rate measurement
+  and would repeat the dynamic stream. A two-byte 0x68 reply ending in 01 is a workout update and is skipped.
+- Live SpO2 keeps only 90 to 100 and live temperature only 30 to 45 °C, as the history does. A live stress keeps only
+  1 to 99 and a live heart-rate variability only 1 to 249 ms. A result outside the range is
+  no reading, so the session keeps waiting until it is stopped.
+- Live blood pressure reads only a three-byte 0x69 reply and skips a pressure with a zero. The facts do not say
+  how long a spot measurement runs or whether the watch ends it without a result, so stop it from your own timeout.
+- The facts do not describe a reply to any stop, so a live session ends as soon as it sends the stop.
+- A live ECG has no scale and no result summary: the watch sends no heart rate for it. Without the watch's ECG chip,
+  `ecg_front_end`, a live ECG is refused. The facts do not say what the phone's 0x6F 10 and 0x6F 20 messages
+  mean to the watch, so the session does not send them.
+- Live activity is today's totals: steps, metres and kilocalories (kcal, activity energy), spanning local midnight to
+  now. A total of 0 is skipped, and active time is not streamed since its unit is not stated.

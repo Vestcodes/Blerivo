@@ -6,7 +6,7 @@ use super::{Error, encode_frame};
 use crate::readings::{InstantOutOfRange, Sample, SkinTemperatureSample, slot_samples};
 use crate::time::{LocalDay, MinuteOfDay};
 
-const TEMPERATURE_COMMAND: u8 = 0x3B;
+pub(super) const TEMPERATURE_COMMAND: u8 = 0x3B;
 const TEMPERATURE_RING_COMMAND: u8 = 0x3F;
 const RESULT: u8 = 0x00;
 const MEASURE: u8 = 0x01;

@@ -1,7 +1,7 @@
 use super::parts::{DayPart, decode_fixed_width_part, part_request};
 use super::{Error, encode_frame};
 
-const BLOOD_PRESSURE_COMMAND: u8 = 0x69;
+pub(super) const BLOOD_PRESSURE_COMMAND: u8 = 0x69;
 const BLOOD_PRESSURE_RING_COMMAND: u8 = 0x3D;
 const START: [u8; 3] = [0x00, 0x00, 0x00];
 const STOP: [u8; 3] = [0xFF, 0xFF, 0xFF];

@@ -22,6 +22,7 @@ mod settings;
 mod sleep;
 mod spo2;
 mod steps;
+mod stream;
 mod sync;
 mod temperature;
 mod vitals;

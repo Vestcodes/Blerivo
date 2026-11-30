@@ -7,9 +7,12 @@ use super::device::{
 use super::ecg::EcgFrontEnd;
 use super::frame::{Frame, FrameAssembler};
 use super::link::Link;
+use super::stream::{LiveChannel, LiveStream};
 use super::sync::{HistoryDays, HistorySync, PhoneClock};
+use crate::readings::Sample;
 use crate::session::{
-    Characteristic, Event, Progress, Request, SavedState, Session, SessionError, TimerId,
+    Characteristic, Event, LiveSettings, Progress, Request, SavedState, Session, SessionError,
+    TimerId, UnsupportedMeasurement,
 };
 use crate::time::{LocalDateTime, UtcOffset};
 
@@ -90,10 +93,18 @@ impl SessionConfig {
 /// One Moyoung V2 history sync: identify the protocol, bind when asked, set the clock, then pull the history.
 pub struct MoyoungSession {
     config: SessionConfig,
+    purpose: Purpose,
     replies: FrameAssembler,
     step: Step,
     bound_id: Option<BindId>,
     stored_ecg: Option<EcgFrontEnd>,
+    step_counter: Option<Characteristic>,
+}
+
+#[derive(Clone, Copy)]
+enum Purpose {
+    History,
+    Live(LiveStream),
 }
 
 enum Step {
@@ -102,6 +113,7 @@ enum Step {
     ExchangingMtu(Link),
     Binding(Link, BindId),
     Syncing(Link, HistorySync),
+    Streaming(Link, LiveStream),
     Finished,
 }
 
@@ -111,11 +123,22 @@ impl MoyoungSession {
     pub fn new(config: SessionConfig) -> Self {
         MoyoungSession {
             config,
+            purpose: Purpose::History,
             replies: FrameAssembler::default(),
             step: Step::AwaitingServices,
             bound_id: None,
             stored_ecg: None,
+            step_counter: None,
         }
+    }
+
+    /// Streams one measurement until stopped or, for a spot measurement, until the watch has its result.
+    pub fn live(config: SessionConfig, live: LiveSettings) -> Result<Self, UnsupportedMeasurement> {
+        let channel = LiveChannel::for_measurement(live.measurement, config.ecg_front_end)?;
+        Ok(MoyoungSession {
+            purpose: Purpose::Live(LiveStream::new(channel, live.clock)),
+            ..Self::new(config)
+        })
     }
 
     fn advance(&mut self, step: Step, event: Event) -> Advance {
@@ -153,6 +176,36 @@ impl MoyoungSession {
                 history.take_ecg_samples(&value)?;
                 unchanged(Step::Syncing(link, history))
             }
+            (
+                Step::Streaming(link, mut stream),
+                Event::Notified {
+                    characteristic,
+                    value,
+                },
+            ) if is_ecg_stream(characteristic) => {
+                let progress = Progress {
+                    ecg_recordings: stream.ecg_piece(&value)?.into_iter().collect(),
+                    ..Progress::default()
+                };
+                Ok((Step::Streaming(link, stream), progress))
+            }
+            (
+                Step::Streaming(link, stream),
+                Event::Notified {
+                    characteristic,
+                    value,
+                }
+                | Event::Read {
+                    characteristic,
+                    value,
+                },
+            ) if has_short_uuid(characteristic, STEP_COUNTER) => {
+                let progress = Progress {
+                    samples: stream.day_totals(&value, self.config.offset)?,
+                    ..Progress::default()
+                };
+                Ok((Step::Streaming(link, stream), progress))
+            }
             (Step::Syncing(link, history), Event::TimerFired(timer)) => {
                 time_out(link, history, timer)
             }
@@ -169,6 +222,7 @@ impl MoyoungSession {
             .config
             .ecg_front_end
             .filter(|_| find(characteristics, NEW_ECG_SAMPLES).is_some());
+        self.step_counter = find(characteristics, STEP_COUNTER);
         let link = Link::new(require(characteristics, COMMANDS)?);
         let subscriptions = SUBSCRIPTION_ORDER
             .iter()
@@ -208,15 +262,41 @@ impl MoyoungSession {
     }
 
     fn set_clock_then_sync(&self, link: Link) -> Advance {
+        let mut requests = link.send(set_time_command(self.config.wall_clock()?)?);
+        requests.extend(link.send(set_time_zone_command(self.config.offset)));
+        match self.purpose {
+            Purpose::History => Ok(self.start_history(link, requests)),
+            Purpose::Live(stream) => Ok(self.start_live(link, stream, requests)),
+        }
+    }
+
+    fn start_history(&self, link: Link, mut requests: Vec<Request>) -> (Step, Progress) {
         let history = HistorySync::new(
             self.config.phone_clock(),
             self.config.history_days,
             self.stored_ecg,
         );
-        let mut requests = link.send(set_time_command(self.config.wall_clock()?)?);
-        requests.extend(link.send(set_time_zone_command(self.config.offset)));
         requests.extend(ask(link, &history));
-        Ok((Step::Syncing(link, history), requesting(requests)))
+        (Step::Syncing(link, history), requesting(requests))
+    }
+
+    /// The day's totals have no command, so the session reads them once and then waits for the watch's updates.
+    fn start_live(
+        &self,
+        link: Link,
+        stream: LiveStream,
+        mut requests: Vec<Request>,
+    ) -> (Step, Progress) {
+        match stream.channel {
+            LiveChannel::Activity => requests.extend(self.step_counter.map(Request::Read)),
+            channel => requests.extend(
+                channel
+                    .start_command()
+                    .into_iter()
+                    .flat_map(|command| link.send(command)),
+            ),
+        }
+        (Step::Streaming(link, stream), requesting(requests))
     }
 
     /// A chunk that does not complete a frame, or cannot start one, is nothing a step waits for.
@@ -236,6 +316,7 @@ impl MoyoungSession {
                 self.bound(link, id, decode_bind_state(&frame.payload)?)
             }
             Step::Syncing(link, history) => take_history_reply(link, history, frame),
+            Step::Streaming(link, stream) => take_live_reply(link, stream, frame),
             step => unchanged(step),
         }
     }
@@ -271,6 +352,54 @@ impl Session for MoyoungSession {
     fn saved_state(&self) -> Option<SavedState> {
         self.bound_id.map(BindId::to_saved_state)
     }
+
+    /// The facts describe no reply to a stop, so the session ends with the stop request.
+    fn stop(&mut self) -> Result<Progress, SessionError> {
+        let Step::Streaming(link, stream) = std::mem::replace(&mut self.step, Step::Finished)
+        else {
+            return Ok(finished());
+        };
+        Ok(Progress {
+            requests: stop_requests(link, stream),
+            ..finished()
+        })
+    }
+}
+
+/// A spot measurement ends with its result, and the watch ends an ECG with a 0x6F reply that the phone answers
+/// with the stop; other replies are readings or go by unread.
+fn take_live_reply(link: Link, stream: LiveStream, frame: &Frame) -> Advance {
+    if stream.channel.is_recording_end(frame) {
+        let progress = Progress {
+            requests: stop_requests(link, stream),
+            ..finished()
+        };
+        return Ok((Step::Finished, progress));
+    }
+    let samples: Vec<Sample> = stream.reading_sample(frame)?.into_iter().collect();
+    if samples.is_empty() || !stream.channel.ends_with_a_reading() {
+        let progress = Progress {
+            samples,
+            ..Progress::default()
+        };
+        return Ok((Step::Streaming(link, stream), progress));
+    }
+    Ok((
+        Step::Finished,
+        Progress {
+            samples,
+            ..finished()
+        },
+    ))
+}
+
+fn stop_requests(link: Link, stream: LiveStream) -> Vec<Request> {
+    stream
+        .channel
+        .stop_command()
+        .into_iter()
+        .flat_map(|command| link.send(command))
+        .collect()
 }
 
 fn take_history_reply(link: Link, mut history: HistorySync, frame: &Frame) -> Advance {
@@ -356,9 +485,12 @@ fn finished() -> Progress {
 
 #[cfg(test)]
 mod tests {
+    use super::super::ecg::ecg_stop_command;
+    use super::super::frame::{encode_frame, mark_after_mtu_exchange};
+    use super::super::live::{dynamic_heart_rate_start, dynamic_heart_rate_stop};
     use super::*;
     use crate::readings::{EcgRecording, Measurement, Sample, SleepStage};
-    use crate::session::Uuid;
+    use crate::session::{LiveMeasurement, Uuid};
     use crate::time::UnixSeconds;
 
     const DATA_SERVICE: Uuid = Uuid::short(0xFEEA);
@@ -1407,5 +1539,208 @@ mod tests {
         }
 
         assert_eq!(after_late_timer, Some(Progress::default()));
+    }
+
+    const LIVE_WATCH: SessionConfig = SessionConfig {
+        function_bits: None,
+        ecg_front_end: Some(EcgFrontEnd::Ti),
+        ..BINDING_WATCH
+    };
+    const LIVE_INSTANT: UnixSeconds = UnixSeconds(1_796_000_000);
+    const MIDNIGHT_IN_INDIA: UnixSeconds = UnixSeconds(1_795_977_000);
+
+    fn live_clock() -> UnixSeconds {
+        LIVE_INSTANT
+    }
+
+    fn live_after_mtu(measurement: LiveMeasurement) -> (MoyoungSession, Progress) {
+        let live = LiveSettings {
+            measurement,
+            clock: live_clock,
+        };
+        let mut session =
+            MoyoungSession::live(LIVE_WATCH, live).expect("the watch streams the measurement");
+        let _ = session.handle(Event::Connected {
+            characteristics: vec![FEE1, FEE2, FEE3, FEE7, MANUFACTURER],
+        });
+        let _ = session.handle(Event::Read {
+            characteristic: MANUFACTURER,
+            value: b"MOYOUNG-V2".to_vec(),
+        });
+        let progress = session.handle(Event::MtuChanged { mtu: 247 });
+        (session, progress.unwrap_or_default())
+    }
+
+    fn after_reply(measurement: LiveMeasurement, command: u8, payload: &[u8]) -> Progress {
+        let (mut session, _) = live_after_mtu(measurement);
+        let frame = encode_frame(command, payload).expect("a short payload fits a frame");
+        session.handle(notified(&frame)).unwrap_or_default()
+    }
+
+    fn sent_after_mtu(frame: Vec<u8>) -> Request {
+        write(&mark_after_mtu_exchange(frame))
+    }
+
+    fn live_sample(measurement: Measurement) -> Sample {
+        Sample {
+            start: LIVE_INSTANT,
+            end: LIVE_INSTANT,
+            measurement,
+        }
+    }
+
+    #[test]
+    fn starts_the_dynamic_heart_rate_once_the_clock_is_set() {
+        let (_, progress) = live_after_mtu(LiveMeasurement::HeartRate);
+
+        assert!(
+            progress
+                .requests
+                .contains(&sent_after_mtu(dynamic_heart_rate_start()))
+        );
+    }
+
+    #[test]
+    fn reads_the_day_totals_once_instead_of_starting_a_command() {
+        let (_, progress) = live_after_mtu(LiveMeasurement::Activity);
+
+        assert!(progress.requests.contains(&Request::Read(FEE1)));
+    }
+
+    #[test]
+    fn gives_the_dynamic_heart_rate_from_a_0x68_reply() {
+        let progress = after_reply(LiveMeasurement::HeartRate, 0x68, &[72, 0x00]);
+
+        assert_eq!(
+            progress.samples,
+            vec![live_sample(Measurement::HeartRate { bpm: 72 })]
+        );
+    }
+
+    #[test]
+    fn keeps_streaming_after_a_dynamic_heart_rate() {
+        let progress = after_reply(LiveMeasurement::HeartRate, 0x68, &[72, 0x00]);
+
+        assert!(!progress.finished);
+    }
+
+    #[test]
+    fn finishes_once_the_spo2_result_arrives() {
+        let progress = after_reply(LiveMeasurement::OxygenSaturation, 0x6B, &[97]);
+
+        assert!(progress.finished);
+    }
+
+    #[test]
+    fn keeps_waiting_when_the_spo2_result_is_no_reading() {
+        let progress = after_reply(LiveMeasurement::OxygenSaturation, 0x6B, &[0]);
+
+        assert!(!progress.finished);
+    }
+
+    #[test]
+    fn gives_the_stress_score_of_a_0xb9_reply() {
+        let progress = after_reply(LiveMeasurement::Stress, 0xB9, &[0x11, 0x00, 42]);
+
+        assert_eq!(
+            progress.samples,
+            vec![live_sample(Measurement::Stress { score: 42 })]
+        );
+    }
+
+    #[test]
+    fn sends_the_stop_and_finishes_once_stopped_while_streaming() {
+        let (mut session, _) = live_after_mtu(LiveMeasurement::HeartRate);
+
+        assert_eq!(
+            session
+                .stop()
+                .map(|progress| (
+                    progress
+                        .requests
+                        .contains(&sent_after_mtu(dynamic_heart_rate_stop())),
+                    progress.finished
+                ))
+                .ok(),
+            Some((true, true))
+        );
+    }
+
+    #[test]
+    fn finishes_at_once_when_stopped_before_streaming() {
+        let mut session = connected_session(LIVE_WATCH);
+
+        assert_eq!(
+            session.stop().map(|progress| progress.finished).ok(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn gives_the_day_totals_from_local_midnight_to_now() {
+        let (mut session, _) = live_after_mtu(LiveMeasurement::Activity);
+        let progress = session
+            .handle(Event::Notified {
+                characteristic: FEE1,
+                value: vec![0xD2, 0x04, 0, 0x84, 0x03, 0, 0x32, 0, 0],
+            })
+            .unwrap_or_default();
+
+        assert_eq!(
+            progress
+                .samples
+                .first()
+                .map(|sample| (sample.start, sample.end)),
+            Some((MIDNIGHT_IN_INDIA, LIVE_INSTANT))
+        );
+    }
+
+    #[test]
+    fn ignores_the_day_totals_while_streaming_a_heart_rate() {
+        let (mut session, _) = live_after_mtu(LiveMeasurement::HeartRate);
+        let progress = session
+            .handle(Event::Notified {
+                characteristic: FEE1,
+                value: vec![0xD2, 0x04, 0, 0x84, 0x03, 0, 0x32, 0, 0],
+            })
+            .unwrap_or_default();
+
+        assert_eq!(progress.samples, Vec::new());
+    }
+
+    #[test]
+    fn gives_each_ecg_notification_as_a_recording_from_its_first_piece() {
+        let (mut session, _) = live_after_mtu(LiveMeasurement::Ecg);
+        let progress = session
+            .handle(Event::Notified {
+                characteristic: FEE7,
+                value: vec![0x01, 0x00, 0xFF, 0xFF],
+            })
+            .unwrap_or_default();
+
+        assert_eq!(
+            progress.ecg_recordings,
+            vec![EcgRecording {
+                start: LIVE_INSTANT,
+                sample_rate_hz: 125,
+                raw_samples: vec![1, -1],
+                microvolts_per_unit: None,
+            }]
+        );
+    }
+
+    #[test]
+    fn sends_the_ecg_stop_and_finishes_when_the_watch_ends_the_recording() {
+        let progress = after_reply(LiveMeasurement::Ecg, 0x6F, &[3]);
+
+        assert_eq!(
+            (
+                progress
+                    .requests
+                    .contains(&sent_after_mtu(ecg_stop_command())),
+                progress.finished
+            ),
+            (true, true)
+        );
     }
 }
