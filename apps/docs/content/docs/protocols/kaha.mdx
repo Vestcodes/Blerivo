@@ -19,9 +19,23 @@ Found in many boAt watches, over the Nordic UART service. Brand names describe c
 - Stress
 - Heart-rate variability
 
+## What it streams
+
+- Heart rate
+- Blood pressure
+- Skin temperature
+- Steps
+- Distance
+- Active energy
+
 ## How a sync runs
 
 Exchange the MTU, read and set the clock, announce the phone, then pull the history. The stress reply also carries heart-rate variability. Distance and then calories follow stress, one request per day.
+
+A live session runs the same steps up to the phone type, then switches on the channel the measurement names. Heart
+rate and blood pressure come from the watch's live vitals frames, skin temperature from the temperature control's
+own reply, and activity from the live step updates. Every reading is dated by the clock. Stopping sends the control's
+stop and finishes once the watch answers it.
 
 ## Constructor
 
@@ -51,4 +65,17 @@ Besides `settings` and `saved_state`:
   the index is the value divided by 100, and the milliseconds are exp(((index - 3.4646797) x 0.81) / 2.6128659 + 2.95),
   rounded half up to a whole millisecond. An empty value, an index of 0 and a result beyond 65535 are skipped. The
   vendor does not say whether it is RMSSD or SDNN.
+- Live blood pressure follows the history's rule: a pressure of FF or 0 is skipped, and the vendor's builds leave
+  blood pressure switched off on most watch types.
+- Live heart rate skips a value of FF or 0.
+- Live skin temperature is the temperature control's reply in tenths of a degree, dated by the clock instead of the
+  watch's own timestamp. The facts do not say when the watch ends the measurement, so the session keeps streaming
+  until stopped, and they do not describe the stop's reply, so any reply to the control finishes it.
+- Live activity is taken as the day's running totals, from local midnight to now: the facts call the update a step
+  counter and give no span. Distance is metres cut to a whole metre and energy is kcal taken as activity energy, as in
+  the history. They arrive only in the 16-byte update, and a zero is skipped. An update of 70000 steps or more is
+  dropped, as the vendor's parser does.
+- Live stress, SpO2, heart-rate variability and ECG are not streamed. The live vitals frame has a stress byte with no
+  scale or unit, SpO2 has no live message beyond the latest stored value, and the facts have no live message for
+  the rest. The vitals frame's fourth byte is not read.
 - Which watch types take the phone-type command is not documented, so the app chooses it per watch type.

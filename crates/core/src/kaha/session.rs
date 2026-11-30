@@ -1,12 +1,16 @@
 use super::Error;
 use super::frame::{Frame, FrameReceiver};
+use super::live::{LiveChannel, LiveMoment};
 use super::sync::{History, HistoryDays, HistorySync, PhoneClock};
 use super::system::{
     check_ack, get_device_time_command, is_clock_ack, is_device_time, is_phone_type_ack,
     set_device_time_command, set_phone_type_command,
 };
 use crate::readings::Sample;
-use crate::session::{Characteristic, Event, Progress, Request, Session, SessionError, Uuid};
+use crate::session::{
+    Characteristic, Clock, Event, LiveSettings, Progress, Request, Session, SessionError,
+    UnsupportedMeasurement, Uuid,
+};
 use crate::time::{LocalDateTime, UtcOffset};
 
 const UART_WRITE: Uuid = Uuid(0x6E40_0002_B5A3_F393_E0A9_E50E_24DC_CA9E);
@@ -43,11 +47,26 @@ impl SessionConfig {
     }
 }
 
-/// One KaHa history sync: exchange the MTU, read and set the clock, announce the phone, then pull the history.
+/// One KaHa session: exchange the MTU, read and set the clock, announce the phone, then pull the history or
+/// stream a live measurement.
 pub struct KahaSession {
     config: SessionConfig,
+    purpose: Purpose,
     replies: FrameReceiver,
     step: Step,
+}
+
+#[derive(Clone, Copy)]
+enum Purpose {
+    History,
+    Live(LiveStream),
+}
+
+/// A live measurement: where its readings come from, and the clock that dates them.
+#[derive(Clone, Copy)]
+struct LiveStream {
+    channel: LiveChannel,
+    clock: Clock,
 }
 
 enum Step {
@@ -57,6 +76,9 @@ enum Step {
     SettingClock(Link),
     AnnouncingPhoneType(Link),
     Syncing(Link, HistorySync),
+    Streaming(Link, LiveStream),
+    /// Waits until the watch answers the stop.
+    Closing(LiveChannel),
     Finished,
 }
 
@@ -66,9 +88,22 @@ impl KahaSession {
     pub fn new(config: SessionConfig) -> Self {
         KahaSession {
             config,
+            purpose: Purpose::History,
             replies: FrameReceiver::default(),
             step: Step::AwaitingServices,
         }
+    }
+
+    /// Streams heart rate, blood pressure, skin temperature or the day's activity totals until stopped.
+    pub fn live(config: SessionConfig, live: LiveSettings) -> Result<Self, UnsupportedMeasurement> {
+        let stream = LiveStream {
+            channel: LiveChannel::try_from(live.measurement)?,
+            clock: live.clock,
+        };
+        Ok(KahaSession {
+            purpose: Purpose::Live(stream),
+            ..Self::new(config)
+        })
     }
 
     fn advance(&mut self, step: Step, event: Event) -> Advance {
@@ -106,9 +141,13 @@ impl KahaSession {
             }
             Step::AnnouncingPhoneType(link) if is_phone_type_ack(frame) => {
                 check_ack(frame)?;
-                self.start_history(link)
+                self.start(link)
             }
             Step::Syncing(link, history) => take_history_reply(link, history, frame),
+            Step::Streaming(link, stream) => self.take_live_frame(link, stream, frame),
+            Step::Closing(channel) if channel.is_stop_reply(frame) => {
+                Ok((Step::Finished, finished()))
+            }
             step => unchanged(step),
         }
     }
@@ -132,7 +171,17 @@ impl KahaSession {
                 let announce = link.send(set_phone_type_command());
                 Ok((Step::AnnouncingPhoneType(link), requesting(vec![announce])))
             }
-            PhoneTypeCommand::Unsupported => self.start_history(link),
+            PhoneTypeCommand::Unsupported => self.start(link),
+        }
+    }
+
+    fn start(&self, link: Link) -> Advance {
+        match self.purpose {
+            Purpose::History => self.start_history(link),
+            Purpose::Live(stream) => {
+                let request = link.send(stream.channel.start_request());
+                Ok((Step::Streaming(link, stream), requesting(vec![request])))
+            }
         }
     }
 
@@ -146,12 +195,41 @@ impl KahaSession {
     }
 }
 
+impl KahaSession {
+    /// The watch's refusal of the start fails the session; other frames are readings or go by unread.
+    fn take_live_frame(&self, link: Link, stream: LiveStream, frame: &Frame) -> Advance {
+        if stream.channel.is_start_ack(frame) {
+            check_ack(frame)?;
+            return unchanged(Step::Streaming(link, stream));
+        }
+        let moment = LiveMoment {
+            now: (stream.clock)(),
+            offset: self.config.offset,
+        };
+        let progress = Progress {
+            samples: stream.channel.samples(frame, moment)?,
+            ..Progress::default()
+        };
+        Ok((Step::Streaming(link, stream), progress))
+    }
+}
+
 impl Session for KahaSession {
     fn handle(&mut self, event: Event) -> Result<Progress, SessionError> {
         let step = std::mem::replace(&mut self.step, Step::Finished);
         let (step, progress) = self.advance(step, event)?;
         self.step = step;
         Ok(progress)
+    }
+
+    /// A live measurement closes once the watch answers the stop; anything else ends at once.
+    fn stop(&mut self) -> Result<Progress, SessionError> {
+        let Step::Streaming(link, stream) = std::mem::replace(&mut self.step, Step::Finished)
+        else {
+            return Ok(finished());
+        };
+        self.step = Step::Closing(stream.channel);
+        Ok(requesting(vec![link.send(stream.channel.stop_request())]))
     }
 }
 
@@ -258,6 +336,7 @@ fn finished() -> Progress {
 mod tests {
     use super::*;
     use crate::readings::{Measurement, SleepStage};
+    use crate::session::LiveMeasurement;
     use crate::time::UnixSeconds;
 
     const UART_SERVICE: Uuid = Uuid(0x6E40_0001_B5A3_F393_E0A9_E50E_24DC_CA9E);
@@ -749,6 +828,205 @@ mod tests {
                     Measurement::ActiveEnergy { joules: 1_046 }
                 ),
             ])
+        );
+    }
+    const HEART_RATE_START: [u8; 5] = [0x01, 0x85, 0x05, 0x00, 0x01];
+    const HEART_RATE_STOP: [u8; 5] = [0x01, 0x85, 0x05, 0x00, 0x02];
+    const HEART_RATE_START_ACK: [u8; 5] = [0x81, 0x85, 0x05, 0x00, 0x01];
+    const HEART_RATE_START_REFUSED: [u8; 5] = [0x81, 0x85, 0x05, 0x00, 0x00];
+    const LIVE_VITALS: [u8; 9] = [0x06, 0x80, 0x09, 0x00, 0x48, 0x50, 0x78, 0x00, 0x00];
+    const TEMPERATURE_REPLY: [u8; 10] =
+        [0x81, 0x1B, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5F, 0x01];
+    const LIVE_STEPS: [u8; 16] = [
+        0x06, 0x81, 0x10, 0x00, 0xD2, 0x04, 0x00, 0x00, 0x00, 0x00, 0x61, 0x44, 0x00, 0x00, 0x49,
+        0x42,
+    ];
+
+    fn session_clock() -> UnixSeconds {
+        UnixSeconds(1_796_000_000)
+    }
+
+    fn handshake() -> Vec<Event> {
+        vec![
+            Event::Connected {
+                characteristics: vec![WRITE, NOTIFY],
+            },
+            Event::MtuChanged { mtu: 185 },
+            notified(&DEVICE_TIME_REPLY),
+            notified(&CLOCK_ACCEPTED),
+        ]
+    }
+
+    /// Plays the events on a live session of `measurement` and hands back the session.
+    fn live_after(
+        measurement: LiveMeasurement,
+        events: Vec<Event>,
+    ) -> Result<KahaSession, SessionError> {
+        let live = LiveSettings {
+            measurement,
+            clock: session_clock,
+        };
+        let mut session = KahaSession::live(ANNOUNCING_WATCH, live)?;
+        for event in events {
+            session.handle(event)?;
+        }
+        Ok(session)
+    }
+
+    fn streaming(measurement: LiveMeasurement) -> Result<KahaSession, SessionError> {
+        let mut events = handshake();
+        events.push(notified(&PHONE_TYPE_ACCEPTED));
+        live_after(measurement, events)
+    }
+
+    #[test]
+    fn starts_the_live_heart_rate_once_the_phone_type_is_accepted() {
+        let progress = live_after(LiveMeasurement::HeartRate, handshake())
+            .and_then(|mut session| session.handle(notified(&PHONE_TYPE_ACCEPTED)));
+
+        assert_eq!(
+            progress.map(|progress| progress.requests).ok(),
+            Some(vec![write(&HEART_RATE_START)])
+        );
+    }
+
+    #[test]
+    fn dates_a_live_heart_rate_by_the_clock() {
+        let samples = streaming(LiveMeasurement::HeartRate)
+            .and_then(|mut session| session.handle(notified(&LIVE_VITALS)))
+            .map(|progress| progress.samples);
+
+        assert_eq!(
+            samples.ok(),
+            Some(vec![Sample {
+                start: session_clock(),
+                end: session_clock(),
+                measurement: Measurement::HeartRate { bpm: 72 },
+            }])
+        );
+    }
+
+    #[test]
+    fn gives_no_reading_for_the_start_ack() {
+        let progress = streaming(LiveMeasurement::HeartRate)
+            .and_then(|mut session| session.handle(notified(&HEART_RATE_START_ACK)));
+
+        assert_eq!(
+            progress.map(|progress| progress.samples).ok(),
+            Some(Vec::new())
+        );
+    }
+
+    #[test]
+    fn fails_when_the_watch_refuses_the_live_start() {
+        let progress = streaming(LiveMeasurement::HeartRate)
+            .and_then(|mut session| session.handle(notified(&HEART_RATE_START_REFUSED)));
+
+        assert_eq!(
+            kaha_error(progress),
+            Some(Error::CommandRefused {
+                command: 0x85,
+                status: 0
+            })
+        );
+    }
+
+    #[test]
+    fn gives_the_skin_temperature_from_the_control_reply() {
+        let samples = streaming(LiveMeasurement::SkinTemperature)
+            .and_then(|mut session| session.handle(notified(&TEMPERATURE_REPLY)))
+            .map(|progress| progress.samples);
+
+        assert_eq!(
+            samples.ok(),
+            Some(vec![Sample {
+                start: session_clock(),
+                end: session_clock(),
+                measurement: Measurement::SkinTemperature { deci_celsius: 351 },
+            }])
+        );
+    }
+
+    #[test]
+    fn gives_the_day_totals_from_local_midnight_to_now() {
+        let samples = streaming(LiveMeasurement::Activity)
+            .and_then(|mut session| session.handle(notified(&LIVE_STEPS)))
+            .map(|progress| progress.samples);
+
+        assert_eq!(
+            samples.ok(),
+            Some(vec![
+                Sample {
+                    start: UnixSeconds(1_795_977_000),
+                    end: session_clock(),
+                    measurement: Measurement::StepCount(1_234),
+                },
+                Sample {
+                    start: UnixSeconds(1_795_977_000),
+                    end: session_clock(),
+                    measurement: Measurement::Distance { meters: 900 },
+                },
+                Sample {
+                    start: UnixSeconds(1_795_977_000),
+                    end: session_clock(),
+                    measurement: Measurement::ActiveEnergy { joules: 210_246 },
+                },
+            ])
+        );
+    }
+
+    #[test]
+    fn sends_the_stop_once_stopped_while_streaming() {
+        let stopped = streaming(LiveMeasurement::HeartRate).and_then(|mut session| session.stop());
+
+        assert_eq!(
+            stopped.map(|progress| progress.requests).ok(),
+            Some(vec![write(&HEART_RATE_STOP)])
+        );
+    }
+
+    #[test]
+    fn finishes_once_the_watch_answers_the_stop() {
+        let mut session =
+            streaming(LiveMeasurement::HeartRate).expect("the handshake goes through");
+        session.stop().expect("the stop goes out");
+
+        assert_eq!(
+            session
+                .handle(notified(&HEART_RATE_START_ACK))
+                .map(|progress| progress.finished)
+                .ok(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn stays_open_until_the_watch_answers_the_stop() {
+        let mut session =
+            streaming(LiveMeasurement::HeartRate).expect("the handshake goes through");
+        let stopped = session.stop().expect("the stop goes out");
+
+        assert!(!stopped.finished);
+    }
+
+    #[test]
+    fn finishes_at_once_when_stopped_before_streaming() {
+        let stopped = live_after(LiveMeasurement::HeartRate, handshake())
+            .and_then(|mut session| session.stop());
+
+        assert_eq!(stopped.map(|progress| progress.finished).ok(), Some(true));
+    }
+
+    #[test]
+    fn refuses_a_live_measurement_kaha_cannot_stream() {
+        let live = LiveSettings {
+            measurement: LiveMeasurement::Ecg,
+            clock: session_clock,
+        };
+
+        assert_eq!(
+            KahaSession::live(ANNOUNCING_WATCH, live).err(),
+            Some(UnsupportedMeasurement(LiveMeasurement::Ecg))
         );
     }
 }
