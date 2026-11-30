@@ -112,7 +112,7 @@ export const platforms: Platform[] = [
     name: 'Ryeex',
     foundIn: 'some Noise watches built on Ryeex Wear',
     syncs: ['Steps', 'Distance', 'Energy burned (kind not stated)', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Skin temperature', 'Sleep'],
-    streams: [],
+    streams: ['Heart rate'],
     note: `A first bind ${iosCannotReadAddress}.`,
   },
   {

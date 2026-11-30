@@ -408,7 +408,6 @@ impl WatchSession {
         bluetooth_address: Option<Vec<u8>>,
         time_zone: RyeexTimeZone,
     ) -> Result<Self, SessionError> {
-        settings.require_history()?;
         let pairing = match read_saved_state(saved_state, ryeex::from_saved_state)? {
             Some(token) => ryeex::Pairing::Bound(token),
             None => ryeex::Pairing::Unbound(new_ryeex_bind(bluetooth_address)?),
@@ -419,7 +418,10 @@ impl WatchSession {
             zone: time_zone.into(),
             pairing,
         };
-        Ok(Self::driving(ryeex::RyeexSession::new(config)))
+        Ok(Self::driving(match settings.live() {
+            None => ryeex::RyeexSession::new(config),
+            Some(live) => ryeex::RyeexSession::live(config, live)?,
+        }))
     }
 
     #[uniffi::constructor]

@@ -7,13 +7,15 @@ use super::sync::HealthSync;
 use super::{
     BindAck, Channel, Cmd, DeviceStatus, Error, LoginKey, MacAddress, Message, MessageKind,
     Request as Command, TimeParam, Token, bind_ack_start, bind_succeeded, check_register_answer,
-    decode_bind_ack_result, decode_device_status, get_device_credential, get_device_info,
-    get_device_run_state, get_device_status, login_session_start, register_session_end,
-    register_session_start, register_token, set_phone_app_info, set_time_param,
+    decode_bind_ack_result, decode_device_status, decode_heartbeat, get_device_credential,
+    get_device_info, get_device_run_state, get_device_status, login_session_start,
+    register_session_end, register_session_start, register_token, set_phone_app_info,
+    set_time_param,
 };
-use crate::readings::Sample;
+use crate::readings::{Measurement, Sample};
 use crate::session::{
-    Characteristic, Event, Progress, Request, SavedState, Session, SessionError, Uuid,
+    Characteristic, Clock, Event, LiveMeasurement, LiveSettings, Progress, Request, SavedState,
+    Session, SessionError, UnsupportedMeasurement, Uuid,
 };
 use crate::time::{LocalDateTime, UtcOffset};
 
@@ -25,6 +27,8 @@ const REQUIRED_CHARACTERISTICS: [Characteristic; 4] =
 const SUBSCRIPTION_ORDER: [Characteristic; 3] = [OPEN_CHANNEL, RC4_CHANNEL, VOICE_STREAM];
 const REQUESTED_MTU: u16 = 247;
 const SECONDS_PER_MINUTE: i32 = 60;
+/// No watch reports a rate of 0 as a reading, and the facts give no range for the heartbeat's rate.
+const NO_HEART_RATE: u32 = 0;
 
 const fn mi_characteristic(uuid: u16) -> Characteristic {
     Characteristic {
@@ -98,14 +102,22 @@ impl SessionConfig {
     }
 }
 
-/// One Ryeex Wear sync: read the status, log in with the stored token or bind, set the clock, then pull health.
+/// One Ryeex Wear sync: read the status, log in with the stored token or bind, set the clock, then pull health,
+/// or answer the watch's heartbeats and stream their latest heart rate until stopped.
 pub struct RyeexSession {
     config: SessionConfig,
+    purpose: Purpose,
     link: Link,
     sessions: MessageSessions,
     pending: Option<PendingReply>,
     bound_token: Option<Token>,
     step: Step,
+}
+
+#[derive(Clone, Copy)]
+enum Purpose {
+    History,
+    Live(Clock),
 }
 
 enum Step {
@@ -117,6 +129,7 @@ enum Step {
     ProvingLogin(LoginKey),
     Calling(VecDeque<Call>),
     Syncing(HealthSync),
+    Streaming(Clock),
     Finished,
 }
 
@@ -140,9 +153,21 @@ impl RyeexSession {
             link: Link::new(config.pairing.token().clone()),
             bound_token: config.pairing.saved_token(),
             config,
+            purpose: Purpose::History,
             sessions: MessageSessions::new(),
             pending: None,
             step: Step::AwaitingServices,
+        }
+    }
+
+    /// Streams the latest heart rate of the watch's heartbeats; the facts name no command that starts them.
+    pub fn live(config: SessionConfig, live: LiveSettings) -> Result<Self, UnsupportedMeasurement> {
+        match live.measurement {
+            LiveMeasurement::HeartRate => Ok(RyeexSession {
+                purpose: Purpose::Live(live.clock),
+                ..Self::new(config)
+            }),
+            unsupported => Err(UnsupportedMeasurement(unsupported)),
         }
     }
 
@@ -229,13 +254,27 @@ impl RyeexSession {
             (Step::ConfirmingBind(binding), Cmd::APP_BIND_ACK_RESULT) => {
                 self.confirmed(binding, decode_bind_ack_result(&request.value)?)
             }
-            (step, _) => {
-                let answer = answer_to(channel, request)
-                    .map(|response| self.link.answer(channel, &response))
-                    .transpose()?;
-                Ok((step, requesting(answer.unwrap_or_default())))
+            (Step::Streaming(clock), Cmd::CMD_HEARTBEAT_DATA) => {
+                let samples = heartbeat_samples(clock, &request.value)?;
+                let (step, answered) =
+                    self.answer_watch_request(Step::Streaming(clock), channel, request)?;
+                Ok((
+                    step,
+                    Progress {
+                        samples,
+                        ..answered
+                    },
+                ))
             }
+            (step, _) => self.answer_watch_request(step, channel, request),
         }
+    }
+
+    fn answer_watch_request(&mut self, step: Step, channel: Channel, request: &Message) -> Advance {
+        let answer = answer_to(channel, request)
+            .map(|response| self.link.answer(channel, &response))
+            .transpose()?;
+        Ok((step, requesting(answer.unwrap_or_default())))
     }
 
     fn take_response(&mut self, step: Step, response: Message) -> Advance {
@@ -341,7 +380,10 @@ impl RyeexSession {
                 let (step, progress) = self.call_next(calls)?;
                 Ok((step, preceded_by(sent, progress)))
             }
-            None => self.sync_next(HealthSync::new(self.config.offset), Vec::new()),
+            None => match self.purpose {
+                Purpose::History => self.sync_next(HealthSync::new(self.config.offset), Vec::new()),
+                Purpose::Live(clock) => Ok((Step::Streaming(clock), Progress::default())),
+            },
         }
     }
 
@@ -413,6 +455,22 @@ fn register_requests(bind: &NewBind) -> Vec<Request> {
     ]
 }
 
+/// The heartbeat's latest rate, dated when it is heard; the push carries no time.
+fn heartbeat_samples(clock: Clock, value: &[u8]) -> Result<Vec<Sample>, Error> {
+    let latest = decode_heartbeat(value)?.latest_heart_rate_bpm;
+    let now = clock();
+    Ok(u8::try_from(latest)
+        .ok()
+        .filter(|_| latest != NO_HEART_RATE)
+        .map(|bpm| Sample {
+            start: now,
+            end: now,
+            measurement: Measurement::HeartRate { bpm },
+        })
+        .into_iter()
+        .collect())
+}
+
 fn mi_write(characteristic: Characteristic, value: &[u8]) -> Request {
     Request::Write {
         characteristic,
@@ -457,6 +515,7 @@ fn finished() -> Progress {
 mod tests {
     use super::*;
     use crate::readings::Measurement;
+    use crate::ryeex::{MessageSession, PartLength, success_response};
     use crate::time::UnixSeconds;
 
     const ADDRESS: MacAddress = MacAddress([0xC8, 0x0F, 0x10, 0x12, 0x34, 0x56]);
@@ -1111,6 +1170,155 @@ mod tests {
                     Measurement::Stress { score: 100 }
                 ),
             ])
+        );
+    }
+
+    const LIVE_CLOCK_NOW: UnixSeconds = UnixSeconds(1_796_000_000);
+    const HEARTBEAT_SESSION: u32 = 0x0102;
+    const HEARTBEAT_AT_72: &str = "0a05312e302e35105518f02e20002848";
+    const HEARTBEAT_AT_0: &str = "0a05312e302e35105518f02e20002800";
+    const HEARTBEAT_AT_256: &str = "0a05312e302e35105518f02e2000288002";
+
+    fn live_clock() -> UnixSeconds {
+        LIVE_CLOCK_NOW
+    }
+
+    fn live_settings(measurement: LiveMeasurement) -> LiveSettings {
+        LiveSettings {
+            measurement,
+            clock: live_clock,
+        }
+    }
+
+    fn live_session() -> RyeexSession {
+        RyeexSession::live(bound(), live_settings(LiveMeasurement::HeartRate))
+            .expect("heart rate streams")
+    }
+
+    /// Plays the conversation of a live session up to the line that ends its last call, the clock.
+    fn streaming_session() -> RyeexSession {
+        let mut session = live_session();
+        for (label, event) in conversation_script() {
+            let _ = session.handle(event);
+            if label == "clock" {
+                break;
+            }
+        }
+        session
+    }
+
+    fn live_heart_rate_now(bpm: u8) -> Sample {
+        Sample {
+            start: LIVE_CLOCK_NOW,
+            end: LIVE_CLOCK_NOW,
+            measurement: Measurement::HeartRate { bpm },
+        }
+    }
+
+    /// The watch's CMD_HEARTBEAT_DATA push carrying `value`, sealed on the RC4 channel.
+    fn heartbeat_push(value: &str) -> String {
+        let push = Command {
+            cmd: Cmd::CMD_HEARTBEAT_DATA,
+            channel: Channel::Rc4,
+            body: hex(value),
+        };
+        let parts = push.parts(
+            MessageSession(HEARTBEAT_SESSION),
+            PartLength::BEFORE_DEVICE_STATUS,
+        );
+        hex_text(&token().seal(&parts[0]))
+    }
+
+    fn hex_text(bytes: &[u8]) -> String {
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    #[test]
+    fn dates_the_latest_heart_rate_of_a_heartbeat_by_the_clock() {
+        let mut session = streaming_session();
+
+        assert_eq!(
+            watch_sends(&mut session, RC4_CHANNEL, &heartbeat_push(HEARTBEAT_AT_72))
+                .ok()
+                .map(|progress| progress.samples),
+            Some(vec![live_heart_rate_now(72)])
+        );
+    }
+
+    #[test]
+    fn answers_a_live_heartbeat_with_code_0_in_its_own_session() {
+        let mut session = streaming_session();
+        let _ = watch_sends(&mut session, RC4_CHANNEL, &heartbeat_push(HEARTBEAT_AT_72));
+        let answer = token().seal(&success_response(
+            Cmd::CMD_HEARTBEAT_DATA,
+            MessageSession(HEARTBEAT_SESSION),
+        ));
+
+        assert_eq!(
+            requests(session.handle(notified(RC4_CHANNEL, READY))),
+            single_packet(RC4_CHANNEL, &hex_text(&answer))
+        );
+    }
+
+    #[test]
+    fn reads_no_health_file_once_the_live_clock_is_set() {
+        let mut session = live_session();
+        let mut after_clock = Progress::default();
+        for (label, event) in conversation_script() {
+            let progress = session.handle(event).unwrap_or_default();
+            if label == "clock" {
+                after_clock = progress;
+                break;
+            }
+        }
+
+        assert_eq!(after_clock.requests, vec![lane_write(RC4_CHANNEL, SUCCESS)]);
+    }
+
+    #[test]
+    fn hears_no_heartbeat_before_the_clock_is_set() {
+        let mut session = live_session();
+        let _ = session.handle(Event::Connected {
+            characteristics: vec![OPEN_CHANNEL, RC4_CHANNEL, MI_TOKEN, MI_EVENT],
+        });
+
+        assert_eq!(
+            watch_sends(&mut session, RC4_CHANNEL, &heartbeat_push(HEARTBEAT_AT_72))
+                .ok()
+                .map(|progress| progress.samples),
+            Some(Vec::new())
+        );
+    }
+
+    #[test]
+    fn dates_a_heartbeat_rate_at_the_instant_it_is_heard() {
+        assert_eq!(
+            heartbeat_samples(live_clock, &hex(HEARTBEAT_AT_72)),
+            Ok(vec![live_heart_rate_now(72)])
+        );
+    }
+
+    #[test]
+    fn skips_a_heartbeat_rate_of_zero() {
+        assert_eq!(
+            heartbeat_samples(live_clock, &hex(HEARTBEAT_AT_0)),
+            Ok(Vec::new())
+        );
+    }
+
+    #[test]
+    fn skips_a_heartbeat_rate_no_reading_can_hold() {
+        assert_eq!(
+            heartbeat_samples(live_clock, &hex(HEARTBEAT_AT_256)),
+            Ok(Vec::new())
+        );
+    }
+
+    #[test]
+    fn refuses_a_live_measurement_the_facts_do_not_stream() {
+        assert_eq!(
+            RyeexSession::live(bound(), live_settings(LiveMeasurement::Stress)).err(),
+            Some(UnsupportedMeasurement(LiveMeasurement::Stress))
         );
     }
 }
