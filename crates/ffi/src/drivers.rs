@@ -249,7 +249,6 @@ impl WatchSession {
         settings: SyncSettings,
         saved_state: Option<Vec<u8>>,
     ) -> Result<Self, SessionError> {
-        settings.require_history()?;
         let pairing = read_saved_state(saved_state, zh_navplus::Pairing::from_saved_state)?
             .unwrap_or(zh_navplus::Pairing::First);
         let config = zh_navplus::SessionConfig {
@@ -257,7 +256,10 @@ impl WatchSession {
             offset: settings.offset(),
             pairing,
         };
-        Ok(Self::driving(zh_navplus::ZhNavPlusSession::new(config)))
+        Ok(Self::driving(match settings.live() {
+            None => zh_navplus::ZhNavPlusSession::new(config),
+            Some(live) => zh_navplus::ZhNavPlusSession::live(config, live)?,
+        }))
     }
 
     /// `histories` are the ones the watch type keeps.
@@ -708,6 +710,21 @@ mod tests {
                 "0000feea-0000-1000-8000-00805f9b34fb",
                 "0000fee3-0000-1000-8000-00805f9b34fb"
             )))
+        );
+    }
+
+    #[test]
+    fn refuses_a_zh_navplus_live_measurement_it_cannot_stream() {
+        let settings = SyncSettings {
+            live_measurement: Some(LiveMeasurement::Ecg),
+            ..SETTINGS
+        };
+
+        assert_eq!(
+            WatchSession::zh_navplus(settings, None).err(),
+            Some(SessionError::UnsupportedMeasurement {
+                measurement: LiveMeasurement::Ecg
+            })
         );
     }
 

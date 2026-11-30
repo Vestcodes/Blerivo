@@ -18,9 +18,17 @@ Found in many older Noise watches. Brand names describe compatibility only.
 - Distance, from workouts
 - Active energy, from workouts
 
+## What it streams
+
+- Heart rate
+
 ## How a sync runs
 
 Bind, set the clock, then take the reports the watch pushes until it is done. A watch with the protobuf service then lists its stored workouts, earlier days first and today's after. Each workout's report gives one distance and one active energy over the workout's start and end. Once a workout's samples are built, the sync confirms it, so the watch can drop it.
+
+A live session runs the same steps up to the clock, then asks the watch for an on-demand heart rate. The first result
+the watch pushes becomes the reading and the session stops the measurement. It ends once the watch answers the stop,
+which the app can also send early.
 
 ## Constructor
 
@@ -39,3 +47,6 @@ It takes only `settings` and `saved_state`.
 - The sync adds no workout or sport-type reading, and drops the per-second record points and GPS track it receives with each workout.
 - A watch without the protobuf service ends the sync after the daily reports.
 - The watch keeps no history depth to ask for, so `history_days` is ignored.
+- A live heart rate is the watch's on-demand result, dated by the phone clock when it arrives. A zero is skipped because the facts state no range. The watch sends the heart rate alone; the blood pressure the vendor app shows is estimated from it.
+- The phone-assisted workout stream needs the phone's GPS and is not streamed: the workout starts on the watch and the phone answers it with its own GPS locations.
+- Live SpO2, blood pressure, stress, heart-rate variability, skin temperature, ECG and activity are not streamed: the facts give the watch no live message for them.

@@ -31,7 +31,7 @@ export const platforms: Platform[] = [
     name: 'ZH NavPlus',
     foundIn: 'many older Noise watches',
     syncs: ['Steps', 'Sleep', 'Heart rate', 'SpO2', 'Stress', 'Temperature', 'Blood pressure', 'Distance, from workouts', 'Active energy, from workouts'],
-    streams: [],
+    streams: ['Heart rate'],
   },
   {
     name: 'QC ring',

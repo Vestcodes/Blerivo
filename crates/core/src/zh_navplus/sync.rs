@@ -26,6 +26,7 @@ pub(super) fn report_samples(
             .filter_map(|reading| reading.sample(offset))
             .collect(),
         Report::DeviceAnswer(_)
+        | Report::OneKeyHeartRate { .. }
         | Report::BasicParameters(_)
         | Report::Bind(_)
         | Report::WatchUnbound

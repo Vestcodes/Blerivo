@@ -1,6 +1,7 @@
 use super::Error;
 use super::commands::{
-    BindAnswer, bind_inquiry_command, bind_request_command, set_time_command, set_time_zone_command,
+    BindAnswer, MEASURE_KEY, bind_inquiry_command, bind_request_command, measure_start_command,
+    measure_stop_command, set_time_command, set_time_zone_command,
 };
 use super::frame::{ChecksumMode, FrameAssembler, decode_frame};
 use super::link::{Link, Pacing};
@@ -8,8 +9,10 @@ use super::report::{Report, decode_report};
 use super::sync::report_samples;
 use super::wear_link::{PROTOBUF_CONTROL, PROTOBUF_REPLIES, SPORT_RECORDS, WearChannel};
 use super::workouts::{Taken, WorkoutSync};
+use crate::readings::{Measurement, Sample};
 use crate::session::{
-    Characteristic, Event, Progress, Request, SavedState, Session, SessionError, Uuid,
+    Characteristic, Clock, Event, LiveMeasurement, LiveSettings, Progress, Request, SavedState,
+    Session, SessionError, UnsupportedMeasurement, Uuid,
 };
 use crate::time::{LocalDateTime, UtcOffset};
 
@@ -76,8 +79,10 @@ pub struct SessionConfig {
 }
 
 /// One ZH NavPlus sync: bind, set the clock, take the reports the watch pushes, then its stored workouts.
+/// A live session sets the clock, then measures the heart rate on demand instead.
 pub struct ZhNavPlusSession {
     config: SessionConfig,
+    live_clock: Option<Clock>,
     replies: FrameAssembler,
     step: Step,
     bound: bool,
@@ -88,6 +93,10 @@ enum Step {
     AwaitingServices,
     Binding(Link),
     Syncing(Link),
+    /// Waits for the heart rate the watch measures on demand; the clock dates it.
+    Measuring(Link, Clock),
+    /// Waits for the watch to answer the stop.
+    Closing(Link),
     TakingWorkouts(Box<WorkoutSync>),
     Finished,
 }
@@ -95,7 +104,10 @@ enum Step {
 impl Step {
     fn hears(&self, characteristic: Characteristic) -> bool {
         match self {
-            Step::Binding(link) | Step::Syncing(link) => link.hears(characteristic),
+            Step::Binding(link)
+            | Step::Syncing(link)
+            | Step::Measuring(link, _)
+            | Step::Closing(link) => link.hears(characteristic),
             Step::AwaitingServices | Step::TakingWorkouts(_) | Step::Finished => false,
         }
     }
@@ -114,10 +126,22 @@ impl ZhNavPlusSession {
     pub fn new(config: SessionConfig) -> Self {
         ZhNavPlusSession {
             config,
+            live_clock: None,
             replies: FrameAssembler::default(),
             step: Step::AwaitingServices,
             bound: false,
             workouts: None,
+        }
+    }
+
+    /// Measures the heart rate on demand: the watch answers once and the session ends.
+    pub fn live(config: SessionConfig, live: LiveSettings) -> Result<Self, UnsupportedMeasurement> {
+        match live.measurement {
+            LiveMeasurement::HeartRate => Ok(ZhNavPlusSession {
+                live_clock: Some(live.clock),
+                ..Self::new(config)
+            }),
+            unsupported => Err(UnsupportedMeasurement(unsupported)),
         }
     }
 
@@ -184,6 +208,12 @@ impl ZhNavPlusSession {
             (Step::Binding(link), Report::Bind(answer)) => self.bound(link, answer),
             (Step::Syncing(_), Report::SyncComplete) => self.take_workouts(),
             (Step::Syncing(link), report) => take_upload(link, report, self.config.offset),
+            (Step::Measuring(link, clock), report) => take_measurement(link, clock, report),
+            (Step::Closing(_), Report::DeviceAnswer(answer))
+                if answer.answered_key == MEASURE_KEY =>
+            {
+                Ok((Step::Finished, finished()))
+            }
             (step, _) => unchanged(step),
         }
     }
@@ -210,12 +240,17 @@ impl ZhNavPlusSession {
 
     /// set_time is all the vendor app sends before the watch pushes its stored reports.
     fn set_clock(&self, mut link: Link) -> Advance {
-        let frames = vec![
+        let mut frames = vec![
             set_time_command(self.config.now)?,
             set_time_zone_command(self.config.offset)?,
         ];
+        let Some(clock) = self.live_clock else {
+            let requests = link.send_in_turn(frames);
+            return Ok((Step::Syncing(link), requesting(requests)));
+        };
+        frames.push(measure_start_command());
         let requests = link.send_in_turn(frames);
-        Ok((Step::Syncing(link), requesting(requests)))
+        Ok((Step::Measuring(link, clock), requesting(requests)))
     }
 }
 
@@ -229,6 +264,16 @@ impl Session for ZhNavPlusSession {
 
     fn saved_state(&self) -> Option<SavedState> {
         self.bound.then(|| SavedState(vec![SAVED_STATE_VERSION]))
+    }
+
+    /// A measurement closes once the watch answers the stop; anything else ends at once.
+    fn stop(&mut self) -> Result<Progress, SessionError> {
+        let Step::Measuring(mut link, _) = std::mem::replace(&mut self.step, Step::Finished) else {
+            return Ok(finished());
+        };
+        let requests = link.send_in_turn(vec![measure_stop_command()]);
+        self.step = Step::Closing(link);
+        Ok(requesting(requests))
     }
 }
 
@@ -245,6 +290,32 @@ fn take_upload(mut link: Link, report: Report, offset: UtcOffset) -> Advance {
             };
             Ok((Step::Syncing(link), progress))
         }
+    }
+}
+
+/// A zero is no reading: the facts state no range for the on-demand heart rate. The first reading is the result,
+/// so the session stops the measurement and ends once the watch answers.
+fn take_measurement(mut link: Link, clock: Clock, report: Report) -> Advance {
+    match report {
+        Report::DeviceAnswer(_) => {
+            let requests = link.answered();
+            Ok((Step::Measuring(link, clock), requesting(requests)))
+        }
+        Report::OneKeyHeartRate { bpm } if bpm != 0 => {
+            let now = clock();
+            let requests = link.send_in_turn(vec![measure_stop_command()]);
+            let progress = Progress {
+                requests,
+                samples: vec![Sample {
+                    start: now,
+                    end: now,
+                    measurement: Measurement::HeartRate { bpm },
+                }],
+                ..Progress::default()
+            };
+            Ok((Step::Closing(link), progress))
+        }
+        _ => Ok((Step::Measuring(link, clock), Progress::default())),
     }
 }
 
@@ -1102,6 +1173,198 @@ mod tests {
                     Measurement::ActiveEnergy { joules: 2_928_800 }
                 ),
             ])
+        );
+    }
+
+    const MEASURE_START: [u8; 14] = [
+        0xAB, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x19, 0x00, 0x01, 0x01,
+    ];
+    const MEASURE_STOP: [u8; 14] = [
+        0xAB, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x19, 0x00, 0x01, 0x00,
+    ];
+    const ONE_KEY_72_BPM: [u8; 14] = [
+        0xAB, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x0B, 0x00, 0x01, 0x48,
+    ];
+    const ONE_KEY_NO_RESULT: [u8; 14] = [
+        0xAB, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x0B, 0x00, 0x01, 0x00,
+    ];
+    const MEASURE_ANSWER: [u8; 15] = [
+        0xAB, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0xAC, 0x00, 0x02, 0x19, 0x00,
+    ];
+
+    fn session_clock() -> UnixSeconds {
+        UnixSeconds(1_796_000_000)
+    }
+
+    fn live_session() -> ZhNavPlusSession {
+        let live = LiveSettings {
+            measurement: LiveMeasurement::HeartRate,
+            clock: session_clock,
+        };
+        ZhNavPlusSession::live(FIRST_PAIRING, live).expect("heart rate streams")
+    }
+
+    fn bound_reply() -> Vec<u8> {
+        with_value(&BIND_ACCEPTED, &[0x01, 0x01])
+    }
+
+    /// A live session on a legacy watch whose clock is set and whose measurement has started.
+    fn measuring() -> ZhNavPlusSession {
+        let mut session = live_session();
+        let _ = session.handle(Event::Connected {
+            characteristics: vec![C0002, C0003],
+        });
+        let _ = session.handle(notified(C0003, &bound_reply()));
+        session
+    }
+
+    #[test]
+    fn starts_the_measurement_after_the_clock_on_a_legacy_watch() {
+        let mut session = live_session();
+        let _ = session.handle(Event::Connected {
+            characteristics: vec![C0002, C0003],
+        });
+
+        assert_eq!(
+            requests(session.handle(notified(C0003, &bound_reply()))),
+            Some(vec![
+                write(C0002, &SET_TIME),
+                interval(),
+                write(C0002, &SET_TIME_ZONE),
+                interval(),
+                write(C0002, &MEASURE_START),
+                interval(),
+            ])
+        );
+    }
+
+    #[test]
+    fn holds_the_start_for_the_device_answers_on_a_big_data_watch() {
+        let mut session = live_session();
+        let _ = session.handle(Event::Connected {
+            characteristics: vec![C0002, C0003, C2002, C2003],
+        });
+        let _ = session.handle(notified(C2003, &bound_reply()));
+        let _ = session.handle(notified(C2003, &DEVICE_ANSWER));
+
+        assert_eq!(
+            requests(session.handle(notified(C2003, &DEVICE_ANSWER))),
+            Some(vec![write(C2002, &MEASURE_START), interval()])
+        );
+    }
+
+    #[test]
+    fn dates_the_on_demand_heart_rate_by_the_clock() {
+        let mut session = measuring();
+
+        assert_eq!(
+            session
+                .handle(notified(C0003, &ONE_KEY_72_BPM))
+                .map(|progress| progress.samples)
+                .ok(),
+            Some(vec![Sample {
+                start: session_clock(),
+                end: session_clock(),
+                measurement: Measurement::HeartRate { bpm: 72 },
+            }])
+        );
+    }
+
+    #[test]
+    fn skips_a_result_of_zero() {
+        let mut session = measuring();
+
+        assert_eq!(
+            session
+                .handle(notified(C0003, &ONE_KEY_NO_RESULT))
+                .map(|progress| progress.samples)
+                .ok(),
+            Some(vec![])
+        );
+    }
+
+    #[test]
+    fn stops_the_measurement_once_it_has_a_result() {
+        let mut session = measuring();
+
+        assert_eq!(
+            requests(session.handle(notified(C0003, &ONE_KEY_72_BPM))),
+            Some(vec![write(C0002, &MEASURE_STOP), interval()])
+        );
+    }
+
+    #[test]
+    fn finishes_once_the_watch_answers_the_stop() {
+        let mut session = measuring();
+        let _ = session.handle(notified(C0003, &ONE_KEY_72_BPM));
+
+        assert_eq!(
+            session
+                .handle(notified(C0003, &MEASURE_ANSWER))
+                .map(|progress| progress.finished)
+                .ok(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn keeps_waiting_when_the_watch_answers_another_command() {
+        let mut session = measuring();
+        let _ = session.handle(notified(C0003, &ONE_KEY_72_BPM));
+
+        assert_eq!(
+            session
+                .handle(notified(C0003, &DEVICE_ANSWER))
+                .map(|progress| progress.finished)
+                .ok(),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn sends_the_stop_once_stopped_while_measuring() {
+        let mut session = measuring();
+
+        assert_eq!(
+            requests(session.stop()),
+            Some(vec![write(C0002, &MEASURE_STOP), interval()])
+        );
+    }
+
+    #[test]
+    fn finishes_once_the_watch_answers_a_stop_the_app_sent() {
+        let mut session = measuring();
+        let _ = session.stop();
+
+        assert_eq!(
+            session
+                .handle(notified(C0003, &MEASURE_ANSWER))
+                .map(|progress| progress.finished)
+                .ok(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn finishes_at_once_when_stopped_before_measuring() {
+        let mut session = live_session();
+
+        assert_eq!(
+            session.stop().map(|progress| progress.finished).ok(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn refuses_a_live_measurement_it_cannot_stream() {
+        let live = LiveSettings {
+            measurement: LiveMeasurement::Ecg,
+            clock: session_clock,
+        };
+
+        assert_eq!(
+            ZhNavPlusSession::live(FIRST_PAIRING, live).err(),
+            Some(UnsupportedMeasurement(LiveMeasurement::Ecg))
         );
     }
 }

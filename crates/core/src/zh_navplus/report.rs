@@ -24,17 +24,24 @@ const SPO2_KEY: u8 = 0x27;
 const TEMPERATURE_KEY: u8 = 0x28;
 const STRESS_KEY: u8 = 0x38;
 const SETTING_RESULT_KEY: u8 = 0x42;
+const ONE_KEY_MEASUREMENT_KEY: u8 = 0x0B;
 const DEVICE_ANSWER_KEY: u8 = 0xAC;
 
 /// What the watch sends, in answer to the phone or on its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Report {
     DeviceAnswer(DeviceAnswer),
+    /// The result of an on-demand measurement; the watch gives a zero until it has one.
+    OneKeyHeartRate {
+        bpm: u8,
+    },
     BasicParameters(BasicParameters),
     Bind(BindAnswer),
     WatchUnbound,
     SettingResult(SettingResult),
-    SyncStatus { succeeded: bool },
+    SyncStatus {
+        succeeded: bool,
+    },
     SyncComplete,
     Steps(DailySteps),
     Sleep(SleepNight),
@@ -52,6 +59,7 @@ pub fn decode_report(frame: &Frame) -> Result<Report, Error> {
     let value = frame.value.as_slice();
     match frame.key {
         DEVICE_ANSWER_KEY => decode_device_answer(value).map(Report::DeviceAnswer),
+        ONE_KEY_MEASUREMENT_KEY => value_head(value).map(|[bpm]| Report::OneKeyHeartRate { bpm }),
         BASIC_PARAMETERS_KEY => decode_basic_parameters(value).map(Report::BasicParameters),
         BIND_ANSWER_KEY => decode_bind_answer(value).map(Report::Bind),
         UNBIND_KEY => Ok(Report::WatchUnbound),
@@ -116,6 +124,25 @@ mod tests {
         assert_eq!(
             decode_report(&report(0x34, &[0x00, 0x01])),
             Ok(Report::Bind(BindAnswer::Accepted))
+        );
+    }
+
+    #[test]
+    fn routes_a_one_key_measurement_by_its_key() {
+        assert_eq!(
+            decode_report(&report(0x0B, &[72])),
+            Ok(Report::OneKeyHeartRate { bpm: 72 })
+        );
+    }
+
+    #[test]
+    fn rejects_a_one_key_measurement_without_a_value() {
+        assert_eq!(
+            decode_report(&report(0x0B, &[])),
+            Err(Error::ValueTooShort {
+                length: 0,
+                minimum: 1
+            })
         );
     }
 
@@ -225,10 +252,10 @@ mod tests {
     #[test]
     fn rejects_a_key_it_does_not_decode() {
         assert_eq!(
-            decode_report(&report(0x0B, &[72])),
+            decode_report(&report(0x7F, &[72])),
             Err(Error::UnsupportedReport {
                 command: 0x03,
-                key: 0x0B
+                key: 0x7F
             })
         );
     }
