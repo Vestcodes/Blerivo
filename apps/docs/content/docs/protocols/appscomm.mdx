@@ -16,10 +16,18 @@ Found in Noise's Hybrid, ColorFit Nav and ColorFit Vision watches. Brand names d
 - SpO2
 - Stress
 
+## What it streams
+
+- Heart rate
+
 ## How a sync runs
 
 Subscribe, bind or check the bind, set the clock, then read each history. ColorFit Vision watches have their
 heart-rate and stress records deleted once read.
+
+A live session runs the same steps up to the clock, then listens. The watch sends its heart rate on the standard heart-rate
+service, or as a 7-byte frame on 8004; the session dates each rate by the clock. It sends no start command, and
+stopping sends nothing, because the facts name none for either.
 
 ## Constructor
 
@@ -30,6 +38,11 @@ WatchSession::appscomm(settings, saved_state)
 It takes only `settings` and `saved_state`.
 
 ## Limits
+
+- Live mode streams only heart rate, the one reading the facts give a live channel for. SpO2, blood pressure, stress, heart-rate variability, skin temperature, ECG and activity totals fail with `UnsupportedMeasurement`.
+- A live heart rate of 0 is skipped, as the facts give no range for it.
+- The live session never starts or stops the watch's heart rate, because the facts name no such command, so it hears a rate only when the watch sends one.
+- A live rate is the standard notification's byte 1, which the facts say the vendor reads whatever the flags byte says.
 
 - An activity record gives only its end time, so its steps, distance and active energy arrive as readings at that time.
 - The watch counts energy in small calories, so each record's active energy is converted to joules, rounded once to the nearest joule.
