@@ -5,6 +5,7 @@ mod ecg;
 mod error;
 mod history;
 mod link;
+mod live;
 mod packet;
 mod records;
 mod samples;

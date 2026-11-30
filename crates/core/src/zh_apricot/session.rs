@@ -5,13 +5,15 @@ use super::bind::{
 };
 use super::history::{decode_fitness_id_list, fitness_id_list_command};
 use super::link::{COMMANDS, Link, REPLIES, Received, apricot_characteristic};
+use super::live::LiveStream;
 use super::sewear::{
     decode_binding_status, decode_packet_size, inquiry_binding_status_command, mtu_request_command,
     set_time_command,
 };
 use super::sync::{Fetched, HistorySync};
 use crate::session::{
-    Characteristic, Event, Progress, Request, SavedState, Session, SessionError, Uuid,
+    Characteristic, Event, LiveSettings, Progress, Request, SavedState, Session, SessionError,
+    UnsupportedMeasurement, Uuid,
 };
 use crate::time::{LocalDateTime, UtcOffset};
 
@@ -76,9 +78,10 @@ pub struct SessionConfig {
 
 /// One ZH Apricot history sync: agree the packet size, verify the token or bind, set the clock, then fetch and
 /// confirm each record of a kind with documented units: steps, sleep, heart rate, SpO2, stress and temperature, and
-/// each stored ECG in raw units.
+/// each stored ECG in raw units. A live session sets the clock, then streams one measurement instead.
 pub struct ZhApricotSession {
     config: SessionConfig,
+    live: Option<LiveStream>,
     link: Link,
     step: Step,
     bound_token: Option<WatchToken>,
@@ -94,6 +97,9 @@ enum Step {
     Listing,
     Fetching(HistorySync),
     Confirming,
+    Streaming(LiveStream),
+    /// Waits until the watch is done with the stop.
+    Closing,
     Finished,
 }
 
@@ -103,10 +109,20 @@ impl ZhApricotSession {
     pub fn new(config: SessionConfig) -> Self {
         ZhApricotSession {
             config,
+            live: None,
             link: Link::new(),
             step: Step::AwaitingServices,
             bound_token: None,
         }
+    }
+
+    /// Streams heart rate, today's steps or the ECG until stopped.
+    pub fn live(config: SessionConfig, live: LiveSettings) -> Result<Self, UnsupportedMeasurement> {
+        let stream = LiveStream::new(live, config.offset)?;
+        Ok(ZhApricotSession {
+            live: Some(stream),
+            ..Self::new(config)
+        })
     }
 
     fn advance(&mut self, step: Step, event: Event) -> Advance {
@@ -161,9 +177,9 @@ impl ZhApricotSession {
         match step {
             Step::StoringToken => {
                 self.bound_token = Some(self.config.pairing.token().clone());
-                self.set_clock_then_list()
+                self.set_clock_then_start()
             }
-            Step::Confirming => Ok((Step::Finished, finished())),
+            Step::Confirming | Step::Closing => Ok((Step::Finished, finished())),
             step => unchanged(step),
         }
     }
@@ -185,6 +201,7 @@ impl ZhApricotSession {
             Step::CheckingBind => self.bind_checked(sewear),
             Step::Listing => self.listed(sewear),
             Step::Fetching(sync) => self.fetched(sync, sewear),
+            Step::Streaming(stream) => self.streamed(stream, sewear),
             step => unchanged(step),
         }
     }
@@ -220,7 +237,7 @@ impl ZhApricotSession {
         };
         if token_held {
             self.bound_token = Some(self.config.pairing.token().clone());
-            self.set_clock_then_list()
+            self.set_clock_then_start()
         } else {
             Err(Error::TokenRejected.into())
         }
@@ -239,16 +256,23 @@ impl ZhApricotSession {
         }
     }
 
-    /// The list goes out once the watch is done with the clock.
-    fn set_clock_then_list(&mut self) -> Advance {
+    /// The list or the live measurement goes out once the watch is done with the clock.
+    fn set_clock_then_start(&mut self) -> Advance {
         let now = self
             .config
             .now
             .instant(self.config.offset)
             .ok_or(Error::ClockOutOfRange)?;
         let mut requests = self.link.send(&set_time_command(now, self.config.offset))?;
-        requests.extend(self.link.send(&fitness_id_list_command())?);
-        Ok((Step::Listing, requesting(requests)))
+        let (step, start) = match self.live.take() {
+            Some(stream) => {
+                let start = stream.start_command();
+                (Step::Streaming(stream), start)
+            }
+            None => (Step::Listing, fitness_id_list_command()),
+        };
+        requests.extend(self.link.send(&start)?);
+        Ok((step, requesting(requests)))
     }
 
     fn listed(&mut self, sewear: &[u8]) -> Advance {
@@ -291,6 +315,27 @@ impl ZhApricotSession {
         Ok((step, progress))
     }
 
+    /// When the watch ends a measurement, the phone ends it too.
+    fn streamed(&mut self, mut stream: LiveStream, sewear: &[u8]) -> Advance {
+        let taken = stream.take(sewear)?;
+        let progress = Progress {
+            samples: taken.samples,
+            ecg_recordings: taken.ecg_recordings,
+            ..Progress::default()
+        };
+        if !taken.is_ended {
+            return Ok((Step::Streaming(stream), progress));
+        }
+        let requests = self.link.send(&stream.stop_command())?;
+        Ok((
+            Step::Closing,
+            Progress {
+                requests,
+                ..progress
+            },
+        ))
+    }
+
     fn send(&mut self, step: Step, sewear: &[u8]) -> Advance {
         Ok((step, requesting(self.link.send(sewear)?)))
     }
@@ -306,6 +351,16 @@ impl Session for ZhApricotSession {
 
     fn saved_state(&self) -> Option<SavedState> {
         self.bound_token.as_ref().map(WatchToken::to_saved_state)
+    }
+
+    /// A live measurement closes once the watch is done with the stop; anything else ends at once.
+    fn stop(&mut self) -> Result<Progress, SessionError> {
+        let Step::Streaming(stream) = std::mem::replace(&mut self.step, Step::Finished) else {
+            return Ok(finished());
+        };
+        let requests = self.link.send(&stream.stop_command())?;
+        self.step = Step::Closing;
+        Ok(requesting(requests))
     }
 }
 
@@ -354,7 +409,9 @@ fn finished() -> Progress {
 mod tests {
     use super::*;
     use crate::readings::{EcgRecording, Measurement, Sample, SleepStage};
+    use crate::session::LiveMeasurement;
     use crate::time::UnixSeconds;
+    use std::sync::atomic::{AtomicU32, Ordering};
 
     const READY: [u8; 6] = [0x00, 0x00, 0x01, 0x01, 0x00, 0x00];
     const DONE: [u8; 6] = [0x00, 0x00, 0x01, 0x03, 0x00, 0x00];
@@ -1420,6 +1477,293 @@ mod tests {
                 raw_samples: vec![258, -200, 127],
                 microvolts_per_unit: None,
             }])
+        );
+    }
+
+    const HEART_RATE_72: [u8; 10] = [0x08, 0xDD, 0x05, 0x7A, 0x05, 0xBA, 0x02, 0x02, 0x10, 0x48];
+    const HEART_RATE_0: [u8; 10] = [0x08, 0xDD, 0x05, 0x7A, 0x05, 0xBA, 0x02, 0x02, 0x10, 0x00];
+    const BASIC_DATA_1234_STEPS: [u8; 10] =
+        [0x08, 0xA5, 0x01, 0x62, 0x05, 0x22, 0x03, 0x08, 0xD2, 0x09];
+    const ECG_ANSWER_OK: [u8; 8] = [0x08, 0x64, 0x42, 0x04, 0x32, 0x02, 0x10, 0x00];
+    const ECG_ANSWER_BUSY: [u8; 8] = [0x08, 0x64, 0x42, 0x04, 0x32, 0x02, 0x10, 0x01];
+    const ECG_STARTED: [u8; 8] = [0x08, 0x65, 0x42, 0x04, 0x32, 0x02, 0x08, 0x01];
+    const ECG_ENDED: [u8; 8] = [0x08, 0x65, 0x42, 0x04, 0x32, 0x02, 0x08, 0x03];
+    const LIVE_ECG_SAMPLES: [u8; 12] = [
+        0x08, 0x66, 0x42, 0x08, 0x32, 0x06, 0x2A, 0x04, 0x01, 0x02, 0xFF, 0x38,
+    ];
+    const ECG_REQUEST_PACKET: [u8; 10] =
+        [0x01, 0x00, 0x08, 0x64, 0x42, 0x04, 0x32, 0x02, 0x08, 0x00];
+    const ECG_END_PACKET: [u8; 10] = [0x01, 0x00, 0x08, 0x64, 0x42, 0x04, 0x32, 0x02, 0x08, 0x03];
+    const HEART_RATE_ON_PACKET: [u8; 12] = [
+        0x01, 0x00, 0x08, 0xDB, 0x05, 0x7A, 0x05, 0xB2, 0x02, 0x02, 0x08, 0x01,
+    ];
+    const HEART_RATE_OFF_PACKET: [u8; 12] = [
+        0x01, 0x00, 0x08, 0xDB, 0x05, 0x7A, 0x05, 0xB2, 0x02, 0x02, 0x08, 0x00,
+    ];
+    const BASIC_DATA_START_PACKET: [u8; 9] = [0x01, 0x00, 0x08, 0xA4, 0x01, 0x62, 0x02, 0x18, 0x00];
+    const LOCAL_MIDNIGHT: UnixSeconds = UnixSeconds(1_795_977_000);
+
+    fn session_clock() -> UnixSeconds {
+        UnixSeconds(1_796_000_000)
+    }
+
+    fn live_settings(measurement: LiveMeasurement) -> LiveSettings {
+        LiveSettings {
+            measurement,
+            clock: session_clock,
+        }
+    }
+
+    fn live_session_after(
+        measurement: LiveMeasurement,
+        events: Vec<Event>,
+    ) -> Result<ZhApricotSession, SessionError> {
+        let mut session = ZhApricotSession::live(bound(), live_settings(measurement))?;
+        play(&mut session, events)?;
+        Ok(session)
+    }
+
+    /// The clock is set and the watch is ready for the command that starts the measurement.
+    fn start_ready() -> Vec<Event> {
+        [clock_set(), vec![notified(COMMANDS, &READY)]].concat()
+    }
+
+    fn streaming() -> Vec<Event> {
+        [start_ready(), vec![notified(COMMANDS, &DONE)]].concat()
+    }
+
+    fn live_progress(
+        measurement: LiveMeasurement,
+        events: Vec<Event>,
+    ) -> Result<Progress, SessionError> {
+        play(
+            &mut ZhApricotSession::live(bound(), live_settings(measurement))?,
+            events,
+        )
+    }
+
+    fn live_samples(measurement: LiveMeasurement, push: &[u8]) -> Option<Vec<Sample>> {
+        let events = [streaming(), reply(push)].concat();
+        Some(live_progress(measurement, events).ok()?.samples)
+    }
+
+    fn live_recordings(events: Vec<Event>) -> Option<Vec<EcgRecording>> {
+        let events = [streaming(), events].concat();
+        Some(
+            live_progress(LiveMeasurement::Ecg, events)
+                .ok()?
+                .ecg_recordings,
+        )
+    }
+
+    fn ecg_started() -> Vec<Event> {
+        [reply(&ECG_ANSWER_OK), reply(&ECG_STARTED)].concat()
+    }
+
+    #[test]
+    fn starts_the_live_heart_rate_once_the_watch_is_done_with_the_clock() {
+        let progress = live_progress(LiveMeasurement::HeartRate, start_ready());
+
+        assert_eq!(
+            progress.map(|progress| progress.requests).ok(),
+            Some(vec![command(&HEART_RATE_ON_PACKET)])
+        );
+    }
+
+    #[test]
+    fn dates_a_live_heart_rate_by_the_clock() {
+        assert_eq!(
+            live_samples(LiveMeasurement::HeartRate, &HEART_RATE_72),
+            Some(vec![Sample {
+                start: session_clock(),
+                end: session_clock(),
+                measurement: Measurement::HeartRate { bpm: 72 },
+            }])
+        );
+    }
+
+    #[test]
+    fn skips_a_live_heart_rate_of_zero() {
+        assert_eq!(
+            live_samples(LiveMeasurement::HeartRate, &HEART_RATE_0),
+            Some(vec![])
+        );
+    }
+
+    #[test]
+    fn starts_the_basic_data_report_for_activity() {
+        let progress = live_progress(LiveMeasurement::Activity, start_ready());
+
+        assert_eq!(
+            progress.map(|progress| progress.requests).ok(),
+            Some(vec![command(&BASIC_DATA_START_PACKET)])
+        );
+    }
+
+    #[test]
+    fn spans_todays_steps_from_local_midnight_to_now() {
+        assert_eq!(
+            live_samples(LiveMeasurement::Activity, &BASIC_DATA_1234_STEPS),
+            Some(vec![Sample {
+                start: LOCAL_MIDNIGHT,
+                end: session_clock(),
+                measurement: Measurement::StepCount(1234),
+            }])
+        );
+    }
+
+    #[test]
+    fn requests_the_ecg_measurement_once_the_watch_is_done_with_the_clock() {
+        let progress = live_progress(LiveMeasurement::Ecg, start_ready());
+
+        assert_eq!(
+            progress.map(|progress| progress.requests).ok(),
+            Some(vec![command(&ECG_REQUEST_PACKET)])
+        );
+    }
+
+    #[test]
+    fn fails_when_the_watch_refuses_the_ecg_request() {
+        let events = [streaming(), reply(&ECG_ANSWER_BUSY)].concat();
+        let failure = live_progress(LiveMeasurement::Ecg, events)
+            .err()
+            .and_then(|error| error.downcast_ref::<Error>().cloned());
+
+        assert_eq!(failure, Some(Error::EcgRefused { respond: 1 }));
+    }
+
+    #[test]
+    fn turns_each_ecg_notification_into_a_recording_from_the_first_piece() {
+        let recordings = live_recordings([ecg_started(), reply(&LIVE_ECG_SAMPLES)].concat());
+
+        assert_eq!(
+            recordings,
+            Some(vec![EcgRecording {
+                start: session_clock(),
+                sample_rate_hz: 250,
+                raw_samples: vec![258, -200],
+                microvolts_per_unit: None,
+            }])
+        );
+    }
+
+    #[test]
+    fn ignores_ecg_samples_before_the_watch_starts_the_measurement() {
+        let recordings =
+            live_recordings([reply(&ECG_ANSWER_OK), reply(&LIVE_ECG_SAMPLES)].concat());
+
+        assert_eq!(recordings, Some(vec![]));
+    }
+
+    #[test]
+    fn ignores_ecg_samples_after_the_watch_ends_the_measurement() {
+        let events = [ecg_started(), reply(&ECG_ENDED), reply(&LIVE_ECG_SAMPLES)].concat();
+
+        assert_eq!(live_recordings(events), Some(vec![]));
+    }
+
+    #[test]
+    fn ends_the_ecg_when_the_watch_ends_it() {
+        let events = [
+            streaming(),
+            ecg_started(),
+            reply(&ECG_ENDED),
+            vec![notified(COMMANDS, &READY)],
+        ]
+        .concat();
+        let progress = live_progress(LiveMeasurement::Ecg, events);
+
+        assert_eq!(
+            progress.map(|progress| progress.requests).ok(),
+            Some(vec![command(&ECG_END_PACKET)])
+        );
+    }
+
+    #[test]
+    fn finishes_once_the_watch_is_done_with_the_end_it_sent_for_the_ecg() {
+        let events = [streaming(), ecg_started(), reply(&ECG_ENDED), delivered()].concat();
+        let progress = live_progress(LiveMeasurement::Ecg, events);
+
+        assert_eq!(progress.map(|progress| progress.finished).ok(), Some(true));
+    }
+
+    #[test]
+    fn keeps_streaming_when_a_reply_answers_another_command() {
+        let events = [streaming(), reply(&[0x08, 0x21])].concat();
+        let progress = live_progress(LiveMeasurement::HeartRate, events);
+
+        assert_eq!(progress.map(|progress| progress.finished).ok(), Some(false));
+    }
+
+    #[test]
+    fn sends_the_stop_once_stopped_while_streaming() {
+        let mut session = live_session_after(LiveMeasurement::HeartRate, streaming())
+            .expect("the handshake goes through");
+        session.stop().expect("the stop is accepted");
+
+        assert_eq!(
+            session
+                .handle(notified(COMMANDS, &READY))
+                .map(|progress| progress.requests)
+                .ok(),
+            Some(vec![command(&HEART_RATE_OFF_PACKET)])
+        );
+    }
+
+    #[test]
+    fn finishes_once_the_watch_is_done_with_the_stop() {
+        let mut session = live_session_after(LiveMeasurement::HeartRate, streaming())
+            .expect("the handshake goes through");
+        session.stop().expect("the stop is accepted");
+        play(&mut session, vec![notified(COMMANDS, &READY)]).expect("the stop goes out");
+
+        assert_eq!(
+            session
+                .handle(notified(COMMANDS, &DONE))
+                .map(|progress| progress.finished)
+                .ok(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn finishes_at_once_when_stopped_before_streaming() {
+        let stopped = live_session_after(LiveMeasurement::HeartRate, connected())
+            .and_then(|mut session| session.stop());
+
+        assert_eq!(stopped.map(|progress| progress.finished).ok(), Some(true));
+    }
+
+    #[test]
+    fn refuses_a_live_measurement_it_cannot_stream() {
+        let refused = ZhApricotSession::live(bound(), live_settings(LiveMeasurement::Stress));
+
+        assert_eq!(
+            refused.err(),
+            Some(UnsupportedMeasurement(LiveMeasurement::Stress))
+        );
+    }
+
+    fn advancing_clock() -> UnixSeconds {
+        static SECONDS: AtomicU32 = AtomicU32::new(1_796_000_000);
+        UnixSeconds(SECONDS.fetch_add(1, Ordering::Relaxed))
+    }
+
+    #[test]
+    fn keeps_the_start_of_the_first_piece_on_every_later_piece() {
+        let live = LiveSettings {
+            measurement: LiveMeasurement::Ecg,
+            clock: advancing_clock,
+        };
+        let mut session = ZhApricotSession::live(bound(), live).expect("ecg streams");
+        let events = [streaming(), ecg_started(), reply(&LIVE_ECG_SAMPLES)].concat();
+        let first = play(&mut session, events).map(|progress| progress.ecg_recordings);
+        let second =
+            play(&mut session, reply(&LIVE_ECG_SAMPLES)).map(|progress| progress.ecg_recordings);
+
+        assert_eq!(
+            first.ok().map(|pieces| pieces[0].start),
+            second.ok().map(|pieces| pieces[0].start)
         );
     }
 }

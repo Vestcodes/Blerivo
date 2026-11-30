@@ -56,6 +56,9 @@ pub enum Error {
     TokenRejected,
     ClockOutOfRange,
     RecordTimeOutOfRange,
+    EcgRefused {
+        respond: u64,
+    },
 }
 
 impl fmt::Display for Error {
@@ -121,6 +124,9 @@ impl fmt::Display for Error {
             Error::ClockOutOfRange => write!(formatter, "time is outside the watch clock range"),
             Error::RecordTimeOutOfRange => {
                 write!(formatter, "record time is outside 1970 to 2106")
+            }
+            Error::EcgRefused { respond } => {
+                write!(formatter, "watch refused the ECG with answer {respond}")
             }
         }
     }
