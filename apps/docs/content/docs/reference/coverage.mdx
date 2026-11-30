@@ -4,9 +4,10 @@ description: Which readings each protocol syncs, which are still being decoded, 
 type: reference
 ---
 
-The 19 protocols record 178 kinds of reading between them, counting each reading type once per protocol. Blerivo
-syncs 172 of them, about 97%. Each of the other 6 waits on a unit, scale or timing that is not settled yet. Blerivo
-leaves a reading out rather than guess, and three of these are still being decoded.
+The 19 protocols record 179 kinds of reading between them, counting each reading type once per protocol. Blerivo
+reads 178 of them, about 99%: all through the history sync except ZH Berry's ECG, which only
+[live mode](/concepts/sessions#live-mode) can read. The last one waits on a timing that is not settled yet. Blerivo
+leaves a reading out rather than guess.
 
 ## By protocol
 
@@ -14,7 +15,7 @@ leaves a reading out rather than guess, and three of these are still being decod
 | --- | --- | --- | --- |
 | [Moyoung V2](/protocols/moyoung) | Sleep, steps, distance, active energy, heart rate, SpO2, blood pressure, stress, heart-rate variability, respiratory rate, skin temperature, stored ECG | None | 12 of 12 |
 | [KaHa](/protocols/kaha) | Steps, distance, active energy, sleep, heart rate, blood pressure, skin temperature, SpO2, stress, heart-rate variability | None | 10 of 10 |
-| [SMA](/protocols/sma) | Steps, distance, active energy, sleep, heart rate, blood pressure, temperature, SpO2, stress | Heart-rate variability | 9 of 10 |
+| [SMA](/protocols/sma) | Steps, distance, active energy, sleep, heart rate, blood pressure, temperature, SpO2, stress, heart-rate variability | None | 10 of 10 |
 | [ZH NavPlus](/protocols/zh-navplus) | Steps, sleep, heart rate, SpO2, stress, temperature, blood pressure, distance, active energy | None | 9 of 9 |
 | [QC ring](/protocols/qc-ring) | Steps, distance, active energy, sleep, heart rate, temperature, SpO2, stress, heart-rate variability | None | 9 of 9 |
 | [RT-Thread](/protocols/rt-thread) | Steps, distance, active energy, heart rate, resting heart rate, SpO2, stress, sleep | None | 8 of 8 |
@@ -25,10 +26,10 @@ leaves a reading out rather than guess, and three of these are still being decod
 | [Wiiteer](/protocols/wiiteer) | Steps, distance, active energy, heart rate, sleep, SpO2 | None | 6 of 6 |
 | [YC/UTE](/protocols/yc-ute) | Steps, distance, active energy, sleep, heart rate, resting heart rate, SpO2, stress | None | 8 of 8 |
 | [J-Style 1860](/protocols/jstyle-1860) | Steps, distance, active energy, sleep, heart rate, SpO2, stress, heart-rate variability, blood pressure | None | 9 of 9 |
-| [ZH Berry](/protocols/zh-berry) | Steps, distance, active energy, sleep, respiratory rate, heart rate, resting heart rate, SpO2, stress | ECG | 9 of 10 |
-| [ZH Apricot](/protocols/zh-apricot) | Steps, distance, active energy, sleep, heart rate, resting heart rate, SpO2, stress, temperature | Heart-rate variability, ECG | 9 of 11 |
-| [Noise_Wear](/protocols/noise-wear) | Steps, distance, energy burned, heart rate, resting heart rate, SpO2, stress, sleep | Temperature | 8 of 9 |
-| [Ryeex](/protocols/ryeex) | Steps, distance, energy burned, heart rate, resting heart rate, SpO2, stress, sleep | Temperature | 8 of 9 |
+| [ZH Berry](/protocols/zh-berry) | Steps, distance, active energy, sleep, respiratory rate, heart rate, resting heart rate, SpO2, stress, ECG (live mode) | None | 10 of 10 |
+| [ZH Apricot](/protocols/zh-apricot) | Steps, distance, active energy, sleep, heart rate, resting heart rate, SpO2, stress, temperature, respiratory rate, stored ECG | Heart-rate variability | 11 of 12 |
+| [Noise_Wear](/protocols/noise-wear) | Steps, distance, energy burned, heart rate, resting heart rate, SpO2, stress, skin temperature, sleep | None | 9 of 9 |
+| [Ryeex](/protocols/ryeex) | Steps, distance, energy burned, heart rate, resting heart rate, SpO2, stress, skin temperature, sleep | None | 9 of 9 |
 | [Appscomm](/protocols/appscomm) | Steps, distance, active energy, sleep, heart rate, SpO2, stress | None | 7 of 7 |
 | [Creek](/protocols/creek) | Heart rate, resting heart rate, stress, SpO2, sleep, steps, distance, active energy, heart-rate variability, respiratory rate, skin temperature, blood pressure | None | 12 of 12 |
 
@@ -38,10 +39,11 @@ A spot reading, such as a single SpO2 check, counts with the periodic readings o
 
 | Reading | Protocols | What is not settled |
 | --- | --- | --- |
-| Temperature | Noise_Wear, Ryeex | The scale of the values. Still being decoded. |
-| Heart-rate variability | SMA | Its unit or method. Still being decoded. |
 | Heart-rate variability | ZH Apricot | The spacing of its values. No protocol description settles it, so it waits for a capture or specification that does. |
-| ECG | ZH Apricot, ZH Berry | The sample rate. No protocol description settles it, so it waits for a capture or specification that does. |
+
+Noise_Wear and Ryeex temperature uses a scale the protocol does not state, so a value outside 25 to 45 °C is
+skipped: a wrong scale drops readings rather than inventing them. ECGs come without an amplitude scale; see
+[ECG recordings](/concepts/ecg-recordings).
 
 Energy that Noise_Wear and Ryeex watches report without saying whether it is active or total syncs as
 [`EnergyBurned`](/reference/readings#measurement), not as active energy.
