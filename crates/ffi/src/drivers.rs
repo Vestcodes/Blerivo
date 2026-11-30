@@ -325,7 +325,6 @@ impl WatchSession {
         bluetooth_address: Option<Vec<u8>>,
         hour_format: HourFormat,
     ) -> Result<Self, SessionError> {
-        settings.require_history()?;
         refuse_saved_state(saved_state)?;
         let config = eastapex::SessionConfig {
             now: settings.local_now(),
@@ -333,7 +332,10 @@ impl WatchSession {
             hour_system: hour_format.into(),
             bluetooth_address: BluetoothAddress::try_from(bluetooth_address)?.into(),
         };
-        Ok(Self::driving(eastapex::EastApexSession::new(config)))
+        Ok(Self::driving(match settings.live() {
+            None => eastapex::EastApexSession::new(config),
+            Some(live) => eastapex::EastApexSession::live(config, live)?,
+        }))
     }
 
     /// `user_id` is the app's account id; with `bluetooth_address` it keys the encryption the watch may switch on.
@@ -364,7 +366,6 @@ impl WatchSession {
         settings: SyncSettings,
         saved_state: Option<Vec<u8>>,
     ) -> Result<Self, SessionError> {
-        settings.require_history()?;
         refuse_saved_state(saved_state)?;
         let config = touchgui::SessionConfig {
             now: settings.local_now(),
@@ -779,6 +780,27 @@ mod tests {
                 )
             ),
             Ok(Some(subscribe(NORDIC_UART_SERVICE, NORDIC_UART_NOTIFY)))
+        );
+    }
+
+    #[test]
+    fn refuses_an_eastapex_live_measurement_it_cannot_stream() {
+        let settings = SyncSettings {
+            live_measurement: Some(LiveMeasurement::Activity),
+            ..SETTINGS
+        };
+        let session = WatchSession::eastapex(
+            settings,
+            None,
+            Some(WATCH_ADDRESS.to_vec()),
+            HourFormat::TwentyFourHour,
+        );
+
+        assert_eq!(
+            session.err(),
+            Some(SessionError::UnsupportedMeasurement {
+                measurement: LiveMeasurement::Activity
+            })
         );
     }
 
