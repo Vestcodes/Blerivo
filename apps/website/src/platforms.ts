@@ -35,7 +35,7 @@ export const platforms: Platform[] = [
   },
   {
     name: 'RT-Thread',
-    foundIn: 'NoiseFit’s “dfuture” watches',
+    foundIn: 'some Noise watches built on RT-Thread PersimWear',
     syncs: ['Steps', 'Distance', 'Active energy', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Sleep'],
   },
   {
@@ -51,7 +51,7 @@ export const platforms: Platform[] = [
   },
   {
     name: 'TouchGui',
-    foundIn: 'Noise Evolve 2, ColorFit Pulse 2 and other NoiseFit “evolve” watches',
+    foundIn: 'Noise Evolve 2, ColorFit Pulse 2 and similar Noise watches',
     syncs: ['Steps', 'Distance', 'Active energy', 'Heart rate', 'Resting heart rate', 'Sleep', 'SpO2', 'Stress'],
   },
   {
@@ -93,18 +93,18 @@ export const platforms: Platform[] = [
   },
   {
     name: 'Ryeex',
-    foundIn: 'NoiseFit’s Ryeex Wear watches',
+    foundIn: 'some Noise watches built on Ryeex Wear',
     syncs: ['Steps', 'Distance', 'Energy burned (kind not stated)', 'Heart rate', 'Resting heart rate', 'SpO2', 'Stress', 'Sleep'],
     note: `A first bind ${iosCannotReadAddress}.`,
   },
   {
     name: 'Appscomm',
-    foundIn: 'NoiseFit’s Hybrid, ColorFit Nav and ColorFit Vision watches',
+    foundIn: 'Noise’s Hybrid, ColorFit Nav and ColorFit Vision watches',
     syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'SpO2', 'Stress'],
   },
   {
     name: 'Creek',
-    foundIn: 'NoiseFit’s “creek” watches',
+    foundIn: 'some newer Noise watches',
     syncs: ['Heart rate', 'Resting heart rate', 'Stress', 'SpO2', 'Sleep', 'Steps', 'Distance', 'Active energy', 'Blood pressure'],
   },
 ];
