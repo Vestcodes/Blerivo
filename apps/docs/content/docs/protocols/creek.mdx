@@ -1,6 +1,6 @@
 ---
 title: Creek
-description: Syncs heart rate, resting heart rate, stress, SpO2, sleep, steps, distance, active energy and blood pressure.
+description: Syncs heart rate, resting heart rate, stress, SpO2, sleep, steps, distance, active energy, HRV, respiratory rate, skin temperature and blood pressure.
 type: reference
 ---
 
@@ -16,11 +16,14 @@ Found in NoiseFit's “creek” watches. Brand names describe compatibility only
 - Steps
 - Distance
 - Active energy
+- HRV
+- Respiratory rate
+- Skin temperature
 - Blood pressure
 
 ## How a sync runs
 
-Bind, read the device info and transfer size, set the clock, then pull heart rate, stress, SpO2, sleep and activity in turn, then the stored blood pressure records page by page.
+Bind, read the device info and transfer size, set the clock, then pull heart rate, stress, SpO2, sleep, activity, HRV, respiratory rate and body temperature in turn, then the stored blood pressure records page by page.
 
 ## Constructor
 
@@ -38,6 +41,9 @@ Besides `settings` and `saved_state`:
 - The resting heart rate is the one in each heart rate day head and covers that whole day. A value of 0 is read as none.
 - Each sync reads the whole stored history again, so merge the samples to drop repeats.
 - SpO2 items count minutes from the day's 00:00. A day head with item version 2 has 3-byte items, any other version 2-byte items; the pulse rate is not emitted.
+- HRV, respiratory rate and body temperature are read only when the watch lists them as supported. Their items count minutes: the running sum of every item's offset, including those of items whose value is 0, is the minute of the local day of the head's date.
+- An HRV value is in milliseconds; the watch does not say whether it is RMSSD or SDNN, so no method is claimed. A respiratory rate is in breaths per minute. A value of 0 in either is skipped.
+- A body temperature item is a signed 16-bit value in hundredths of a degree Celsius, emitted as skin temperature in tenths, rounded half up. A value of 0 or below is skipped, and a record whose length is no multiple of 5 bytes holds no readings. The head's baselines and the two thermistor bytes are not read, and core temperature is not synced.
 - Sleep stages lie end to end from the fall-asleep time, which the watch gives as a wall clock without a zone, so it is read in the phone's zone. Stages are 1 awake, 2 light, 3 deep and 4 REM, with durations in minutes; the other sleep head fields are not read.
 - Blood pressure records carry a wall clock with no zone, and the facts only infer its time base. It is read as the watch's local time, like every other Creek wall-clock record, taken by consistency and on the owner's decision. A pair with a 0, or whose systolic value does not exceed the diastolic one, is skipped.
 - The facts name the blood pressure request's page count field but not its meaning, so the session asks for one page at a time and goes on while the reply names more pages than it has read and the page held records.
