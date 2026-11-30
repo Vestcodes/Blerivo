@@ -18,9 +18,23 @@ Found in the boAt Smart Ring Active and other QRing rings. Brand names describe 
 - Stress
 - Heart-rate variability
 
+## What it streams
+
+- Heart rate
+- SpO2
+- Stress
+- Steps
+- Distance
+- Active energy
+
 ## How a sync runs
 
 Subscribe, send the bind-success frame, set the clock, then pull the history. Stress comes next, for the days the history covers (at most 7), when the ring reports stress support. Heart-rate variability follows, for the days the history covers (at most 8), when the ring reports HRV support.
+
+A live session runs the same steps up to the clock, then starts the measurement the session names. The ring repeats
+its readings, each dated by the clock, until you call `stop()`, which sends the stop frame with the last value
+received and finishes once it is written. The ring's activity totals need no start: it pushes them while connected,
+and stopping finishes at once.
 
 ## Constructor
 
@@ -40,5 +54,18 @@ It takes only `settings` and `saved_state`.
 - Heart-rate variability is read for each day from the same 30-minute slots as stress, in milliseconds as the ring
   sends it, and a value of 0 means no reading and is skipped. The byte is read unsigned, so a value above 127 is not
   taken as negative. The vendor does not say whether it is RMSSD or SDNN.
+
+- Live readings skip only a zero, as the facts state no range for a live reply; every other value is kept as the ring
+  sent it.
+- The facts do not say when the ring ends a measurement by itself; the vendor app stops one after 30 seconds, which
+  the session does not copy, so it streams until stopped.
+- Live activity is the ring's day totals from local midnight to now: the facts call them today's steps, calories and
+  distance. Calories are thousandths of a kilocalorie and distance is metres, each a 3-byte big-endian count. A
+  distance or energy of 0 is skipped.
+- Live heart-rate variability and temperature are not streamed: the facts give no unit for the HRV byte, and the
+  vendor app does not offer either measurement.
+- The activity mode (77 and 78) is not streamed: the facts do not say what its totals count over or how they are laid out.
+- The stress score is the ring's own; the vendor SDK replaces values above 50 with a random 30 to 49 before its app
+  sees them, and Blerivo does not.
 
 No platform limits are documented yet.

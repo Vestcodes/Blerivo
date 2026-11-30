@@ -34,7 +34,7 @@ pub use large_data::{
     LargeDataAssembler, LargeDataFrame, decode_large_data_frame, encode_large_data_frame,
 };
 pub use live::{
-    LiveMeasurement, LiveReading, decode_live_reading, start_measurement_command,
+    LiveReading, RingMeasurement, decode_live_reading, start_measurement_command,
     stop_measurement_command,
 };
 pub use periodic::{
