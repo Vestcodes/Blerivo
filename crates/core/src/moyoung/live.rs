@@ -2,7 +2,7 @@ use super::fields::{require_length, u16_le};
 use super::{Error, encode_frame};
 
 const SINGLE_HEART_RATE_COMMAND: u8 = 0x6D;
-const DYNAMIC_HEART_RATE_COMMAND: u8 = 0x68;
+pub(super) const DYNAMIC_HEART_RATE_COMMAND: u8 = 0x68;
 const START: u8 = 0x00;
 const STOP: u8 = 0xFF;
 const WORKOUT_UPDATE: u8 = 0x01;

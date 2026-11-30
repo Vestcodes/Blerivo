@@ -13,7 +13,7 @@ export const platforms: Platform[] = [
     name: 'Moyoung V2',
     foundIn: 'many Fire-Boltt, Noise, Boult and Zebronics watches',
     syncs: ['Sleep', 'Steps', 'Distance', 'Active energy', 'Heart rate', 'SpO2', 'Blood pressure', 'Stress', 'Heart-rate variability', 'Respiratory rate', 'Skin temperature', 'Stored ECG'],
-    streams: [],
+    streams: ['Heart rate', 'SpO2', 'Blood pressure', 'Stress', 'Heart-rate variability', 'Skin temperature', 'ECG', 'Steps', 'Distance', 'Active energy'],
   },
   {
     name: 'KaHa',

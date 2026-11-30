@@ -4,7 +4,7 @@ use super::{Error, encode_frame};
 use crate::readings::{InstantOutOfRange, Measurement, Sample};
 use crate::time::UtcOffset;
 
-const VITALS_COMMAND: u8 = 0xB9;
+pub(super) const VITALS_COMMAND: u8 = 0xB9;
 const MEASURE: u8 = 0x00;
 const SET_TIMING: u8 = 0x01;
 const RECORDS: u8 = 0x02;
@@ -25,8 +25,8 @@ const NOT_SUPPORTED: u8 = 0;
 const HIGHEST_BREATH_RATE: u8 = i8::MAX as u8;
 const LOWEST_STRESS_SCORE: u8 = 1;
 const HIGHEST_STRESS_SCORE: u8 = 100;
-const LOWEST_HRV_MILLISECONDS: u8 = 1;
-const HIGHEST_HRV_MILLISECONDS: u8 = 249;
+pub(super) const LOWEST_HRV_MILLISECONDS: u8 = 1;
+pub(super) const HIGHEST_HRV_MILLISECONDS: u8 = 249;
 
 /// Values the watch computes: a 0-100 stress score, an HRV value in milliseconds, and a breath rate per minute.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

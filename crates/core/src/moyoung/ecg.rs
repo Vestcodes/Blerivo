@@ -82,8 +82,12 @@ pub fn is_ecg_status(frame: &Frame) -> bool {
 
 /// The last stored recording, at the 125 Hz both front ends sample at; its scale is not settled.
 pub fn stored_ecg_recording(stored_time: u32, raw_samples: Vec<i32>) -> EcgRecording {
+    ecg_recording(UnixSeconds(stored_time), raw_samples)
+}
+
+pub(super) fn ecg_recording(start: UnixSeconds, raw_samples: Vec<i32>) -> EcgRecording {
     EcgRecording {
-        start: UnixSeconds(stored_time),
+        start,
         sample_rate_hz: SAMPLE_RATE_HZ,
         raw_samples,
         microvolts_per_unit: None,

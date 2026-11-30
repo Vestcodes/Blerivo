@@ -230,7 +230,6 @@ impl WatchSession {
         function_bits: Option<u16>,
         ecg_front_end: Option<MoyoungEcgFrontEnd>,
     ) -> Result<Self, SessionError> {
-        settings.require_history()?;
         let config = moyoung::SessionConfig {
             now: settings.local_now(),
             offset: settings.offset(),
@@ -239,7 +238,10 @@ impl WatchSession {
             history_days: moyoung::HistoryDays::new(settings.history_days),
             ecg_front_end: ecg_front_end.map(moyoung::EcgFrontEnd::from),
         };
-        Ok(Self::driving(moyoung::MoyoungSession::new(config)))
+        Ok(Self::driving(match settings.live() {
+            None => moyoung::MoyoungSession::new(config),
+            Some(live) => moyoung::MoyoungSession::live(config, live)?,
+        }))
     }
 
     #[uniffi::constructor]

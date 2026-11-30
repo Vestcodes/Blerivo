@@ -7,7 +7,7 @@ use super::{Error, encode_frame};
 use crate::readings::{InstantOutOfRange, Sample, Spo2Sample, slot_samples};
 use crate::time::{LocalDay, MinuteOfDay};
 
-const SPO2_COMMAND: u8 = 0x6B;
+pub(super) const SPO2_COMMAND: u8 = 0x6B;
 const TIMED_SPO2_COMMAND: u8 = 0x3C;
 const SPO2_RING_COMMAND: u8 = 0x3E;
 const SET_TIMING_SPO2_COMMAND: u8 = 0x7E;
@@ -17,7 +17,7 @@ const STOP_MEASUREMENT: u8 = 0xFF;
 const LAST_PART_INDEX: u8 = 7;
 const LAST_RING_PART_INDEX: u8 = 19;
 const SLOT_MINUTES: u16 = 5;
-const VALID_PERCENT: RangeInclusive<u8> = 90..=100;
+pub(super) const VALID_PERCENT: RangeInclusive<u8> = 90..=100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Spo2Reading {
