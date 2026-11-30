@@ -1,3 +1,5 @@
+use std::ops::RangeInclusive;
+
 use super::Error;
 use super::bytes::{array_at, byte_at, date_at, items_at, size_at, u16_at, u32_at};
 use super::item_clock::{ItemClock, TimeUnit, reading_at};
@@ -19,11 +21,17 @@ const TEMPERATURE_DATE_OFFSET: usize = 1;
 const TEMPERATURE_HOUR_OFFSET: usize = 5;
 const TEMPERATURE_MINUTE_OFFSET: usize = 6;
 const TEMPERATURE_START_TIME_OFFSET: usize = 8;
+const TEMPERATURE_OFFSET_UNIT_OFFSET: usize = 26;
 const AVERAGE_TEMPERATURE_OFFSET: usize = 14;
 const MAXIMUM_TEMPERATURE_OFFSET: usize = 16;
 const MINIMUM_TEMPERATURE_OFFSET: usize = 18;
 const TEMPERATURE_HEAD_LENGTH: usize = 32;
 const TEMPERATURE_ITEM_LENGTH: usize = 3;
+const SECONDS_OFFSET_UNIT: u16 = 0;
+const MINUTES_OFFSET_UNIT: u16 = 1;
+const SECONDS_PER_MINUTE: u32 = 60;
+const NO_TEMPERATURE: u16 = 0;
+const BREATHS_PER_MINUTE: RangeInclusive<u8> = 4..=60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BloodPressureItem {
@@ -65,11 +73,12 @@ impl BloodPressureDay {
     }
 }
 
-/// The vendor does not state the unit of `raw_time`.
+/// The vendor calls `respiratory_rate` a respiratory rate without stating its unit; breaths per minute is taken from
+/// its name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RespirationReading {
-    pub raw_time: u32,
-    pub breaths_per_minute: u8,
+    pub seconds_after_midnight: u32,
+    pub respiratory_rate: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,23 +87,94 @@ pub struct RespirationDay {
     pub readings: Vec<RespirationReading>,
 }
 
-/// The vendor does not state the scale of `raw_value`.
+/// What an item offset of a temperature record counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TemperatureItem {
-    pub seconds_after_previous: u8,
-    pub raw_value: u16,
+pub enum TemperatureOffsetUnit {
+    Seconds,
+    Minutes,
 }
 
-/// The vendor states neither the unit of `raw_start_time` nor the scale of the temperatures.
+impl TemperatureOffsetUnit {
+    fn from_code(code: u16) -> Result<Self, Error> {
+        match code {
+            SECONDS_OFFSET_UNIT => Ok(TemperatureOffsetUnit::Seconds),
+            MINUTES_OFFSET_UNIT => Ok(TemperatureOffsetUnit::Minutes),
+            _ => Err(Error::UnknownTemperatureOffsetUnit { code }),
+        }
+    }
+
+    fn seconds_in(self, offset: u8) -> u32 {
+        match self {
+            TemperatureOffsetUnit::Seconds => u32::from(offset),
+            TemperatureOffsetUnit::Minutes => u32::from(offset) * SECONDS_PER_MINUTE,
+        }
+    }
+}
+
+/// Temperatures are sent as tenths of a degree Celsius.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TemperatureItem {
+    pub offset_after_previous: u8,
+    pub deci_celsius: u16,
+}
+
+/// The first item lies its offset after `start_seconds` of the local day of `date`; an item of 0 is padding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TemperatureRecord {
     pub date: LocalDate,
     pub time_of_day: MinuteOfDay,
-    pub raw_start_time: u32,
-    pub raw_average: i16,
-    pub raw_maximum: i16,
-    pub raw_minimum: i16,
+    pub start_seconds: u32,
+    pub offset_unit: TemperatureOffsetUnit,
+    pub average_deci_celsius: i16,
+    pub maximum_deci_celsius: i16,
+    pub minimum_deci_celsius: i16,
     pub items: Vec<TemperatureItem>,
+}
+
+impl TemperatureRecord {
+    /// One instant reading per item, skipping the padding items of value 0.
+    pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let day = LocalDay {
+            date: self.date,
+            offset,
+        };
+        let mut clock = ItemClock::starting(day, self.start_seconds, TimeUnit::SECONDS)?;
+        let mut samples = Vec::new();
+        for item in &self.items {
+            let at = clock.next_after(self.offset_unit.seconds_in(item.offset_after_previous))?;
+            if item.deci_celsius != NO_TEMPERATURE {
+                let deci_celsius = item.deci_celsius;
+                samples.push(reading_at(
+                    at,
+                    Measurement::SkinTemperature { deci_celsius },
+                ));
+            }
+        }
+        Ok(samples)
+    }
+}
+
+impl RespirationDay {
+    /// One instant reading per item with a plausible rate, at its seconds after local midnight.
+    pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
+        let day = LocalDay {
+            date: self.date,
+            offset,
+        };
+        self.readings
+            .iter()
+            .filter(|reading| BREATHS_PER_MINUTE.contains(&reading.respiratory_rate))
+            .map(|reading| {
+                let at =
+                    ItemClock::starting(day, reading.seconds_after_midnight, TimeUnit::SECONDS)?
+                        .next(0)?;
+                let measurement = Measurement::RespiratoryRate {
+                    breaths_per_minute: reading.respiratory_rate,
+                };
+                Ok(reading_at(at, measurement))
+            })
+            .collect()
+    }
 }
 
 /// Data type 12.
@@ -128,9 +208,9 @@ pub fn decode_respiration_day(record: &[u8]) -> Result<RespirationDay, Error> {
     )?
     .iter()
     .map(
-        |&[time_0, time_1, time_2, time_3, breaths_per_minute]| RespirationReading {
-            raw_time: u32::from_le_bytes([time_0, time_1, time_2, time_3]),
-            breaths_per_minute,
+        |&[time_0, time_1, time_2, time_3, respiratory_rate]| RespirationReading {
+            seconds_after_midnight: u32::from_le_bytes([time_0, time_1, time_2, time_3]),
+            respiratory_rate,
         },
     )
     .collect();
@@ -146,9 +226,9 @@ pub fn decode_temperature(record: &[u8]) -> Result<TemperatureRecord, Error> {
     let items = items_at::<TEMPERATURE_ITEM_LENGTH>(record, TEMPERATURE_HEAD_LENGTH, items_length)?
         .iter()
         .map(
-            |&[seconds_after_previous, value_low, value_high]| TemperatureItem {
-                seconds_after_previous,
-                raw_value: u16::from_le_bytes([value_low, value_high]),
+            |&[offset_after_previous, value_low, value_high]| TemperatureItem {
+                offset_after_previous,
+                deci_celsius: u16::from_le_bytes([value_low, value_high]),
             },
         )
         .collect();
@@ -158,10 +238,14 @@ pub fn decode_temperature(record: &[u8]) -> Result<TemperatureRecord, Error> {
             u16::from(byte_at(record, TEMPERATURE_HOUR_OFFSET)?),
             u16::from(byte_at(record, TEMPERATURE_MINUTE_OFFSET)?),
         ),
-        raw_start_time: u32_at(record, TEMPERATURE_START_TIME_OFFSET)?,
-        raw_average: i16_at(record, AVERAGE_TEMPERATURE_OFFSET)?,
-        raw_maximum: i16_at(record, MAXIMUM_TEMPERATURE_OFFSET)?,
-        raw_minimum: i16_at(record, MINIMUM_TEMPERATURE_OFFSET)?,
+        start_seconds: u32_at(record, TEMPERATURE_START_TIME_OFFSET)?,
+        offset_unit: TemperatureOffsetUnit::from_code(u16_at(
+            record,
+            TEMPERATURE_OFFSET_UNIT_OFFSET,
+        )?)?,
+        average_deci_celsius: i16_at(record, AVERAGE_TEMPERATURE_OFFSET)?,
+        maximum_deci_celsius: i16_at(record, MAXIMUM_TEMPERATURE_OFFSET)?,
+        minimum_deci_celsius: i16_at(record, MINIMUM_TEMPERATURE_OFFSET)?,
         items,
     })
 }
@@ -234,8 +318,8 @@ mod tests {
             Ok(RespirationDay {
                 date: date(),
                 readings: vec![RespirationReading {
-                    raw_time: 3600,
-                    breaths_per_minute: 16,
+                    seconds_after_midnight: 3600,
+                    respiratory_rate: 16,
                 }],
             })
         );
@@ -250,21 +334,44 @@ mod tests {
             Ok(TemperatureRecord {
                 date: date(),
                 time_of_day: MinuteOfDay::at(22, 30),
-                raw_start_time: 81_000,
-                raw_average: 3650,
-                raw_maximum: 3710,
-                raw_minimum: -5,
+                start_seconds: 81_000,
+                offset_unit: TemperatureOffsetUnit::Seconds,
+                average_deci_celsius: 3650,
+                maximum_deci_celsius: 3710,
+                minimum_deci_celsius: -5,
                 items: vec![
                     TemperatureItem {
-                        seconds_after_previous: 0,
-                        raw_value: 3655,
+                        offset_after_previous: 0,
+                        deci_celsius: 3655,
                     },
                     TemperatureItem {
-                        seconds_after_previous: 60,
-                        raw_value: 3660,
+                        offset_after_previous: 60,
+                        deci_celsius: 3660,
                     },
                 ],
             })
+        );
+    }
+
+    #[test]
+    fn reads_minutes_from_the_temperature_offset_unit() {
+        let mut head = temperature_head();
+        head[26] = 0x01;
+
+        assert_eq!(
+            decode_temperature(&head).map(|record| record.offset_unit),
+            Ok(TemperatureOffsetUnit::Minutes)
+        );
+    }
+
+    #[test]
+    fn rejects_an_undocumented_temperature_offset_unit() {
+        let mut head = temperature_head();
+        head[26] = 0x02;
+
+        assert_eq!(
+            decode_temperature(&head),
+            Err(Error::UnknownTemperatureOffsetUnit { code: 2 })
         );
     }
 
@@ -326,5 +433,112 @@ mod tests {
                 reading(1_795_917_600, 118, 76),
             ])
         );
+    }
+
+    fn temperature_record(
+        offset_unit: TemperatureOffsetUnit,
+        items: &[(u8, u16)],
+    ) -> TemperatureRecord {
+        TemperatureRecord {
+            date: date(),
+            time_of_day: MinuteOfDay::at(22, 30),
+            start_seconds: 81_000,
+            offset_unit,
+            average_deci_celsius: 0,
+            maximum_deci_celsius: 0,
+            minimum_deci_celsius: 0,
+            items: items
+                .iter()
+                .map(|&(offset_after_previous, deci_celsius)| TemperatureItem {
+                    offset_after_previous,
+                    deci_celsius,
+                })
+                .collect(),
+        }
+    }
+
+    fn skin_temperature(at: u32, deci_celsius: u16) -> Sample {
+        Sample {
+            start: UnixSeconds(at),
+            end: UnixSeconds(at),
+            measurement: Measurement::SkinTemperature { deci_celsius },
+        }
+    }
+
+    #[test]
+    fn places_temperatures_by_seconds_and_skips_padding() {
+        let record = temperature_record(
+            TemperatureOffsetUnit::Seconds,
+            &[(0, 3655), (60, 3660), (255, 0), (10, 3671)],
+        );
+
+        assert_eq!(
+            record.samples(UtcOffset { minutes: 330 }),
+            Ok(vec![
+                skin_temperature(1_795_971_600, 3655),
+                skin_temperature(1_795_971_660, 3660),
+                skin_temperature(1_795_971_925, 3671),
+            ])
+        );
+    }
+
+    #[test]
+    fn places_temperatures_by_minutes_when_the_record_counts_them() {
+        let record = temperature_record(
+            TemperatureOffsetUnit::Minutes,
+            &[(1, 3655), (2, 0), (3, 3671)],
+        );
+
+        assert_eq!(
+            record.samples(UtcOffset { minutes: 330 }),
+            Ok(vec![
+                skin_temperature(1_795_971_660, 3655),
+                skin_temperature(1_795_971_960, 3671),
+            ])
+        );
+    }
+
+    #[test]
+    fn places_respiratory_rates_by_seconds_after_local_midnight() {
+        let day = RespirationDay {
+            date: date(),
+            readings: [(3600, 16), (7200, 4), (43_200, 60)]
+                .map(
+                    |(seconds_after_midnight, respiratory_rate)| RespirationReading {
+                        seconds_after_midnight,
+                        respiratory_rate,
+                    },
+                )
+                .to_vec(),
+        };
+        let reading = |at, breaths_per_minute| Sample {
+            start: UnixSeconds(at),
+            end: UnixSeconds(at),
+            measurement: Measurement::RespiratoryRate { breaths_per_minute },
+        };
+
+        assert_eq!(
+            day.samples(UtcOffset { minutes: 330 }),
+            Ok(vec![
+                reading(1_795_894_200, 16),
+                reading(1_795_897_800, 4),
+                reading(1_795_933_800, 60),
+            ])
+        );
+    }
+
+    #[test]
+    fn skips_respiratory_rates_outside_4_to_60() {
+        let day = RespirationDay {
+            date: date(),
+            readings: [0, 3, 61, 255]
+                .map(|respiratory_rate| RespirationReading {
+                    seconds_after_midnight: 3600,
+                    respiratory_rate,
+                })
+                .to_vec(),
+        };
+
+        assert_eq!(day.samples(UtcOffset { minutes: 330 }), Ok(Vec::new()));
     }
 }

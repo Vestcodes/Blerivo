@@ -35,6 +35,13 @@ impl ItemClock {
         &mut self,
         offset_from_previous: u8,
     ) -> Result<UnixSeconds, InstantOutOfRange> {
+        self.next_after(u32::from(offset_from_previous))
+    }
+
+    pub(super) fn next_after(
+        &mut self,
+        offset_from_previous: u32,
+    ) -> Result<UnixSeconds, InstantOutOfRange> {
         self.units_since_midnight += u64::from(offset_from_previous);
         let seconds =
             u64::from(self.midnight.0) + self.units_since_midnight * u64::from(self.unit.0);
