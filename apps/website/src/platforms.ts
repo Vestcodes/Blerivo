@@ -21,7 +21,7 @@ export const platforms: Platform[] = [
   {
     name: 'SMA',
     foundIn: 'boAt Wave, Lunar, Ultima and other lines',
-    syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'Blood pressure', 'Temperature', 'SpO2', 'Stress'],
+    syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'Blood pressure', 'Temperature', 'SpO2', 'Stress', 'Heart rate variability'],
   },
   {
     name: 'ZH NavPlus',
