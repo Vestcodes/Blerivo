@@ -1,12 +1,13 @@
 use super::packet::answer;
 use super::{
-    DeviceInfo, Error, Feature, HistoryReceiver, MeasuredBloodPressureLayout, Packet, StepLayout,
-    SyncType, blood_pressure_samples, decode_blood_pressure_history, decode_ecg_history,
-    decode_heart_rate_history, decode_heart_rate_list, decode_measured_blood_pressure_history,
-    decode_measured_history, decode_measured_temperature_history, decode_respiration_history,
-    decode_sleep_history, decode_spo2_history, decode_step_history, decode_stress_history,
-    decode_sync_check, decode_sync_size, decode_temperature_history, decode_timed_sleep_history,
-    ecg_recordings, heart_rate_list_request, heart_rate_samples, measured_blood_pressure_samples,
+    DeviceInfo, Error, Feature, HistoryReceiver, MeasuredBloodPressureLayout, Packet,
+    SleepDayStart, StepLayout, SyncType, blood_pressure_samples, decode_blood_pressure_history,
+    decode_ecg_history, decode_heart_rate_history, decode_heart_rate_list,
+    decode_measured_blood_pressure_history, decode_measured_history,
+    decode_measured_temperature_history, decode_respiration_history, decode_sleep_history,
+    decode_spo2_history, decode_step_history, decode_stress_history, decode_sync_check,
+    decode_sync_size, decode_temperature_history, decode_timed_sleep_history, ecg_recordings,
+    heart_rate_list_request, heart_rate_samples, measured_blood_pressure_samples,
     measured_heart_rate_samples, measured_spo2_samples, measured_temperature_samples,
     respiration_samples, sleep_change_samples, sleep_slot_samples, spo2_samples, step_samples,
     stress_samples, sync_accepted_request, sync_check_request, sync_request, sync_size_request,
@@ -363,8 +364,8 @@ fn sleep(
     offset: UtcOffset,
 ) -> Result<Vec<Sample>, SessionError> {
     if device.supports(Feature::TIMED_SLEEP) {
-        let changes = decode_timed_sleep_history(stream)?;
-        return Ok(sleep_change_samples(&changes, offset)?);
+        let nights = decode_timed_sleep_history(stream, SleepDayStart::for_device(device))?;
+        return Ok(sleep_change_samples(&nights, offset)?);
     }
     Ok(sleep_slot_samples(&decode_sleep_history(stream)?, offset)?)
 }
@@ -637,8 +638,8 @@ mod tests {
             answer_all(&mut sync, &transfer(&hex(TIMED_SLEEP)))
                 .map(|answered| answered.map(|answered| answered.samples)),
             Ok(Some(vec![
-                stage(1_795_894_200, 1_795_894_800, SleepStage::Awake),
-                stage(1_795_894_800, 1_795_896_600, SleepStage::Light),
+                stage(1_795_894_200, 1_795_894_800, SleepStage::Light),
+                stage(1_795_894_800, 1_795_896_600, SleepStage::Awake),
             ]))
         );
     }

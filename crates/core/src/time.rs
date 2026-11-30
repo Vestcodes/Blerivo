@@ -72,6 +72,11 @@ impl LocalDate {
         LocalDate::from_days_since_epoch(self.days_since_epoch() - i64::from(days))
     }
 
+    /// The date `days` later.
+    pub fn days_after(&self, days: u16) -> LocalDate {
+        LocalDate::from_days_since_epoch(self.days_since_epoch() + i64::from(days))
+    }
+
     /// Howard Hinnant's civil_from_days, the inverse of `days_since_epoch`.
     fn from_days_since_epoch(days: i64) -> LocalDate {
         let days_from_year_zero = days + DAYS_FROM_YEAR_ZERO_TO_EPOCH;

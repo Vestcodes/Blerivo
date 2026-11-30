@@ -36,26 +36,40 @@ pub fn sleep_slot_samples(
         .collect()
 }
 
-/// Each change lasts until the next one, so the last change only marks an end; a change that does not move
-/// time forward yields no sample.
+/// Every night on its own: each change ends the stage it names, so a night's first mark only opens it.
 pub fn sleep_change_samples(
-    changes: &[SleepChange],
+    nights: &[Vec<SleepChange>],
     offset: UtcOffset,
 ) -> Result<Vec<Sample>, InstantOutOfRange> {
-    let starts = changes
-        .iter()
-        .map(|change| change.starts_at.instant(offset).ok_or(InstantOutOfRange))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(changes
-        .iter()
-        .zip(starts.windows(2))
-        .filter(|(_, span)| span[0] < span[1])
-        .map(|(change, span)| Sample {
-            start: span[0],
-            end: span[1],
-            measurement: Measurement::Sleep(change.stage),
-        })
-        .collect())
+    let mut samples = Vec::new();
+    for night in nights {
+        samples.extend(night_samples(night, offset)?);
+    }
+    Ok(samples)
+}
+
+/// Like the vendor app, a change earlier than the one before it is dropped and one at the same time yields
+/// no sample.
+fn night_samples(
+    night: &[SleepChange],
+    offset: UtcOffset,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    let mut samples = Vec::new();
+    let mut opened_at: Option<UnixSeconds> = None;
+    for change in night {
+        let ends_at = change.ends_at.instant(offset).ok_or(InstantOutOfRange)?;
+        match opened_at {
+            Some(start) if ends_at < start => continue,
+            Some(start) if start < ends_at => samples.push(Sample {
+                start,
+                end: ends_at,
+                measurement: Measurement::Sleep(change.stage),
+            }),
+            _ => {}
+        }
+        opened_at = Some(ends_at);
+    }
+    Ok(samples)
 }
 
 /// Heart-rate history (type 3) as instant samples at each record time.
@@ -359,7 +373,7 @@ mod tests {
 
     fn change(minutes: u32, stage: SleepStage) -> SleepChange {
         SleepChange {
-            starts_at: at(minutes),
+            ends_at: at(minutes),
             stage,
         }
     }
@@ -402,25 +416,25 @@ mod tests {
     }
 
     #[test]
-    fn runs_each_change_until_the_next_across_midnight() {
-        let changes = [
+    fn gives_each_interval_the_stage_of_the_change_that_ends_it_across_midnight() {
+        let night = vec![
             change(1_400, SleepStage::Awake),
             change(1_420, SleepStage::Light),
             change(1_470, SleepStage::Awake),
         ];
 
         assert_eq!(
-            sleep_change_samples(&changes, INDIA),
+            sleep_change_samples(&[night], INDIA),
             Ok(vec![
                 Sample {
                     start: UnixSeconds(1_795_888_200),
                     end: UnixSeconds(1_795_889_400),
-                    measurement: Measurement::Sleep(SleepStage::Awake),
+                    measurement: Measurement::Sleep(SleepStage::Light),
                 },
                 Sample {
                     start: UnixSeconds(1_795_889_400),
                     end: UnixSeconds(1_795_892_400),
-                    measurement: Measurement::Sleep(SleepStage::Light),
+                    measurement: Measurement::Sleep(SleepStage::Awake),
                 },
             ])
         );
@@ -428,18 +442,55 @@ mod tests {
 
     #[test]
     fn skips_a_change_that_does_not_move_time_forward() {
-        let changes = [
+        let night = vec![
             change(1_420, SleepStage::Light),
             change(1_420, SleepStage::Deep),
         ];
 
-        assert_eq!(sleep_change_samples(&changes, INDIA), Ok(vec![]));
+        assert_eq!(sleep_change_samples(&[night], INDIA), Ok(vec![]));
+    }
+
+    #[test]
+    fn drops_a_change_earlier_than_the_one_before_it() {
+        let night = vec![
+            change(1_400, SleepStage::Awake),
+            change(1_390, SleepStage::Deep),
+            change(1_420, SleepStage::Light),
+        ];
+
+        assert_eq!(
+            sleep_change_samples(&[night], INDIA),
+            Ok(vec![Sample {
+                start: UnixSeconds(1_795_888_200),
+                end: UnixSeconds(1_795_889_400),
+                measurement: Measurement::Sleep(SleepStage::Light),
+            }])
+        );
+    }
+
+    #[test]
+    fn leaves_the_time_between_two_nights_out() {
+        let nights = [
+            vec![
+                change(100, SleepStage::Awake),
+                change(200, SleepStage::Light),
+            ],
+            vec![
+                change(1_000, SleepStage::Awake),
+                change(1_100, SleepStage::Deep),
+            ],
+        ];
+
+        assert_eq!(
+            sleep_change_samples(&nights, INDIA).map(|samples| samples.len()),
+            Ok(2)
+        );
     }
 
     #[test]
     fn rejects_a_change_before_1970() {
-        let changes = [SleepChange {
-            starts_at: RecordTime {
+        let night = vec![SleepChange {
+            ends_at: RecordTime {
                 date: LocalDate {
                     year: 1969,
                     month: 12,
@@ -451,7 +502,7 @@ mod tests {
         }];
 
         assert_eq!(
-            sleep_change_samples(&changes, UtcOffset { minutes: 0 }),
+            sleep_change_samples(&[night], UtcOffset { minutes: 0 }),
             Err(InstantOutOfRange)
         );
     }
