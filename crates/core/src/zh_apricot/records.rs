@@ -3,7 +3,7 @@ use super::ecg::{EcgUploadReply, ecg_upload_reply};
 use super::sewear::reply_fields;
 use super::vitals::{
     ContinuousSpo2Day, SleepHrv, SpotMeasurement, StressDay, TemperatureDay, continuous_spo2,
-    sleep_hrv, spot_measurements, stress_day, temperature_day,
+    sleep_hrv, slot_seconds, spot_measurements, stress_day, temperature_day,
 };
 use crate::protobuf::{Field, decode_fields, find_all_bytes, find_bytes};
 use crate::readings::SleepStage;
@@ -42,6 +42,7 @@ const SPAN_DURATION_FIELD: u32 = 2;
 const SPAN_STAGE_FIELD: u32 = 3;
 const HEART_RATE_FIELD: u32 = 3;
 const RESTING_HEART_RATE_FIELD: u32 = 6;
+const HEART_RATE_FREQUENCY_VERSION_FIELD: u32 = 9;
 const SERIES_VALUE_LENGTH: usize = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,11 +118,11 @@ pub struct DailyActivity {
     pub total_steps: u32,
 }
 
-/// One heart rate per slot of `slot_length` minutes from local midnight of the record date; 0 and 255 mean no reading.
+/// One heart rate per slot of `slot_seconds` from local midnight of the record date; 0 and 255 mean no reading.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeartRateDay {
     pub recorded_at: LocalDateTime,
-    pub slot_length: u32,
+    pub slot_seconds: u32,
     pub bpm: Vec<u8>,
     pub resting_bpm: u8,
 }
@@ -180,9 +181,15 @@ fn sleep_span(bytes: &[u8]) -> Result<SleepSpan, Error> {
 }
 
 fn heart_rate_day(fields: &[Field<'_>]) -> Result<HeartRateDay, Error> {
+    let frequency = slot_length(fields, "continuous_heart_rate_frequency")?;
+    let version = number(
+        fields,
+        HEART_RATE_FREQUENCY_VERSION_FIELD,
+        "frequency_version",
+    )?;
     Ok(HeartRateDay {
         recorded_at: record_time(fields)?,
-        slot_length: slot_length(fields, "continuous_heart_rate_frequency")?,
+        slot_seconds: slot_seconds(frequency, version),
         bpm: find_bytes(fields, HEART_RATE_FIELD)
             .unwrap_or_default()
             .to_vec(),
@@ -307,11 +314,58 @@ mod tests {
             decode_fitness_record(&reply),
             Ok(FitnessRecord::ContinuousHeartRate(HeartRateDay {
                 recorded_at: NOVEMBER_29_2026,
-                slot_length: 5,
+                slot_seconds: 300,
                 bpm: vec![72, 75, 0],
                 resting_bpm: 58,
             }))
         );
+    }
+
+    fn heart_rate_slot_seconds(frequency_version: u8) -> u32 {
+        let reply = [
+            0x08,
+            0x71,
+            0x4A,
+            0x18,
+            0x32,
+            0x16,
+            0x0A,
+            0x09,
+            0x0A,
+            0x07,
+            0x08,
+            0xEA,
+            0x0F,
+            0x10,
+            0x0B,
+            0x18,
+            0x1D,
+            0x10,
+            0x05,
+            0x1A,
+            0x03,
+            0x48,
+            0x4B,
+            0x00,
+            0x30,
+            0x3A,
+            0x48,
+            frequency_version,
+        ];
+        match decode_fitness_record(&reply) {
+            Ok(FitnessRecord::ContinuousHeartRate(day)) => day.slot_seconds,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn reads_the_heart_rate_frequency_in_seconds_for_version_1() {
+        assert_eq!(heart_rate_slot_seconds(1), 5);
+    }
+
+    #[test]
+    fn reads_the_heart_rate_frequency_in_minutes_for_any_other_version() {
+        assert_eq!(heart_rate_slot_seconds(2), 300);
     }
 
     #[test]
