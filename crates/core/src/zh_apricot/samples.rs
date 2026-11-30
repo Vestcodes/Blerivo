@@ -67,10 +67,9 @@ impl DailyActivity {
 }
 
 impl HeartRateDay {
-    /// Minutes per slot even when the record names another frequency version, as the vendor reads them.
     /// The resting rate, when the record has one, follows as a sample of the whole record day.
     pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, Error> {
-        let slots = DaySlots::of_minutes(self.recorded_at, offset, self.slot_length);
+        let slots = DaySlots::of_seconds(self.recorded_at, offset, self.slot_seconds);
         let mut samples = slots.samples(self.bpm.iter().map(|&bpm| {
             HEART_RATE_READINGS
                 .contains(&bpm)
@@ -235,7 +234,7 @@ mod tests {
     fn turns_each_heart_rate_slot_with_a_reading_into_a_sample() {
         let day = HeartRateDay {
             recorded_at: NOVEMBER_29_2026_AT_9,
-            slot_length: 5,
+            slot_seconds: 300,
             bpm: vec![72, 255, 0, 75],
             resting_bpm: 58,
         };
@@ -266,7 +265,7 @@ mod tests {
     fn gives_no_resting_rate_when_the_record_has_none() {
         let day = HeartRateDay {
             recorded_at: NOVEMBER_29_2026_AT_9,
-            slot_length: 5,
+            slot_seconds: 300,
             bpm: Vec::new(),
             resting_bpm: 0,
         };
@@ -356,7 +355,7 @@ mod tests {
     fn rejects_a_slot_placed_after_2106() {
         let day = HeartRateDay {
             recorded_at: NOVEMBER_29_2026_AT_9,
-            slot_length: u32::MAX,
+            slot_seconds: u32::MAX,
             bpm: vec![0, 72],
             resting_bpm: 58,
         };

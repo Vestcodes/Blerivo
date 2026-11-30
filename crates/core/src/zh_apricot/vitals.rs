@@ -13,7 +13,6 @@ const MEASUREMENT_TIME_FIELD: u32 = 1;
 const MEASUREMENT_VALUE_FIELD: u32 = 2;
 const STRESS_FREQUENCY_VERSION_FIELD: u32 = 7;
 const HRV_VALUES_FIELD: u32 = 2;
-const MINUTES_PER_DAY: u32 = 1_440;
 const SECONDS_PER_DAY: u32 = 86_400;
 const SECONDS_PER_MINUTE: u32 = 60;
 const FREQUENCY_IN_SECONDS: u32 = 1;
@@ -83,20 +82,22 @@ pub(super) fn continuous_spo2(fields: &[Field<'_>]) -> Result<ContinuousSpo2Day,
     })
 }
 
-/// Frequency version 0 counts minutes per slot, version 1 seconds; values are one byte, or u16 BE when twice as long.
+/// Seconds per slot when the record flags its frequency in seconds, else minutes.
+pub(super) fn slot_seconds(frequency: u32, version: u32) -> u32 {
+    if version == FREQUENCY_IN_SECONDS {
+        frequency
+    } else {
+        frequency.saturating_mul(SECONDS_PER_MINUTE)
+    }
+}
+
+/// Values are one byte, or u16 BE when twice as long.
 pub(super) fn stress_day(fields: &[Field<'_>]) -> Result<StressDay, Error> {
     let frequency: u32 = number(fields, SLOT_LENGTH_FIELD, "pressure_frequency")?;
     let version: u32 = number(fields, STRESS_FREQUENCY_VERSION_FIELD, "frequency_version")?;
-    let (slot_seconds, period) = if version == FREQUENCY_IN_SECONDS {
-        (frequency, SECONDS_PER_DAY)
-    } else {
-        (
-            frequency.saturating_mul(SECONDS_PER_MINUTE),
-            MINUTES_PER_DAY,
-        )
-    };
-    let slots = period
-        .checked_div(frequency)
+    let slot_seconds = slot_seconds(frequency, version);
+    let slots = SECONDS_PER_DAY
+        .checked_div(slot_seconds)
         .ok_or(Error::ValueOutOfRange {
             field: "pressure_frequency",
             value: 0,
