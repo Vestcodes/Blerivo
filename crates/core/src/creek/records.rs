@@ -11,6 +11,8 @@ const STAND_HOURS: usize = 24;
 const STAND_OFFSET: usize = 26;
 const SERIES_HEAD_LENGTH: usize = 12;
 const HRV_HEAD_LENGTH: usize = 14;
+const BODY_TEMPERATURE_HEAD_LENGTH: usize = 17;
+const TEMPERATURE_OFFSET: usize = 3;
 const SLEEP_HEAD_LENGTH: usize = 29;
 const SLEEP_TIME_LENGTH: usize = 7;
 const WITH_PULSE_ITEM_VERSION: u8 = 2;
@@ -134,6 +136,14 @@ pub struct HrvHead {
     pub baseline_support: u8,
     pub baseline_maximum: u8,
     pub baseline_minimum: u8,
+}
+
+/// One body temperature item in hundredths of a degree Celsius, which the watch sends as a signed 16-bit value;
+/// the two thermistor bytes are not read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BodyTemperatureItem {
+    pub offset: u8,
+    pub centi_celsius: i16,
 }
 
 /// The night's summary; the fall-asleep and get-up times are the watch's wall clock, with no zone.
@@ -275,6 +285,25 @@ pub fn decode_hrv_head(data: &[u8]) -> Result<HrvHead, Error> {
         baseline_maximum: data[12],
         baseline_minimum: data[13],
     })
+}
+
+/// Only the day is read; the baselines and the sleep average are not emitted.
+pub fn decode_body_temperature_head(data: &[u8]) -> Result<DayHead, Error> {
+    require_length(data, BODY_TEMPERATURE_HEAD_LENGTH)?;
+    Ok(day_head(data))
+}
+
+pub fn decode_body_temperature_items(data: &[u8]) -> Result<Vec<BodyTemperatureItem>, Error> {
+    Ok(fixed_items::<5>(data)?
+        .iter()
+        .map(|item| BodyTemperatureItem {
+            offset: item[0],
+            centi_celsius: i16::from_le_bytes([
+                item[TEMPERATURE_OFFSET],
+                item[TEMPERATURE_OFFSET + 1],
+            ]),
+        })
+        .collect())
 }
 
 pub fn decode_sleep_head(data: &[u8]) -> Result<SleepHead, Error> {
@@ -632,6 +661,58 @@ mod tests {
                 baseline_support: 1,
                 baseline_maximum: 55,
                 baseline_minimum: 35
+            })
+        );
+    }
+
+    #[test]
+    fn decodes_the_day_of_a_body_temperature_head() {
+        let mut data = vec![0xEA, 0x07, 0x0B, 0x1D, 0xA0, 0x05, 0x00, 0x00];
+        data.resize(17, 0);
+
+        assert_eq!(decode_body_temperature_head(&data), Ok(DAY));
+    }
+
+    #[test]
+    fn rejects_a_cut_body_temperature_head() {
+        assert_eq!(
+            decode_body_temperature_head(&[0; 16]),
+            Err(Error::RecordTooShort {
+                length: 16,
+                minimum: 17
+            })
+        );
+    }
+
+    #[test]
+    fn decodes_five_byte_body_temperature_items_with_a_signed_temperature() {
+        let data = [
+            0x1E, 0x10, 0x11, 0x54, 0x0D, //
+            0x0A, 0x10, 0x11, 0x88, 0xFF,
+        ];
+
+        assert_eq!(
+            decode_body_temperature_items(&data),
+            Ok(vec![
+                BodyTemperatureItem {
+                    offset: 30,
+                    centi_celsius: 3_412
+                },
+                BodyTemperatureItem {
+                    offset: 10,
+                    centi_celsius: -120
+                }
+            ])
+        );
+    }
+
+    #[test]
+    fn rejects_body_temperature_items_that_are_no_multiple_of_five() {
+        assert_eq!(
+            decode_body_temperature_items(&[0; 7]),
+            Err(Error::InvalidItemLength {
+                length: 7,
+                item_length: 5
             })
         );
     }

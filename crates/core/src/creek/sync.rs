@@ -1,10 +1,12 @@
 use super::records::{
-    decode_activity_head, decode_activity_items, decode_heart_rate_head, decode_offset_values,
+    decode_activity_head, decode_activity_items, decode_body_temperature_head,
+    decode_body_temperature_items, decode_heart_rate_head, decode_hrv_head, decode_offset_values,
     decode_series_head, decode_sleep_head, decode_sleep_items, decode_spo2_head,
     decode_spo2_pulse_items,
 };
 use super::samples::{
-    DayRun, NightRun, activity_samples, heart_rate_samples, resting_heart_rate_sample,
+    DayRun, NightRun, activity_samples, body_temperature_samples, heart_rate_samples,
+    heart_rate_variability_samples, respiratory_rate_samples, resting_heart_rate_sample,
     sleep_samples, spo2_samples, stress_samples,
 };
 use super::{
@@ -15,12 +17,15 @@ use crate::session::SessionError;
 use crate::time::{LocalDate, LocalDay, UtcOffset};
 
 /// The histories whose items have a documented time base and unit, in sync-type order.
-const SYNCED_SERIES: [Series; 5] = [
+const SYNCED_SERIES: [Series; 8] = [
     Series::Days(DaySeries::HeartRate),
     Series::Days(DaySeries::Stress),
     Series::Days(DaySeries::Spo2),
     Series::Night,
     Series::Days(DaySeries::Activity),
+    Series::Days(DaySeries::Hrv),
+    Series::Days(DaySeries::RespiratoryRate),
+    Series::Days(DaySeries::BodyTemperature),
 ];
 /// The session keeps no offsets between syncs, so every history is read from its start; END_SYNC names the same
 /// offset, as the facts do not say how a new one is computed.
@@ -41,6 +46,9 @@ enum DaySeries {
     Stress,
     Spo2,
     Activity,
+    Hrv,
+    RespiratoryRate,
+    BodyTemperature,
 }
 
 /// A day head's date and whether its items start at 00:00 or continue the day already running; a heart-rate head
@@ -232,10 +240,13 @@ impl DaySeries {
             DaySeries::Stress => SyncType::Stress,
             DaySeries::Spo2 => SyncType::Spo2,
             DaySeries::Activity => SyncType::Activity,
+            DaySeries::Hrv => SyncType::Hrv,
+            DaySeries::RespiratoryRate => SyncType::RespiratoryRate,
+            DaySeries::BodyTemperature => SyncType::BodyTemperature,
         }
     }
 
-    /// A heart-rate, stress or SpO2 head starts its day when its start time is zero; activity items always count from 00:00.
+    /// Every head but the activity one starts its day when its start time is zero; activity items always count from 00:00.
     fn head(self, data: &[u8]) -> Result<Head, Error> {
         match self {
             DaySeries::HeartRate => {
@@ -250,6 +261,9 @@ impl DaySeries {
                     ..Head::of(head.day, None)
                 })
             }
+            DaySeries::Hrv => Ok(Head::of(decode_hrv_head(data)?.day, None)),
+            DaySeries::RespiratoryRate => Ok(Head::of(decode_series_head(data)?.day, None)),
+            DaySeries::BodyTemperature => Ok(Head::of(decode_body_temperature_head(data)?, None)),
             DaySeries::Activity => Ok(Head {
                 date: decode_activity_head(data)?.date,
                 starts_day: true,
@@ -270,6 +284,13 @@ impl DaySeries {
             DaySeries::Stress => stress_samples(run, &decode_offset_values(data)?)?,
             DaySeries::Spo2 => spo2_samples(run, &spo2_offset_values(spo2_item_form, data)?)?,
             DaySeries::Activity => activity_samples(run, &decode_activity_items(data)?)?,
+            DaySeries::Hrv => heart_rate_variability_samples(run, &decode_offset_values(data)?)?,
+            DaySeries::RespiratoryRate => {
+                respiratory_rate_samples(run, &decode_offset_values(data)?)?
+            }
+            DaySeries::BodyTemperature => {
+                body_temperature_samples(run, &whole_items(decode_body_temperature_items(data))?)?
+            }
         };
         Ok(samples)
     }
@@ -287,6 +308,13 @@ impl Head {
 }
 
 /// A record whose length is no multiple of the head's item size holds no readings.
+fn whole_items<Item>(items: Result<Vec<Item>, Error>) -> Result<Vec<Item>, Error> {
+    match items {
+        Err(Error::InvalidItemLength { .. }) => Ok(Vec::new()),
+        other => other,
+    }
+}
+
 fn spo2_offset_values(form: Spo2ItemForm, data: &[u8]) -> Result<Vec<OffsetValue>, Error> {
     let values = match form {
         Spo2ItemForm::WithPulse => decode_spo2_pulse_items(data).map(|items| {
@@ -300,10 +328,7 @@ fn spo2_offset_values(form: Spo2ItemForm, data: &[u8]) -> Result<Vec<OffsetValue
         }),
         Spo2ItemForm::Plain => decode_offset_values(data),
     };
-    match values {
-        Err(Error::InvalidItemLength { .. }) => Ok(Vec::new()),
-        other => other,
-    }
+    whole_items(values)
 }
 
 #[cfg(test)]
@@ -526,6 +551,108 @@ mod tests {
                 .flatten()
                 .map(|taken| matches!(taken, Taken::Waiting(samples) if samples[1].start == UnixSeconds(1_795_974_030))),
             Some(true)
+        );
+    }
+
+    fn day_sync(sync_type: SyncType) -> Option<HealthSync> {
+        HealthSync::for_watch(&[sync_type], INDIA)
+    }
+
+    fn head_of_length(length: usize) -> Record {
+        let mut data = [NOVEMBER_29, START_TIME_ZERO].concat();
+        data.resize(length, 0);
+        Record {
+            key: RecordKey::Head,
+            index: 0,
+            data,
+        }
+    }
+
+    fn samples_of(sync_type: SyncType, head: Record, item_bytes: &[u8]) -> Option<Taken> {
+        let records = vec![head, items(item_bytes)];
+        day_sync(sync_type)?
+            .take(&typed_chunk(sync_type, records))
+            .ok()?
+    }
+
+    #[test]
+    fn reads_hrv_in_minutes_when_the_watch_supports_it() {
+        assert_eq!(
+            samples_of(SyncType::Hrv, head_of_length(14), &[30, 45]),
+            Some(Taken::Waiting(vec![Sample {
+                start: UnixSeconds(1_795_892_400),
+                end: UnixSeconds(1_795_892_400),
+                measurement: Measurement::HeartRateVariability { milliseconds: 45 }
+            }]))
+        );
+    }
+
+    #[test]
+    fn reads_respiratory_rate_in_minutes_when_the_watch_supports_it() {
+        assert_eq!(
+            samples_of(SyncType::RespiratoryRate, head_of_length(12), &[20, 16]),
+            Some(Taken::Waiting(vec![Sample {
+                start: UnixSeconds(1_795_891_800),
+                end: UnixSeconds(1_795_891_800),
+                measurement: Measurement::RespiratoryRate {
+                    breaths_per_minute: 16
+                }
+            }]))
+        );
+    }
+
+    #[test]
+    fn reads_body_temperature_in_five_byte_items_when_the_watch_supports_it() {
+        assert_eq!(
+            samples_of(
+                SyncType::BodyTemperature,
+                head_of_length(17),
+                &[30, 0x10, 0x11, 0x54, 0x0D]
+            ),
+            Some(Taken::Waiting(vec![Sample {
+                start: UnixSeconds(1_795_892_400),
+                end: UnixSeconds(1_795_892_400),
+                measurement: Measurement::SkinTemperature { deci_celsius: 341 }
+            }]))
+        );
+    }
+
+    #[test]
+    fn skips_a_body_temperature_record_whose_length_is_no_multiple_of_five() {
+        assert_eq!(
+            samples_of(
+                SyncType::BodyTemperature,
+                head_of_length(17),
+                &[30, 0x10, 0x11, 0x54]
+            ),
+            Some(Taken::Waiting(Vec::new()))
+        );
+    }
+
+    #[test]
+    fn reads_the_new_histories_in_sync_type_order_whatever_the_watch_lists_first() {
+        let sync = HealthSync::for_watch(
+            &[
+                SyncType::BodyTemperature,
+                SyncType::RespiratoryRate,
+                SyncType::Hrv,
+                SyncType::Activity,
+            ],
+            INDIA,
+        );
+
+        assert_eq!(
+            sync.map(|sync| sync
+                .offsets()
+                .iter()
+                .map(|at| at.sync_type)
+                .collect::<Vec<_>>()),
+            Some(vec![
+                SyncType::Activity,
+                SyncType::Hrv,
+                SyncType::RespiratoryRate,
+                SyncType::BodyTemperature
+            ])
         );
     }
 }

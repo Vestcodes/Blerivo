@@ -1,8 +1,8 @@
 use super::BloodPressureRecord;
-use super::records::{ActivityItem, OffsetValue, SleepItem};
+use super::records::{ActivityItem, BodyTemperatureItem, OffsetValue, SleepItem};
 use crate::readings::{
-    InstantOutOfRange, Measurement, Sample, SleepStage, day_long_sample, instant_sample,
-    joules_from_kilocalories,
+    InstantOutOfRange, Measurement, Sample, SleepStage, day_long_sample, divide_rounding_half_up,
+    instant_sample, joules_from_kilocalories,
 };
 use crate::time::{LocalDay, UnixSeconds, UtcOffset};
 
@@ -11,6 +11,8 @@ const CARRIED_OFFSET: u32 = 255;
 const ACTIVITY_ITEM_MINUTES: u32 = 15;
 const SECONDS_PER_MINUTE: u32 = 60;
 const NO_RESTING_RATE: u8 = 0;
+const NO_READING: u8 = 0;
+const CENTI_CELSIUS_PER_DECI_CELSIUS: u32 = 10;
 
 /// A stored blood pressure at its wall-clock time, which the facts say to read as the watch's local time; a pair with
 /// a zero, or whose systolic value does not exceed the diastolic one, is no reading.
@@ -98,6 +100,62 @@ pub(super) fn spo2_samples(
     })
 }
 
+/// Respiratory-rate offsets count minutes and the value is breaths per minute; a value of 0 is no reading, but its
+/// offset still counts.
+pub(super) fn respiratory_rate_samples(
+    run: &mut DayRun,
+    items: &[OffsetValue],
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    placed_samples(run, offset_pairs(items), at_minute, |breaths_per_minute| {
+        reading(breaths_per_minute, |breaths_per_minute| {
+            Measurement::RespiratoryRate { breaths_per_minute }
+        })
+    })
+}
+
+/// HRV offsets count minutes and the value is milliseconds, of a method the watch does not name; a value of 0 is no
+/// reading, but its offset still counts.
+pub(super) fn heart_rate_variability_samples(
+    run: &mut DayRun,
+    items: &[OffsetValue],
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    placed_samples(run, offset_pairs(items), at_minute, |milliseconds| {
+        reading(milliseconds, |milliseconds| {
+            Measurement::HeartRateVariability {
+                milliseconds: u16::from(milliseconds),
+            }
+        })
+    })
+}
+
+/// Body temperature offsets count minutes and the value is hundredths of a degree, rounded half up to tenths; a
+/// value of 0 or below is no reading, but its offset still counts.
+pub(super) fn body_temperature_samples(
+    run: &mut DayRun,
+    items: &[BodyTemperatureItem],
+) -> Result<Vec<Sample>, InstantOutOfRange> {
+    let pairs = items.iter().map(|item| (item.offset, item.centi_celsius));
+    placed_samples(run, pairs, at_minute, skin_temperature)
+}
+
+fn skin_temperature(centi_celsius: i16) -> Option<Measurement> {
+    let centi_celsius = u32::try_from(centi_celsius)
+        .ok()
+        .filter(|&value| value > 0)?;
+    let deci_celsius = divide_rounding_half_up(centi_celsius, CENTI_CELSIUS_PER_DECI_CELSIUS);
+    Some(Measurement::SkinTemperature {
+        deci_celsius: u16::try_from(deci_celsius).expect("an i16 in tenths fits a u16"),
+    })
+}
+
+fn reading(value: u8, measurement: impl Fn(u8) -> Measurement) -> Option<Measurement> {
+    (value != NO_READING).then(|| measurement(value))
+}
+
+fn offset_pairs(items: &[OffsetValue]) -> impl Iterator<Item = (u8, u8)> + '_ {
+    items.iter().map(|item| (item.offset, item.value))
+}
+
 /// Where the next sleep item of a night starts; the items lie end to end from the fall-asleep time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct NightRun {
@@ -154,16 +212,31 @@ fn offset_samples(
     instant: impl Fn(LocalDay, u32) -> Option<UnixSeconds>,
     measurement: impl Fn(u8) -> Measurement,
 ) -> Result<Vec<Sample>, InstantOutOfRange> {
+    placed_samples(run, offset_pairs(items), instant, |value| {
+        Some(measurement(value))
+    })
+}
+
+/// Every item moves the run on; only those whose value makes a measurement yield a sample.
+fn placed_samples<Value>(
+    run: &mut DayRun,
+    items: impl Iterator<Item = (u8, Value)>,
+    instant: impl Fn(LocalDay, u32) -> Option<UnixSeconds>,
+    measurement: impl Fn(Value) -> Option<Measurement>,
+) -> Result<Vec<Sample>, InstantOutOfRange> {
     let mut samples = Vec::new();
-    for item in items {
-        let Some(reached) = run.place(item.offset) else {
+    for (offset, value) in items {
+        let Some(reached) = run.place(offset) else {
+            continue;
+        };
+        let Some(measurement) = measurement(value) else {
             continue;
         };
         let at = instant(run.day, reached).ok_or(InstantOutOfRange)?;
         samples.push(Sample {
             start: at,
             end: at,
-            measurement: measurement(item.value),
+            measurement,
         });
     }
     Ok(samples)
@@ -320,6 +393,114 @@ mod tests {
                 at(1_795_892_400, Measurement::Stress { score: 40 }),
                 at(1_795_893_300, Measurement::Stress { score: 55 }),
             ])
+        );
+    }
+
+    fn temperatures(readings: &[(u8, i16)]) -> Vec<BodyTemperatureItem> {
+        readings
+            .iter()
+            .map(|&(offset, centi_celsius)| BodyTemperatureItem {
+                offset,
+                centi_celsius,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn sums_respiratory_rate_gaps_in_minutes_from_local_midnight() {
+        assert_eq!(
+            respiratory_rate_samples(&mut run(), &items(&[(20, 16), (30, 14)])),
+            Ok(vec![
+                at(
+                    1_795_891_800,
+                    Measurement::RespiratoryRate {
+                        breaths_per_minute: 16
+                    }
+                ),
+                at(
+                    1_795_893_600,
+                    Measurement::RespiratoryRate {
+                        breaths_per_minute: 14
+                    }
+                ),
+            ])
+        );
+    }
+
+    #[test]
+    fn skips_a_respiratory_rate_of_zero_but_counts_its_offset() {
+        assert_eq!(
+            respiratory_rate_samples(&mut run(), &items(&[(20, 0), (30, 14)])),
+            Ok(vec![at(
+                1_795_893_600,
+                Measurement::RespiratoryRate {
+                    breaths_per_minute: 14
+                }
+            )])
+        );
+    }
+
+    #[test]
+    fn sums_hrv_gaps_in_minutes_from_local_midnight() {
+        assert_eq!(
+            heart_rate_variability_samples(&mut run(), &items(&[(30, 45), (15, 38)])),
+            Ok(vec![
+                at(
+                    1_795_892_400,
+                    Measurement::HeartRateVariability { milliseconds: 45 }
+                ),
+                at(
+                    1_795_893_300,
+                    Measurement::HeartRateVariability { milliseconds: 38 }
+                ),
+            ])
+        );
+    }
+
+    #[test]
+    fn skips_an_hrv_of_zero_but_counts_its_offset() {
+        assert_eq!(
+            heart_rate_variability_samples(&mut run(), &items(&[(30, 0), (15, 38)])),
+            Ok(vec![at(
+                1_795_893_300,
+                Measurement::HeartRateVariability { milliseconds: 38 }
+            )])
+        );
+    }
+
+    #[test]
+    fn rounds_a_body_temperature_half_up_to_tenths() {
+        assert_eq!(
+            body_temperature_samples(&mut run(), &temperatures(&[(30, 3_455)])),
+            Ok(vec![at(
+                1_795_892_400,
+                Measurement::SkinTemperature { deci_celsius: 346 }
+            )])
+        );
+    }
+
+    #[test]
+    fn rounds_a_body_temperature_just_under_the_half_down() {
+        assert_eq!(
+            body_temperature_samples(&mut run(), &temperatures(&[(30, 3_449)])),
+            Ok(vec![at(
+                1_795_892_400,
+                Measurement::SkinTemperature { deci_celsius: 345 }
+            )])
+        );
+    }
+
+    #[test]
+    fn skips_a_body_temperature_of_zero_or_below_but_counts_its_offset() {
+        assert_eq!(
+            body_temperature_samples(
+                &mut run(),
+                &temperatures(&[(30, 0), (30, -120), (60, 3_412)])
+            ),
+            Ok(vec![at(
+                1_795_897_800,
+                Measurement::SkinTemperature { deci_celsius: 341 }
+            )])
         );
     }
 
