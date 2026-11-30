@@ -90,7 +90,7 @@ pub struct HeartRateRecordSync {
 impl HeartRateRecordSync {
     pub fn push(&mut self, frame: &[u8]) -> Result<Option<Vec<HeartRateRecord>>, Error> {
         match frame {
-            [E6_HEART_RATE, END] => Ok(Some(take(&mut self.records))),
+            [E6_HEART_RATE, END, ..] => Ok(Some(take(&mut self.records))),
             [E6_HEART_RATE, ..] if frame.len() == E6_RECORD_LENGTH => {
                 self.records.extend(e6_record(frame));
                 Ok(None)
@@ -138,7 +138,7 @@ impl HeartRateBlockSync {
 
     pub fn push(&mut self, frame: &[u8]) -> Result<Option<Vec<HeartRateBlock>>, Error> {
         match frame {
-            [F7_HEART_RATE_COMMAND, END] => Ok(Some(take(&mut self.blocks))),
+            [F7_HEART_RATE_COMMAND, END, ..] => Ok(Some(take(&mut self.blocks))),
             [F7_HEART_RATE_COMMAND, ..] if frame.len() == F7_BLOCK_LENGTH => {
                 self.blocks.push(HeartRateBlock {
                     end: BlockEnd::at(frame, F7_END_OFFSET),
@@ -255,6 +255,20 @@ mod tests {
                 }
             }]))
         );
+    }
+
+    #[test]
+    fn ends_the_e6_sync_on_an_end_frame_with_a_trailing_byte() {
+        let mut sync = HeartRateRecordSync::default();
+
+        assert_eq!(sync.push(&[0xE6, 0xFD, 0x00]), Ok(Some(Vec::new())));
+    }
+
+    #[test]
+    fn ends_the_f7_sync_on_an_end_frame_with_a_trailing_byte() {
+        let mut sync = HeartRateBlockSync::new(&FeatureBits::with(&[FIVE_MINUTE_VITAL_BLOCKS]));
+
+        assert_eq!(sync.push(&[0xF7, 0xFD, 0x00]), Ok(Some(Vec::new())));
     }
 
     #[test]

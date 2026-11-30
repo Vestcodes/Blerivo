@@ -142,7 +142,7 @@ impl StepSync {
     }
 
     pub fn push(&mut self, frame: &[u8]) -> Result<Option<Vec<HourSteps>>, Error> {
-        if frame == self.format.end_frame() {
+        if frame.starts_with(self.format.end_frame()) {
             return Ok(Some(take(&mut self.hours)));
         }
         if let Some(hour) = self.format.decode_record(frame)? {
@@ -310,6 +310,19 @@ mod tests {
     fn collects_b2_hours_until_the_end_frame() {
         assert_eq!(
             sync(&[], &[&B2_RECORD, &[0xB2, 0xFD]]),
+            vec![HourSteps {
+                date: NOVEMBER_29_2026,
+                hour: 8,
+                steps: 1_234,
+                detail: StepDetail::StepsOnly
+            }]
+        );
+    }
+
+    #[test]
+    fn ends_b2_steps_on_an_end_frame_with_a_trailing_byte() {
+        assert_eq!(
+            sync(&[], &[&B2_RECORD, &[0xB2, 0xFD, 0x00]]),
             vec![HourSteps {
                 date: NOVEMBER_29_2026,
                 hour: 8,
