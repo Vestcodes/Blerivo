@@ -5,8 +5,8 @@ type: reference
 ---
 
 The 19 protocols record 178 kinds of reading between them, counting each reading type once per protocol. Blerivo
-syncs 169 of them, about 95%. Each of the other 9 waits on a unit, scale or timing that is not settled yet. Blerivo
-leaves a reading out rather than guess, and most gaps are still being decoded.
+syncs 172 of them, about 97%. Each of the other 6 waits on a unit, scale or timing that is not settled yet. Blerivo
+leaves a reading out rather than guess, and three of these are still being decoded.
 
 ## By protocol
 
@@ -30,7 +30,7 @@ leaves a reading out rather than guess, and most gaps are still being decoded.
 | [Noise_Wear](/protocols/noise-wear) | Steps, distance, energy burned, heart rate, resting heart rate, SpO2, stress, sleep | Temperature | 8 of 9 |
 | [Ryeex](/protocols/ryeex) | Steps, distance, energy burned, heart rate, resting heart rate, SpO2, stress, sleep | Temperature | 8 of 9 |
 | [Appscomm](/protocols/appscomm) | Steps, distance, active energy, sleep, heart rate, SpO2, stress | None | 7 of 7 |
-| [Creek](/protocols/creek) | Heart rate, resting heart rate, stress, SpO2, sleep, steps, distance, active energy, blood pressure | Respiratory rate, temperature, heart-rate variability | 9 of 12 |
+| [Creek](/protocols/creek) | Heart rate, resting heart rate, stress, SpO2, sleep, steps, distance, active energy, heart-rate variability, respiratory rate, skin temperature, blood pressure | None | 12 of 12 |
 
 A spot reading, such as a single SpO2 check, counts with the periodic readings of the same type.
 
@@ -38,10 +38,8 @@ A spot reading, such as a single SpO2 check, counts with the periodic readings o
 
 | Reading | Protocols | What is not settled |
 | --- | --- | --- |
-| Respiratory rate | Creek | Whether its time offsets count minutes or seconds. Still being decoded. |
-| Temperature | Creek, Noise_Wear, Ryeex | The scale of the values. Still being decoded. |
-| Heart-rate variability | Creek | Its unit or method. Still being decoded. |
-| Heart-rate variability | SMA | Its unit or method. No protocol description settles it yet. |
+| Temperature | Noise_Wear, Ryeex | The scale of the values. Still being decoded. |
+| Heart-rate variability | SMA | Its unit or method. Still being decoded. |
 | Heart-rate variability | ZH Apricot | The spacing of its values. No protocol description settles it, so it waits for a capture or specification that does. |
 | ECG | ZH Apricot, ZH Berry | The sample rate. No protocol description settles it, so it waits for a capture or specification that does. |
 
