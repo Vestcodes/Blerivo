@@ -47,7 +47,7 @@ export const platforms: Platform[] = [
   {
     name: 'IDO V3',
     foundIn: 'Noise ColorFit Pro watches, NoiseFit Assist and boAt ProGear',
-    syncs: ['SpO2', 'Stress', 'Sleep', 'Steps', 'Distance', 'Active energy', 'Skin temperature', 'Blood pressure', 'Respiratory rate', 'Heart rate', 'Resting heart rate'],
+    syncs: ['SpO2', 'Stress', 'Sleep', 'Steps', 'Distance', 'Active energy', 'Skin temperature', 'Blood pressure', 'Respiratory rate', 'Heart rate variability', 'Heart rate', 'Resting heart rate'],
   },
   {
     name: 'TouchGui',
