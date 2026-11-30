@@ -1,15 +1,17 @@
 use super::Error;
 use super::call::Call;
 use super::link::{Link, Sent, SessionNumbers};
+use super::stream::{Pushes, require_streamable};
 use super::sync::HealthSync;
 use super::{
-    AppKeyPair, BindDecision, BindState, ClockTime, HourFormat, PairingKey, Plain, SealedMessage,
-    TimeZone, bind_result, check_device_token, decode_bind_ack, decode_device_public_key,
-    decode_device_status, decode_message, exchange_public_key, get_device_status, request_bind,
-    sync_runtime, verify_token,
+    AppKeyPair, BindDecision, BindState, ClockTime, Format, HourFormat, PairingKey, Plain,
+    SealedMessage, TimeZone, bind_result, check_device_token, decode_bind_ack,
+    decode_device_public_key, decode_device_status, decode_message, exchange_public_key,
+    get_device_status, monitor_real_time_data, request_bind, sync_runtime, verify_token,
 };
 use crate::session::{
-    Characteristic, Event, Progress, Request, SavedState, Session, SessionError, Uuid,
+    Characteristic, Event, LiveMeasurement, LiveSettings, Progress, Request, SavedState, Session,
+    SessionError, UnsupportedMeasurement, Uuid,
 };
 use crate::time::{LocalDateTime, UtcOffset};
 
@@ -74,11 +76,19 @@ impl PhoneClock {
     }
 }
 
-/// One Noise_Wear sync: device status, a new bind or a token login, the clock, then the stored health blocks.
+/// One Noise_Wear sync: device status, a new bind or a token login, the clock, then the stored health blocks, or
+/// the health results the watch pushes once asked to until stopped.
 pub struct NoiseWearSession {
     clock: PhoneClock,
+    purpose: Purpose,
     agreed_key: Option<PairingKey>,
     step: Step,
+}
+
+#[derive(Clone, Copy)]
+enum Purpose {
+    History,
+    Live(LiveMeasurement),
 }
 
 enum Step {
@@ -87,7 +97,15 @@ enum Step {
         numbers: SessionNumbers,
     },
     Calling(Box<InFlight>),
+    Streaming(Box<Streaming>),
     Finished,
+}
+
+/// A live session's link, the key every push is sealed with, and what it does with each push.
+struct Streaming {
+    link: Link,
+    key: PairingKey,
+    pushes: Pushes,
 }
 
 /// The link, the command waiting for its response, and what that command is for.
@@ -107,6 +125,7 @@ enum Stage {
     CompletingBind(PairingKey),
     SyncingRuntime(PairingKey),
     SyncingHealth(PairingKey, HealthSync),
+    SubscribingToPushes(PairingKey, Pushes),
 }
 
 impl Stage {
@@ -117,7 +136,8 @@ impl Stage {
             | Stage::VerifyingStoredKey(key)
             | Stage::CompletingBind(key)
             | Stage::SyncingRuntime(key)
-            | Stage::SyncingHealth(key, _) => Some(key),
+            | Stage::SyncingHealth(key, _)
+            | Stage::SubscribingToPushes(key, _) => Some(key),
             Stage::ReadingStatus(Pairing::First(_))
             | Stage::RequestingBind(_)
             | Stage::ExchangingKeys(_) => None,
@@ -146,6 +166,7 @@ impl NoiseWearSession {
             session_numbers,
         } = config;
         NoiseWearSession {
+            purpose: Purpose::History,
             clock: PhoneClock {
                 now,
                 offset,
@@ -160,9 +181,25 @@ impl NoiseWearSession {
         }
     }
 
+    /// Asks the watch to push its health results after the clock, and streams the readings of `measurement`.
+    pub fn live(config: SessionConfig, live: LiveSettings) -> Result<Self, UnsupportedMeasurement> {
+        let measurement = require_streamable(live.measurement)?;
+        Ok(NoiseWearSession {
+            purpose: Purpose::Live(measurement),
+            ..Self::new(config)
+        })
+    }
+
     fn advance(&mut self, step: Step, event: Event) -> Advance {
         match (step, event) {
             (Step::Finished, _) => Ok((Step::Finished, finished())),
+            (
+                Step::Streaming(streaming),
+                Event::Notified {
+                    characteristic,
+                    value,
+                },
+            ) if streaming.link.hears(characteristic) => take_push(*streaming, &value),
             (Step::AwaitingServices { pairing, numbers }, Event::Connected { characteristics }) => {
                 connect(pairing, numbers, &characteristics)
             }
@@ -223,7 +260,14 @@ impl NoiseWearSession {
             }
             Stage::SyncingRuntime(key) => {
                 answer?;
-                sync_health(link, key, HealthSync::new(self.clock.offset))
+                self.begin_health(link, key)
+            }
+            Stage::SubscribingToPushes(key, pushes) => {
+                answer?;
+                Ok((
+                    Step::Streaming(Box::new(Streaming { link, key, pushes })),
+                    Progress::default(),
+                ))
             }
             Stage::SyncingHealth(key, mut sync) => {
                 let samples = sync.take(answer)?;
@@ -235,6 +279,17 @@ impl NoiseWearSession {
                         ..progress
                     },
                 ))
+            }
+        }
+    }
+
+    fn begin_health(&self, mut link: Link, key: PairingKey) -> Advance {
+        match self.purpose {
+            Purpose::History => sync_health(link, key, HealthSync::new(self.clock.offset)),
+            Purpose::Live(measurement) => {
+                let sent = link.send(&monitor_real_time_data(), &key)?;
+                let pushes = Pushes::new(measurement, self.clock.offset);
+                Ok(calling(link, sent, Stage::SubscribingToPushes(key, pushes)))
             }
         }
     }
@@ -330,6 +385,32 @@ fn expect_bind_state(expected: BindState, actual: BindState) -> Result<(), Error
     }
 }
 
+/// The watch's requests each get SUCCESS in the format they came in; a health push also gives its readings.
+fn take_push(streaming: Streaming, value: &[u8]) -> Advance {
+    let Streaming {
+        mut link,
+        key,
+        mut pushes,
+    } = streaming;
+    let received = link.take(value)?;
+    let mut progress = requesting(received.writes);
+    if let Some(sealed) = &received.message {
+        let message = decode_message(&sealed.message(&key)?)?;
+        if let Some(heard) = pushes.hear(message)? {
+            let answer = match sealed.format {
+                Format::Aes => link.reply(&heard.answer, &key)?,
+                _ => link.reply(&heard.answer, &Plain)?,
+            };
+            progress.requests.extend(answer);
+            progress.samples = heard.samples;
+        }
+    }
+    Ok((
+        Step::Streaming(Box::new(Streaming { link, key, pushes })),
+        progress,
+    ))
+}
+
 /// Sends the health pass's next command, or finishes once it has none.
 fn sync_health(mut link: Link, key: PairingKey, sync: HealthSync) -> Advance {
     let Some(command) = sync.command()? else {
@@ -369,6 +450,11 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::noise_wear::{
+        Ack, AckCode, ChunkSize, Cmd, CommandPacket, IncomingTransfer, Message, MessageKind,
+        MessageSession, NextWrites, OutgoingTransfer, Packet, Protection, Request as Command,
+        ResponseCode, TransferSession, decode_packet, success_response,
+    };
     use crate::readings::{Measurement, Sample};
     use crate::time::UnixSeconds;
 
@@ -914,6 +1000,216 @@ mod tests {
                 .and_then(|state| PairingKey::from_saved_state(&state).ok())
                 .map(|key| key.token().to_vec()),
             Some(hex(RFC_5903_SHARED_X))
+        );
+    }
+
+    const PUSH_SESSION: u16 = 0x0A0B;
+    const HEART_RATE_PUSH: &str = concat!(
+        "0a3e0a120a0c417369612f4b6f6c6b61746110b0b50210a8bbacd8066a2208ac021078183c204b2a",
+        "080880e101104818012a0808ace30110501801303a38c070"
+    );
+    const WATCH_TRANSFER: u16 = 0x3000;
+
+    fn live_clock() -> UnixSeconds {
+        UnixSeconds(1_796_000_000)
+    }
+
+    fn live_settings(measurement: LiveMeasurement) -> LiveSettings {
+        LiveSettings {
+            measurement,
+            clock: live_clock,
+        }
+    }
+
+    fn raw(value: &[u8]) -> Event {
+        Event::Notified {
+            characteristic: PACKETS,
+            value: value.to_vec(),
+        }
+    }
+
+    /// A live first bind that has been played up to the reply to the runtime sync, whose progress it returns.
+    fn live_after_runtime(measurement: LiveMeasurement) -> (NoiseWearSession, Progress) {
+        let mut session = NoiseWearSession::live(
+            config(Pairing::First(fresh_key_pair())),
+            live_settings(measurement),
+        )
+        .expect("the measurement streams");
+        let mut progress = Progress::default();
+        for (label, event) in conversation_events() {
+            progress = session.handle(event).expect("the conversation holds");
+            if label == "runtime reply" {
+                break;
+            }
+        }
+        (session, progress)
+    }
+
+    fn opening_of(requests: &[Request]) -> Option<CommandPacket> {
+        requests.iter().find_map(|request| match request {
+            Request::Write { value, .. } => match decode_packet(value) {
+                Ok(Packet::Command(opening)) => Some(opening),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    /// The Msg the app writes once the watch is ready for the transfer that `requests` open; the watch then acks it.
+    fn message_the_app_writes(
+        session: &mut NoiseWearSession,
+        requests: &[Request],
+    ) -> Option<Message> {
+        let opening = opening_of(requests)?;
+        let mut incoming = IncomingTransfer::new(opening);
+        let progress = session.handle(raw(&incoming.ready_ack())).ok()?;
+        let sealed = progress.requests.iter().find_map(|request| match request {
+            Request::Write { value, .. } => match decode_packet(value) {
+                Ok(Packet::Data(packet)) => incoming.push(packet).ok().flatten(),
+                _ => None,
+            },
+            _ => None,
+        })?;
+        let _ = session.handle(raw(&incoming.done_ack()));
+        decode_message(&sealed.message(&stored_key()).ok()?).ok()
+    }
+
+    /// The watch sends `message` as one AES transfer; the progress after its last packet comes back.
+    fn watch_sends_message(session: &mut NoiseWearSession, message: &[u8]) -> Progress {
+        watch_sends_protected(session, &stored_key(), message)
+    }
+
+    fn watch_sends_protected(
+        session: &mut NoiseWearSession,
+        protection: &impl Protection,
+        message: &[u8],
+    ) -> Progress {
+        let transfer = TransferSession(WATCH_TRANSFER);
+        let outgoing = OutgoingTransfer::new(transfer, protection, message, ChunkSize::BLE_DEFAULT)
+            .expect("the message fits");
+        let ready = Ack {
+            session: transfer,
+            code: AckCode::Ready,
+            packet_numbers: Vec::new(),
+        };
+        let Ok(NextWrites::Packets(packets)) = outgoing.on_ack(&ready) else {
+            panic!("a ready ack releases the packets");
+        };
+        let mut progress = session
+            .handle(raw(&outgoing.command_packet()))
+            .expect("the opening is taken");
+        for packet in packets {
+            progress = session.handle(raw(&packet)).expect("the packet is taken");
+        }
+        progress
+    }
+
+    fn health_push_message(result: &str) -> Vec<u8> {
+        let push = Command {
+            cmd: Cmd::MONITOR_HEALTH_ACTIVITIES,
+            body: hex(result),
+        };
+        push.parts(MessageSession(PUSH_SESSION)).remove(0)
+    }
+
+    /// A live heart-rate session that the watch has answered the subscription of.
+    fn streaming_heart_rate() -> NoiseWearSession {
+        let (mut session, progress) = live_after_runtime(LiveMeasurement::HeartRate);
+        let subscription = message_the_app_writes(&mut session, &progress.requests)
+            .expect("the app writes a subscription");
+        let _ = watch_sends_message(
+            &mut session,
+            &success_response(Cmd::PROP_SET, subscription.session),
+        );
+        session
+    }
+
+    #[test]
+    fn subscribes_to_the_health_and_sport_pushes_once_the_runtime_is_synced() {
+        let (mut session, progress) = live_after_runtime(LiveMeasurement::HeartRate);
+
+        assert_eq!(
+            message_the_app_writes(&mut session, &progress.requests)
+                .map(|message| (message.cmd, message.value)),
+            Some((Cmd::PROP_SET, monitor_real_time_data().body))
+        );
+    }
+
+    #[test]
+    fn streams_the_heart_rate_the_watch_pushes() {
+        let mut session = streaming_heart_rate();
+        let progress = watch_sends_message(&mut session, &health_push_message(HEART_RATE_PUSH));
+
+        assert_eq!(progress.samples.len(), 2);
+    }
+
+    #[test]
+    fn answers_a_push_with_success_in_its_session_and_cmd() {
+        let mut session = streaming_heart_rate();
+        let progress = watch_sends_message(&mut session, &health_push_message(HEART_RATE_PUSH));
+
+        assert_eq!(
+            message_the_app_writes(&mut session, &progress.requests).map(|message| (
+                message.kind,
+                message.cmd,
+                message.session
+            )),
+            Some((
+                MessageKind::Response(ResponseCode::Success),
+                Cmd::MONITOR_HEALTH_ACTIVITIES,
+                MessageSession(PUSH_SESSION)
+            ))
+        );
+    }
+
+    #[test]
+    fn answers_an_aes_push_in_aes() {
+        let mut session = streaming_heart_rate();
+        let progress = watch_sends_message(&mut session, &health_push_message(HEART_RATE_PUSH));
+
+        assert_eq!(
+            opening_of(&progress.requests).map(|opening| opening.format),
+            Some(Format::Aes)
+        );
+    }
+
+    #[test]
+    fn answers_an_open_push_in_the_clear() {
+        let mut session = streaming_heart_rate();
+        let progress =
+            watch_sends_protected(&mut session, &Plain, &health_push_message(HEART_RATE_PUSH));
+
+        assert_eq!(
+            opening_of(&progress.requests).map(|opening| opening.format),
+            Some(Format::Open)
+        );
+    }
+
+    #[test]
+    fn finishes_only_when_stopped() {
+        let mut session = streaming_heart_rate();
+        let progress = watch_sends_message(&mut session, &health_push_message(HEART_RATE_PUSH));
+
+        assert!(!progress.finished);
+    }
+
+    #[test]
+    fn streams_nothing_before_the_subscription_is_answered() {
+        let (mut session, _) = live_after_runtime(LiveMeasurement::HeartRate);
+        let progress = watch_sends_message(&mut session, &health_push_message(HEART_RATE_PUSH));
+
+        assert_eq!(progress.samples, Vec::new());
+    }
+
+    #[test]
+    fn refuses_a_live_measurement_a_health_push_does_not_carry() {
+        assert_eq!(
+            NoiseWearSession::live(
+                config(Pairing::Reconnect(stored_key())),
+                live_settings(LiveMeasurement::BloodPressure)
+            )
+            .err(),
+            Some(UnsupportedMeasurement(LiveMeasurement::BloodPressure))
         );
     }
 }

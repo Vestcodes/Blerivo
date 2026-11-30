@@ -33,6 +33,7 @@ It takes only `settings` and `saved_state`.
 
 ## Limits
 
+- Live mode is not supported: every `live_measurement` fails with `UnsupportedMeasurement`. The facts give a live heart-rate push, but name no command that starts it and say the vendor app never enables it, so the session cannot ask the watch for one.
 - The first connect binds; every later one logs in with what the bind returned, so keep the saved state.
 - Each history is deleted from the watch once it is read.
 - Sleep is scored per night from noon to noon. A night split across two syncs is scored without its earlier part,

@@ -18,9 +18,21 @@ Found in watches on Noise's own protocol. Brand names describe compatibility onl
 - Skin temperature
 - Sleep
 
+## What it streams
+
+- Heart rate
+- SpO2
+- Stress
+
 ## How a sync runs
 
 Read the device status, bind or log in with the token, set the clock, then pull the stored health blocks.
+
+A live session runs the same steps up to the clock, then asks the watch to push its health results and sport records.
+It answers every request the watch sends with SUCCESS, in the format the request came in, and streams the readings of
+the measurement the session names from each pushed health result. Those readings keep the times the watch gives them,
+placed like the history's, not the clock's time. Stopping sends nothing, because the facts name no command that ends the
+pushes.
 
 ## Constructor
 
@@ -34,6 +46,14 @@ Besides `settings` and `saved_state`:
 - `hour_format`: 12- or 24-hour time.
 
 ## Limits
+
+- Live mode streams heart rate, SpO2 and stress, the readings a pushed health result carries with a stated unit and
+  time. Blood pressure, heart-rate variability, skin temperature, ECG and activity totals fail with
+  `UnsupportedMeasurement`: the protocol has no heart-rate variability or blood-pressure message, the temperature scale
+  is open, and the facts do not say what span a pushed step, distance or calorie total counts over.
+- A live heart rate or SpO2 of 0 is skipped, as the facts give no range for either. The facts do not say whether a
+  pushed result repeats readings already sent, so a reading can arrive more than once.
+- The sport records the watch pushes are answered and not streamed.
 
 - Calories are small calories, which the sync converts to joules over the same intervals as the steps. They arrive as
   `EnergyBurned`, not `ActiveEnergy`, because the vendor does not say whether the watch counts active or total energy.
