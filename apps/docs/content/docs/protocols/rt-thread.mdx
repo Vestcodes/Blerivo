@@ -17,9 +17,17 @@ Found in some Noise watches built on RT-Thread PersimWear. Brand names describe 
 - Stress
 - Sleep
 
+## What it streams
+
+- Heart rate
+- SpO2
+- Stress
+
 ## How a sync runs
 
 Link up, give the account id, set the clock, flush the activity app, then read the time series: motion, heart rate and SpO2, stress, then sleep. Last it reads today's resting heart rate from the watch's system storage.
+
+A live session links up, gives the account id and sets the clock the same way, then switches on one measurement instead of reading the time series. Heart rate streams until the app stops it with the switch off. SpO2 streams values until the watch reports its result, and stress ends with its result; both finish on that result, and stop with the switch off before it.
 
 ## Constructor
 
@@ -37,4 +45,7 @@ Besides `settings` and `saved_state`:
 - Distance and active energy come per minute from the motion records; the energy is converted to joules each minute, so minutes under a kilocalorie keep their energy.
 - A stress of 0 means no value and is skipped, as is a stress above 100.
 - The resting heart rate is today's only: the watch keeps no history of it. It comes from the `restingHeartRate` member of the `heartrate.hrTodayLimitObject` storage key, in bpm by the field's name with no scale in the read path, and covers the whole local day of the sync. A value of 0 or a key the watch cannot read is skipped.
+- Live heart rate never sets the watch's `speak` flag, which the facts name without saying what it does.
+- The live stress report carries a grade whose values are not documented, so only its score is streamed. A score of 0 or above 100 is skipped.
+- Live mode streams no activity, blood pressure, skin temperature, heart-rate variability or ECG.
 - The saved state carries the sync checkpoint, so the next sync continues where this one stopped.

@@ -521,7 +521,6 @@ impl WatchSession {
         saved_state: Option<Vec<u8>>,
         account_id: String,
     ) -> Result<Self, SessionError> {
-        settings.require_history()?;
         let history_start =
             match read_saved_state(saved_state, rt_thread::SyncCheckpoint::from_saved_state)? {
                 Some(checkpoint) => rt_thread::HistoryStart::AfterCheckpoint(checkpoint),
@@ -533,7 +532,10 @@ impl WatchSession {
             account_id,
             history_start,
         };
-        Ok(Self::driving(rt_thread::RtThreadSession::new(config)))
+        Ok(Self::driving(match settings.live() {
+            None => rt_thread::RtThreadSession::new(config),
+            Some(live) => rt_thread::RtThreadSession::live(config, live)?,
+        }))
     }
 
     /// Android only: the SPP socket goes in as characteristic 1101 of service 1101, its bytes as writes and notifications.

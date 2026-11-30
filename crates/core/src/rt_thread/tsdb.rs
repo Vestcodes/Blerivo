@@ -311,14 +311,14 @@ pub fn stress_samples(records: &[TsdbRecord]) -> Result<Vec<Sample>, Error> {
     let mut samples = Vec::new();
     for record in records {
         let reading = decode_stress(record)?;
-        if let Some(score) = scored(reading.score) {
+        if let Some(score) = valid_stress_score(reading.score) {
             samples.push(instant(reading.at, Measurement::Stress { score }));
         }
     }
     Ok(samples)
 }
 
-fn scored(score: i64) -> Option<u8> {
+pub(super) fn valid_stress_score(score: i64) -> Option<u8> {
     u8::try_from(score)
         .ok()
         .filter(|score| (LOWEST_STRESS_SCORE..=HIGHEST_STRESS_SCORE).contains(score))
