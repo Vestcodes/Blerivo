@@ -68,7 +68,7 @@ export const platforms: Platform[] = [
     name: 'FitCloud',
     foundIn: 'some Noise, boAt and Boult watches',
     syncs: ['Heart rate', 'SpO2', 'Blood pressure', 'Skin temperature', 'Steps', 'Distance', 'Active energy', 'Respiratory rate', 'Stress', 'Sleep', 'Stored ECG'],
-    streams: ['Heart rate', 'SpO2', 'Blood pressure'],
+    streams: ['Heart rate', 'SpO2', 'Blood pressure', 'Skin temperature', 'Stress', 'ECG'],
     note: `The session ${iosCannotReadAddress}.`,
   },
   {

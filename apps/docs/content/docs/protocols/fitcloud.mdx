@@ -25,6 +25,9 @@ Found in some Noise, boAt and Boult watches. Brand names describe compatibility 
 - Heart rate
 - SpO2
 - Blood pressure
+- Skin temperature
+- Stress
+- ECG
 
 ## How a sync runs
 
@@ -34,6 +37,10 @@ ECG hands over its stored ECGs last, when any history is pending.
 A live session runs the same steps up to the clock, then starts the measurement for up to 255 minutes. The watch
 pushes a result again and again; each reading arrives as a sample dated by the clock. Stopping sends the watch's
 stop and finishes once the watch acknowledges it.
+
+A live ECG starts with its own request. The watch answers with its sample interval, then streams unframed samples
+until it sends the end packet. Each notification arrives as one ECG recording that carries the start of the
+recording; the session acknowledges the end packet, sends the ECG stop and finishes.
 
 ## Constructor
 
@@ -59,4 +66,11 @@ Besides `settings` and `saved_state`:
 - Each stored ECG comes as an [ECG recording](/concepts/ecg-recordings) of raw unsigned samples with no scale. Its
   rate is 1000 divided by the watch's milliseconds per sample, in whole hertz, or 100 Hz when the watch gives none.
   A sample of 0 may mark a missing one: it is dropped but its timing is kept.
+- Live stress needs a watch with stress records and live skin temperature a watch with temperature records; a
+  session on a watch without them fails with `UnsupportedMeasurement` once the watch is identified.
+- Live skin temperature is the wrist temperature, rounded half up to a tenth of a degree. A zero or negative value is
+  taken as not measured, and a temperature status above 1 fails the session.
+- A live stress or temperature of zero is taken as not measured yet. The live body temperature has no reading to carry it.
+- Live ECG samples are raw unsigned values with no scale, at the rate the watch reports.
+- Live heart-rate variability and activity are not streamed: the facts give the watch no live message for them.
 - Needs the watch's 6-byte Bluetooth address, which iOS cannot read.

@@ -9,6 +9,7 @@ mod frame;
 mod history;
 mod link;
 mod live;
+mod live_ecg;
 mod packet;
 mod records;
 mod samples;
@@ -37,8 +38,8 @@ pub use history::{
     sync_size_request, today_totals_request,
 };
 pub use live::{
-    HealthTypes, LiveReading, decode_live_reading, live_measurement_request,
-    stop_live_measurement_request,
+    HealthTypes, LiveLayout, LiveReading, decode_live_reading, live_ecg_request,
+    live_measurement_request, stop_live_ecg_request, stop_live_measurement_request,
 };
 pub use packet::{Packet, decode_packets, encode_packet};
 pub use records::{
