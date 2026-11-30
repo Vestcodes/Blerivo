@@ -19,10 +19,20 @@ Found in ZH Berry watches and rings. Brand names describe compatibility only.
 - Stress
 - Spot SpO2
 
+## What it streams
+
+- Steps
+- ECG
+
 ## How a sync runs
 
 Bind, set the clock, then pull each record the watch lists and delete the ones turned into readings. A ring lists
 and pulls one record type at a time.
+
+A live session runs the same steps up to the clock, then starts the measurement it names, on a watch or a ring alike.
+Steps turn the basic-data report on and read each pushed report. An ECG asks the watch for a measurement; the watch
+streams samples and ends it itself, which ends the session. Stopping a live session sends the matching stop and ends
+once the watch acknowledges it.
 
 ## Constructor
 
@@ -49,3 +59,13 @@ WatchSession::zh_berry_ring(settings, saved_state)
 - Stress scores run 1 to 100; anything above 100 is skipped.
 - The respiratory rate is each sleep session's average breath rate, spanning the session's start to end, for watches and rings alike. The facts do not settle its unit: breaths per minute is taken from the field name `sleep_breath_rate_avg` only, on the owner's decision. It is rounded half up and skipped unless it is finite and between 4 and 60.
 - The watch lists every record it holds, so `history_days` is ignored.
+- Live steps are today's total, spanning local midnight to now. The basic-data report also carries heart rate, SpO2,
+  calories and distance, but the facts give no span for the first two and no unit for the others, so they are not
+  streamed. A report without totals adds nothing.
+- A live ECG is raw signed samples at 250 per second with no scale, one recording per notification starting when the
+  first one arrives. The watch's end summary is not read. The ECG stop is the start request again, so a measurement
+  the watch has already ended is not stopped. An answer other than OK to the request ends the session with an error.
+- Live heart rate, SpO2, blood pressure, stress, heart-rate variability and skin temperature are not streamed: the
+  facts give the watch no live message for them, and its real-time heart rate report is only acknowledged.
+- The facts that describe these messages come from the watch protocol; the ring is described as the same frames over
+  GATT, with no live message of its own, so a ring is treated like a watch.

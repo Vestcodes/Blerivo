@@ -1,9 +1,9 @@
 use super::Error;
-use super::records::{big_endian_series, record_time, slot_length};
+use super::records::{record_time, slot_length};
 use crate::protobuf::{Field, decode_fields, find_all_bytes, find_bytes};
 use crate::readings::{Measurement, Sample};
 use crate::time::{LocalDateTime, UnixSeconds};
-use crate::zh_common::number;
+use crate::zh_common::{big_endian_series, number};
 
 const SLOT_LENGTH_FIELD: u32 = 2;
 const SERIES_FIELD: u32 = 3;

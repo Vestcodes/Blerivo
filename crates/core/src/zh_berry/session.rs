@@ -5,6 +5,7 @@ use super::history::{
     decode_fitness_id_list, decode_upload_status,
 };
 use super::link::{Link, RING_MTU, RING_NOTIFY, RING_PROTOCOL, RING_WRITE, SERIAL_STREAM};
+use super::live::LiveStream;
 use super::private::{
     BindStatus, Binding, DeviceIdentity, SUPPORTED_PROTOCOL_VERSION, UserIdentity, Version,
     bind_command, bind_success_command, decode_bind_status, decode_bind_success_status,
@@ -14,7 +15,10 @@ use super::private::{
 use super::sewear::set_time_command;
 use super::sync::{DailyUpload, PendingKinds};
 use super::token::WatchToken;
-use crate::session::{Characteristic, Event, Progress, Request, SavedState, Session, SessionError};
+use crate::session::{
+    Characteristic, Event, LiveSettings, Progress, Request, SavedState, Session, SessionError,
+    UnsupportedMeasurement,
+};
 use crate::time::{LocalDateTime, UnixSeconds, UtcOffset};
 
 const SERIAL_PORT_UUID: u16 = 0x1101;
@@ -85,8 +89,10 @@ impl SessionConfig {
 
 /// One ZH Berry sync. Over SPP the socket is characteristic 1101/1101: `Connected` when it opens, writes as bytes,
 /// reads as `Notified`. Berry-Ring sends the same frames over GATT and lists its records one kind at a time.
+/// A live session sets the clock, then streams one measurement instead.
 pub struct ZhBerrySession {
     config: SessionConfig,
+    live: Option<LiveStream>,
     link: Link,
     step: Step,
     bound: bool,
@@ -104,6 +110,11 @@ enum Step {
     CountingKinds,
     ListingRecords(PendingKinds),
     Uploading(DailyUpload, PendingKinds),
+    Streaming(LiveStream),
+    /// Waits for the watch to acknowledge the stop frame with this serial.
+    Closing {
+        stop_serial: u8,
+    },
     Finished,
 }
 
@@ -114,9 +125,19 @@ impl ZhBerrySession {
         ZhBerrySession {
             link: config.transport.link(),
             config,
+            live: None,
             step: Step::AwaitingConnection,
             bound: false,
         }
+    }
+
+    /// Streams today's steps or the ECG until stopped.
+    pub fn live(config: SessionConfig, live: LiveSettings) -> Result<Self, UnsupportedMeasurement> {
+        let stream = LiveStream::new(live, config.offset)?;
+        Ok(ZhBerrySession {
+            live: Some(stream),
+            ..Self::new(config)
+        })
     }
 
     fn advance(&mut self, step: Step, event: Event) -> Advance {
@@ -197,6 +218,9 @@ impl ZhBerrySession {
                 upload.append(&chunk)?;
                 unchanged(Step::Uploading(upload, pending))
             }
+            (Step::Closing { stop_serial }, Packet::Ask(ask)) if ask.serial == stop_serial => {
+                Ok((Step::Finished, finished()))
+            }
             (step, _) => unchanged(step),
         }
     }
@@ -244,6 +268,7 @@ impl ZhBerrySession {
             (Step::Uploading(upload, pending), FrameEvent::Protobuf) => {
                 self.take_upload_status(upload, pending, data)
             }
+            (Step::Streaming(stream), FrameEvent::Protobuf) => Self::streamed(stream, data),
             (step, _) => unchanged(step),
         }
     }
@@ -280,6 +305,10 @@ impl ZhBerrySession {
         self.bound = true;
         let set_time = set_time_command(self.config.now_instant()?, self.config.offset);
         let mut requests = self.link.send_sewear(&set_time)?;
+        if let Some(stream) = self.live.take() {
+            requests.extend(self.link.send_sewear(&stream.start_command())?);
+            return Ok((Step::Streaming(stream), requesting(requests)));
+        }
         let step = match self.config.transport {
             Transport::SerialPort { .. } => {
                 requests.extend(self.link.send_sewear(&daily_id_list_command())?);
@@ -291,6 +320,23 @@ impl ZhBerrySession {
             }
         };
         Ok((step, requesting(requests)))
+    }
+
+    /// The watch ends an ECG by itself and the stop would toggle a new one on, so the session ends without it.
+    fn streamed(mut stream: LiveStream, sewear: &[u8]) -> Advance {
+        let taken = stream.take(sewear)?;
+        let progress = Progress {
+            samples: taken.samples,
+            ecg_recordings: taken.ecg_recordings,
+            finished: taken.is_ended,
+            ..Progress::default()
+        };
+        let step = if taken.is_ended {
+            Step::Finished
+        } else {
+            Step::Streaming(stream)
+        };
+        Ok((step, progress))
     }
 
     /// Nothing is asked for a list without records: the facts do not say how the watch takes an empty request.
@@ -351,6 +397,18 @@ impl Session for ZhBerrySession {
     fn saved_state(&self) -> Option<SavedState> {
         self.bound.then(|| self.config.token.to_saved_state())
     }
+
+    /// A live measurement closes once the watch acknowledges the stop; anything else ends at once.
+    fn stop(&mut self) -> Result<Progress, SessionError> {
+        let Step::Streaming(stream) = std::mem::replace(&mut self.step, Step::Finished) else {
+            return Ok(finished());
+        };
+        let requests = self.link.send_sewear(&stream.stop_command())?;
+        self.step = Step::Closing {
+            stop_serial: self.link.last_serial(),
+        };
+        Ok(requesting(requests))
+    }
 }
 
 /// The ring's protocol version comes from a characteristic read, not a command.
@@ -402,6 +460,7 @@ fn preceded_by(requests: Vec<Request>, progress: Progress) -> Progress {
 fn merged(mut first: Progress, second: Progress) -> Progress {
     first.requests.extend(second.requests);
     first.samples.extend(second.samples);
+    first.ecg_recordings.extend(second.ecg_recordings);
     first.finished |= second.finished;
     first
 }
@@ -427,7 +486,9 @@ fn finished() -> Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::readings::{Measurement, Sample, SleepStage};
+    use crate::readings::{EcgRecording, Measurement, Sample, SleepStage};
+    use crate::session::LiveMeasurement;
+    use crate::time::UnixSeconds;
 
     const GET_PROTOCOL: [u8; 13] = [
         0x66, 0x66, 0x48, 0x5A, 0x00, 0x03, 0x02, 0x04, 0x00, 0x01, 0x00, 0x00, 0x00,
@@ -1507,6 +1568,296 @@ mod tests {
                     Measurement::Stress { score: 40 }
                 ),
             ])
+        );
+    }
+
+    const BASIC_DATA_1234_STEPS: [u8; 11] = [
+        0x08, 0x08, 0x10, 0x05, 0x5A, 0x05, 0x22, 0x03, 0x08, 0xD2, 0x09,
+    ];
+    const ECG_ANSWER_OK: [u8; 10] = [0x08, 0x05, 0x10, 0x04, 0x42, 0x04, 0x32, 0x02, 0x10, 0x00];
+    const ECG_ANSWER_BUSY: [u8; 10] = [0x08, 0x05, 0x10, 0x04, 0x42, 0x04, 0x32, 0x02, 0x10, 0x01];
+    const ECG_STARTED: [u8; 10] = [0x08, 0x05, 0x10, 0x05, 0x42, 0x04, 0x32, 0x02, 0x08, 0x01];
+    const ECG_ENDED: [u8; 10] = [0x08, 0x05, 0x10, 0x05, 0x42, 0x04, 0x32, 0x02, 0x08, 0x03];
+    const ECG_SAMPLES: [u8; 14] = [
+        0x08, 0x05, 0x10, 0x06, 0x42, 0x08, 0x32, 0x06, 0x2A, 0x04, 0x01, 0x02, 0xFF, 0x38,
+    ];
+    const START_BASIC_DATA_AS_FRAME_3: [u8; 17] = [
+        0x66, 0x66, 0x48, 0x5A, 0x03, 0x01, 0x03, 0x08, 0x00, 0x08, 0x08, 0x10, 0x04, 0x5A, 0x02,
+        0x18, 0x00,
+    ];
+    const STOP_BASIC_DATA_AS_FRAME_4: [u8; 17] = [
+        0x66, 0x66, 0x48, 0x5A, 0x04, 0x01, 0x03, 0x08, 0x00, 0x08, 0x08, 0x10, 0x04, 0x5A, 0x02,
+        0x18, 0x01,
+    ];
+    const ECG_COMMAND_AS_FRAME_3: [u8; 13] = [
+        0x66, 0x66, 0x48, 0x5A, 0x03, 0x01, 0x03, 0x04, 0x00, 0x08, 0x05, 0x10, 0x04,
+    ];
+    const ECG_COMMAND_AS_FRAME_4: [u8; 13] = [
+        0x66, 0x66, 0x48, 0x5A, 0x04, 0x01, 0x03, 0x04, 0x00, 0x08, 0x05, 0x10, 0x04,
+    ];
+    const RING_ECG_COMMAND_AS_FRAME_2: [u8; 13] = [
+        0x66, 0x66, 0x48, 0x5A, 0x02, 0x01, 0x03, 0x04, 0x00, 0x08, 0x05, 0x10, 0x04,
+    ];
+    const LOCAL_MIDNIGHT: UnixSeconds = UnixSeconds(1_795_977_000);
+
+    fn session_clock() -> UnixSeconds {
+        UnixSeconds(1_796_000_000)
+    }
+
+    /// A frame the watch starts, carrying a SEWear.
+    fn watch_frame(serial: u8, sewear: &[u8]) -> Vec<u8> {
+        let length = (sewear.len() as u16).to_le_bytes();
+        [
+            &[0x88, 0x88, 0x48, 0x5A, serial, 0x01, 0x03][..],
+            &length,
+            sewear,
+        ]
+        .concat()
+    }
+
+    fn watch_ack(serial: u8) -> Vec<u8> {
+        vec![0x99, 0x99, 0x48, 0x5A, serial, 0x00, 0x00, 0x00]
+    }
+
+    fn live_settings(measurement: LiveMeasurement) -> LiveSettings {
+        LiveSettings {
+            measurement,
+            clock: session_clock,
+        }
+    }
+
+    /// A live session whose clock is set and whose measurement has started.
+    fn streaming(measurement: LiveMeasurement) -> ZhBerrySession {
+        let mut session = ZhBerrySession::live(config(), live_settings(measurement))
+            .expect("the measurement streams");
+        let _ = session.handle(Event::Connected {
+            characteristics: vec![SERIAL_STREAM],
+        });
+        let _ = session.handle(notified(&PROTOCOL_1_0_0));
+        let _ = session.handle(notified(&BOUND_TO_THIS_PHONE));
+        session
+    }
+
+    fn pushed(session: &mut ZhBerrySession, sewear: &[u8]) -> Result<Progress, SessionError> {
+        session.handle(notified(&watch_frame(0x10, sewear)))
+    }
+
+    fn recordings(pushes: &[&[u8]]) -> Option<Vec<EcgRecording>> {
+        let mut session = streaming(LiveMeasurement::Ecg);
+        let progresses = pushes
+            .iter()
+            .map(|push| pushed(&mut session, push))
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        Some(
+            progresses
+                .into_iter()
+                .flat_map(|progress| progress.ecg_recordings)
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn starts_the_basic_data_report_once_the_clock_is_set() {
+        let mut session = ZhBerrySession::live(config(), live_settings(LiveMeasurement::Activity))
+            .expect("activity streams");
+        let _ = session.handle(Event::Connected {
+            characteristics: vec![SERIAL_STREAM],
+        });
+        let _ = session.handle(notified(&PROTOCOL_1_0_0));
+
+        assert_eq!(
+            requests(session.handle(notified(&BOUND_TO_THIS_PHONE))),
+            Some(vec![
+                ask(0x01),
+                write(&SET_TIME_AS_FRAME_2),
+                write(&START_BASIC_DATA_AS_FRAME_3)
+            ])
+        );
+    }
+
+    #[test]
+    fn requests_the_ecg_measurement_once_the_clock_is_set() {
+        let mut session = ZhBerrySession::live(config(), live_settings(LiveMeasurement::Ecg))
+            .expect("ecg streams");
+        let _ = session.handle(Event::Connected {
+            characteristics: vec![SERIAL_STREAM],
+        });
+        let _ = session.handle(notified(&PROTOCOL_1_0_0));
+
+        assert_eq!(
+            requests(session.handle(notified(&BOUND_TO_THIS_PHONE))),
+            Some(vec![
+                ask(0x01),
+                write(&SET_TIME_AS_FRAME_2),
+                write(&ECG_COMMAND_AS_FRAME_3)
+            ])
+        );
+    }
+
+    #[test]
+    fn requests_the_ecg_measurement_over_the_ring() {
+        let mut session = ZhBerrySession::live(ring_config(), live_settings(LiveMeasurement::Ecg))
+            .expect("ecg streams");
+        let _ = session.handle(ring_connected());
+        let _ = session.handle(protocol_read(PROTOCOL_1_0_0_ON_THE_WIRE));
+        let _ = session.handle(Event::MtuChanged { mtu: RING_MTU });
+
+        assert_eq!(
+            requests(session.handle(ring_notified(&BOUND_TO_THIS_PHONE)))
+                .map(|writes| writes[2].clone()),
+            Some(ring_write(&RING_ECG_COMMAND_AS_FRAME_2))
+        );
+    }
+
+    #[test]
+    fn spans_todays_steps_from_local_midnight_to_now() {
+        let mut session = streaming(LiveMeasurement::Activity);
+
+        assert_eq!(
+            pushed(&mut session, &BASIC_DATA_1234_STEPS)
+                .map(|progress| progress.samples)
+                .ok(),
+            Some(vec![Sample {
+                start: LOCAL_MIDNIGHT,
+                end: session_clock(),
+                measurement: Measurement::StepCount(1234),
+            }])
+        );
+    }
+
+    #[test]
+    fn ignores_a_basic_data_report_without_totals() {
+        let mut session = streaming(LiveMeasurement::Activity);
+
+        assert_eq!(
+            pushed(&mut session, &BASIC_DATA_REPORT[9..])
+                .map(|progress| progress.samples)
+                .ok(),
+            Some(vec![])
+        );
+    }
+
+    #[test]
+    fn fails_when_the_watch_refuses_the_ecg_request() {
+        let mut session = streaming(LiveMeasurement::Ecg);
+
+        assert_eq!(
+            error(pushed(&mut session, &ECG_ANSWER_BUSY)),
+            Some(Error::EcgRefused { respond: 1 })
+        );
+    }
+
+    #[test]
+    fn turns_each_ecg_notification_into_a_recording_from_the_first_piece() {
+        assert_eq!(
+            recordings(&[&ECG_ANSWER_OK, &ECG_STARTED, &ECG_SAMPLES]),
+            Some(vec![EcgRecording {
+                start: session_clock(),
+                sample_rate_hz: 250,
+                raw_samples: vec![258, -200],
+                microvolts_per_unit: None,
+            }])
+        );
+    }
+
+    #[test]
+    fn ignores_ecg_samples_before_the_watch_starts_the_measurement() {
+        assert_eq!(recordings(&[&ECG_ANSWER_OK, &ECG_SAMPLES]), Some(vec![]));
+    }
+
+    #[test]
+    fn finishes_without_a_stop_when_the_watch_ends_the_ecg() {
+        let mut session = streaming(LiveMeasurement::Ecg);
+        let _ = pushed(&mut session, &ECG_STARTED);
+        let progress = pushed(&mut session, &ECG_ENDED);
+
+        assert_eq!(
+            progress
+                .map(|progress| (progress.finished, progress.requests))
+                .ok(),
+            Some((true, vec![ask(0x10)]))
+        );
+    }
+
+    #[test]
+    fn keeps_streaming_when_a_frame_answers_another_command() {
+        let mut session = streaming(LiveMeasurement::Activity);
+
+        assert_eq!(
+            pushed(&mut session, &[0x08, 0x03, 0x10, 0x00])
+                .map(|progress| progress.finished)
+                .ok(),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn sends_the_basic_data_stop_once_stopped_while_streaming() {
+        let mut session = streaming(LiveMeasurement::Activity);
+
+        assert_eq!(
+            requests(session.stop()),
+            Some(vec![write(&STOP_BASIC_DATA_AS_FRAME_4)])
+        );
+    }
+
+    #[test]
+    fn sends_the_ecg_command_again_as_the_stop() {
+        let mut session = streaming(LiveMeasurement::Ecg);
+
+        assert_eq!(
+            requests(session.stop()),
+            Some(vec![write(&ECG_COMMAND_AS_FRAME_4)])
+        );
+    }
+
+    #[test]
+    fn finishes_once_the_watch_acknowledges_the_stop() {
+        let mut session = streaming(LiveMeasurement::Activity);
+        let _ = session.stop();
+
+        assert_eq!(
+            session
+                .handle(notified(&watch_ack(0x04)))
+                .map(|progress| progress.finished)
+                .ok(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn keeps_waiting_when_the_watch_acknowledges_an_earlier_frame() {
+        let mut session = streaming(LiveMeasurement::Activity);
+        let _ = session.stop();
+
+        assert_eq!(
+            session
+                .handle(notified(&watch_ack(0x03)))
+                .map(|progress| progress.finished)
+                .ok(),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn finishes_at_once_when_stopped_before_streaming() {
+        let mut session = ZhBerrySession::live(config(), live_settings(LiveMeasurement::Ecg))
+            .expect("ecg streams");
+
+        assert_eq!(
+            session.stop().map(|progress| progress.finished).ok(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn refuses_a_live_measurement_it_cannot_stream() {
+        let refused = ZhBerrySession::live(config(), live_settings(LiveMeasurement::HeartRate));
+
+        assert_eq!(
+            refused.err(),
+            Some(UnsupportedMeasurement(LiveMeasurement::HeartRate))
         );
     }
 }

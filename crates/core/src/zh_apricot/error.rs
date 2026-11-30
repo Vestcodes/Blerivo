@@ -154,6 +154,10 @@ impl From<zh_common::Error> for Error {
             zh_common::Error::ValueOutOfRange { field, value } => {
                 Error::ValueOutOfRange { field, value }
             }
+            zh_common::Error::OddSeriesLength { field, length } => {
+                Error::OddSeriesLength { field, length }
+            }
+            zh_common::Error::EcgRefused { respond } => Error::EcgRefused { respond },
         }
     }
 }

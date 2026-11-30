@@ -555,7 +555,6 @@ impl WatchSession {
         phone_name: String,
         system_version: String,
     ) -> Result<Self, SessionError> {
-        settings.require_history()?;
         let config = zh_berry::SessionConfig {
             now: settings.local_now(),
             offset: settings.offset(),
@@ -565,7 +564,10 @@ impl WatchSession {
                 system_version,
             },
         };
-        Ok(Self::driving(zh_berry::ZhBerrySession::new(config)))
+        Ok(Self::driving(match settings.live() {
+            None => zh_berry::ZhBerrySession::new(config),
+            Some(live) => zh_berry::ZhBerrySession::live(config, live)?,
+        }))
     }
 
     /// Berry-Ring: the ZH Berry frames over GATT service 6666, with the token alone in place of the phone's name.
@@ -574,14 +576,16 @@ impl WatchSession {
         settings: SyncSettings,
         saved_state: Option<Vec<u8>>,
     ) -> Result<Self, SessionError> {
-        settings.require_history()?;
         let config = zh_berry::SessionConfig {
             now: settings.local_now(),
             offset: settings.offset(),
             token: zh_berry_token(saved_state)?,
             transport: zh_berry::Transport::Ring,
         };
-        Ok(Self::driving(zh_berry::ZhBerrySession::new(config)))
+        Ok(Self::driving(match settings.live() {
+            None => zh_berry::ZhBerrySession::new(config),
+            Some(live) => zh_berry::ZhBerrySession::live(config, live)?,
+        }))
     }
 
     #[uniffi::constructor]
@@ -1111,6 +1115,21 @@ mod tests {
             WatchSession::zh_apricot(settings, None).err(),
             Some(SessionError::UnsupportedMeasurement {
                 measurement: LiveMeasurement::Stress
+            })
+        );
+    }
+
+    #[test]
+    fn refuses_a_zh_berry_live_measurement_it_cannot_stream() {
+        let settings = SyncSettings {
+            live_measurement: Some(LiveMeasurement::HeartRate),
+            ..SETTINGS
+        };
+
+        assert_eq!(
+            WatchSession::zh_berry_ring(settings, None).err(),
+            Some(SessionError::UnsupportedMeasurement {
+                measurement: LiveMeasurement::HeartRate
             })
         );
     }
