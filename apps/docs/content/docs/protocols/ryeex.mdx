@@ -18,9 +18,17 @@ Found in some Noise watches built on Ryeex Wear. Brand names describe compatibil
 - Skin temperature
 - Sleep
 
+## What it streams
+
+- Heart rate
+
 ## How a sync runs
 
 Read the status, log in with the stored token or bind, set the clock, then pull health.
+
+A live session runs the same steps up to the clock, then answers each heartbeat the watch pushes with code 0 and streams
+the latest heart rate it carries, dated by the clock. It sends no start command, and stopping sends nothing, because
+the facts name none for either.
 
 ## Constructor
 
@@ -34,6 +42,11 @@ Besides `settings` and `saved_state`:
 - `time_zone`: The phone's IANA zone and whether daylight saving is in force.
 
 ## Limits
+
+- Live mode streams only heart rate, from the heartbeat's latest rate. SpO2, blood pressure, stress, heart-rate variability, skin temperature, ECG and activity totals fail with `UnsupportedMeasurement`.
+- A heartbeat's rate of 0 or above 255 is skipped, as the facts give no range for it.
+- The heartbeat's step count is not streamed, because the facts do not say what span it counts over. The snapshot of current totals and last readings is not read: its calories and distance have no stated unit, and its last readings carry a time whose unit the facts do not give.
+- Live mode does not refresh today's health file, because the facts give no interval for repeating it.
 
 - The resting heart rate covers the whole day of its record, because the watch gives no time for it. A rate of 0 means none.
 - A stress of 0 means no value and is skipped, as is a stress above 100.
