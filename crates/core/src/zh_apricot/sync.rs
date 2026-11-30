@@ -1,16 +1,18 @@
 use std::collections::VecDeque;
 
 use super::Error;
+use super::ecg::StoredEcg;
 use super::history::{
     FitnessKind, FitnessRecordId, confirm_fitness_record_command, request_fitness_record_command,
 };
 use super::records::{FitnessRecord, decode_fitness_record};
 use super::vitals::{heart_rate_spot_samples, spo2_spot_samples, stress_spot_samples};
-use crate::readings::Sample;
+use crate::readings::{EcgRecording, Sample};
 use crate::time::UtcOffset;
 
-/// The record kinds whose readings have documented units; the sync leaves the others on the watch.
-const SYNCED_KINDS: [FitnessKind; 9] = [
+/// The record kinds whose readings have documented units, and stored ECG in raw units; the sync leaves the others
+/// on the watch.
+const SYNCED_KINDS: [FitnessKind; 10] = [
     FitnessKind::Daily,
     FitnessKind::Sleep,
     FitnessKind::ContinuousHeartRate,
@@ -20,17 +22,20 @@ const SYNCED_KINDS: [FitnessKind; 9] = [
     FitnessKind::ContinuousStress,
     FitnessKind::OfflineStress,
     FitnessKind::ContinuousTemperature,
+    FitnessKind::OfflineEcg,
 ];
 
 /// The listed records the sync fetches one at a time, in list order.
 pub(super) struct HistorySync {
     fetching: FitnessRecordId,
     queued: VecDeque<FitnessRecordId>,
+    stored_ecg: StoredEcg,
 }
 
-/// A fetched record's samples and the confirm the vendor sends once it is parsed.
+/// A fetched record's readings and the confirm the vendor sends once it is parsed.
 pub(super) struct Fetched {
     pub(super) samples: Vec<Sample>,
+    pub(super) ecg_recordings: Vec<EcgRecording>,
     pub(super) confirm: Vec<u8>,
 }
 
@@ -45,6 +50,7 @@ impl HistorySync {
         Some(HistorySync {
             fetching,
             queued: synced,
+            stored_ecg: StoredEcg::default(),
         })
     }
 
@@ -52,12 +58,29 @@ impl HistorySync {
         request_fitness_record_command(&self.fetching)
     }
 
-    pub(super) fn take(&self, reply: &[u8], offset: UtcOffset) -> Result<Fetched, Error> {
-        let record = decode_fitness_record(reply)?;
-        Ok(Fetched {
-            samples: record_samples(&record, offset)?,
+    /// `None` while a stored ECG is still arriving: it is confirmed only once its upload ends.
+    pub(super) fn take(
+        &mut self,
+        reply: &[u8],
+        offset: UtcOffset,
+    ) -> Result<Option<Fetched>, Error> {
+        match decode_fitness_record(reply)? {
+            FitnessRecord::OfflineEcg(upload) => Ok(self
+                .stored_ecg
+                .take(upload, offset)?
+                .map(|recording| self.fetched(Vec::new(), vec![recording]))),
+            record => Ok(Some(
+                self.fetched(record_samples(&record, offset)?, Vec::new()),
+            )),
+        }
+    }
+
+    fn fetched(&self, samples: Vec<Sample>, ecg_recordings: Vec<EcgRecording>) -> Fetched {
+        Fetched {
+            samples,
+            ecg_recordings,
             confirm: confirm_fitness_record_command(&self.fetching),
-        })
+        }
     }
 
     /// The sync of the next record, or `None` after the last.
@@ -67,7 +90,8 @@ impl HistorySync {
     }
 }
 
-/// The vendor only logs spot temperatures, and the spacing of sleep HRV values is only inferred.
+/// The vendor only logs spot temperatures, the spacing of sleep HRV values is only inferred, and a stored ECG
+/// gives a recording instead.
 fn record_samples(record: &FitnessRecord, offset: UtcOffset) -> Result<Vec<Sample>, Error> {
     match record {
         FitnessRecord::Daily(day) => day.samples(offset),
@@ -79,7 +103,9 @@ fn record_samples(record: &FitnessRecord, offset: UtcOffset) -> Result<Vec<Sampl
         FitnessRecord::ContinuousStress(day) => day.samples(offset),
         FitnessRecord::OfflineStress(spots) => stress_spot_samples(spots),
         FitnessRecord::ContinuousTemperature(day) => day.samples(offset),
-        FitnessRecord::OfflineTemperature(_) | FitnessRecord::SleepHrv(_) => Ok(Vec::new()),
+        FitnessRecord::OfflineTemperature(_)
+        | FitnessRecord::SleepHrv(_)
+        | FitnessRecord::OfflineEcg(_) => Ok(Vec::new()),
     }
 }
 
@@ -110,6 +136,23 @@ mod tests {
         0x08, 0x71, 0x4A, 0x1B, 0x4A, 0x19, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
         0x18, 0x1D, 0x10, 0x05, 0x12, 0x0A, 0x0A, 0x08, 0x08, 0xA8, 0x9C, 0xAE, 0xD8, 0x06, 0x10,
         0x61,
+    ];
+
+    const STORED_ECG_LIST: [u8; 25] = [
+        0x08, 0x70, 0x4A, 0x15, 0x12, 0x13, 0x0A, 0x11, 0x0A, 0x0D, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
+        0x18, 0x1D, 0x20, 0x08, 0x28, 0x1E, 0x30, 0x0F, 0x10, 0x0A,
+    ];
+    const ECG_UPLOAD_STARTED: [u8; 9] = [0x08, 0x71, 0x4A, 0x05, 0x82, 0x01, 0x02, 0x10, 0x01];
+    const ECG_SAMPLES: [u8; 15] = [
+        0x08, 0x71, 0x4A, 0x0B, 0x82, 0x01, 0x08, 0x10, 0x02, 0x22, 0x04, 0x01, 0x02, 0xFF, 0x38,
+    ];
+    const ECG_UPLOAD_ENDED: [u8; 28] = [
+        0x08, 0x71, 0x4A, 0x18, 0x82, 0x01, 0x15, 0x0A, 0x11, 0x0A, 0x0D, 0x08, 0xEA, 0x0F, 0x10,
+        0x0B, 0x18, 0x1D, 0x20, 0x08, 0x28, 0x1E, 0x30, 0x0F, 0x10, 0x0A, 0x10, 0x03,
+    ];
+    const ECG_CONFIRM: [u8; 23] = [
+        0x08, 0x73, 0x4A, 0x13, 0x0A, 0x11, 0x0A, 0x0D, 0x08, 0xEA, 0x0F, 0x10, 0x0B, 0x18, 0x1D,
+        0x20, 0x08, 0x28, 0x1E, 0x30, 0x0F, 0x10, 0x0A,
     ];
 
     fn started(list: &[u8]) -> Option<HistorySync> {
@@ -146,7 +189,7 @@ mod tests {
     fn confirms_the_fetched_record_by_echoing_its_id() {
         let confirm = started(&DAILY_AND_SPOT_SPO2)
             .and_then(|sync| sync.next())
-            .and_then(|sync| sync.take(&SPOT_SPO2_RECORD, INDIA).ok())
+            .and_then(|mut sync| sync.take(&SPOT_SPO2_RECORD, INDIA).ok().flatten())
             .map(|fetched| fetched.confirm);
 
         assert_eq!(
@@ -156,6 +199,23 @@ mod tests {
                 0x1D, 0x10, 0x05
             ])
         );
+    }
+
+    #[test]
+    fn holds_the_confirm_of_a_stored_ecg_until_its_upload_ends() {
+        let confirms = started(&STORED_ECG_LIST).map(|mut sync| {
+            [
+                ECG_UPLOAD_STARTED.as_slice(),
+                &ECG_SAMPLES,
+                &ECG_UPLOAD_ENDED,
+            ]
+            .map(|reply| {
+                let fetched = sync.take(reply, INDIA).ok().flatten();
+                fetched.map(|fetched| fetched.confirm)
+            })
+        });
+
+        assert_eq!(confirms, Some([None, None, Some(ECG_CONFIRM.to_vec())]));
     }
 
     #[test]

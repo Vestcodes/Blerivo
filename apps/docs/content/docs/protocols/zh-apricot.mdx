@@ -1,6 +1,6 @@
 ---
 title: ZH Apricot
-description: Syncs steps, distance, active energy, sleep, heart rate, resting heart rate, SpO2, stress and temperature.
+description: Syncs steps, distance, active energy, sleep, heart rate, resting heart rate, SpO2, stress, temperature and stored ECGs.
 type: reference
 ---
 
@@ -20,10 +20,11 @@ Found in many Noise watches. Brand names describe compatibility only.
 - Spot heart rate
 - Spot SpO2
 - Spot stress
+- Stored ECG
 
 ## How a sync runs
 
-Agree the packet size, verify the token or bind, set the clock, then fetch and confirm each sleep, all-day and spot record.
+Agree the packet size, verify the token or bind, set the clock, then fetch and confirm each sleep, all-day, spot and stored ECG record.
 
 ## Constructor
 
@@ -40,3 +41,5 @@ It takes only `settings` and `saved_state`.
 - The watch lists every record it keeps, so `history_days` is ignored.
 - Temperature arrives in hundredths of a degree and is rounded to tenths, as skin temperature.
 - HRV is not synced yet: its spacing is unsettled.
+- Each stored ECG comes as an [ECG recording](/concepts/ecg-recordings) of raw signed samples at 250 per second.
+  The watch does not state their scale.
