@@ -13,6 +13,7 @@ const MEASUREMENT_TIME_FIELD: u32 = 1;
 const MEASUREMENT_VALUE_FIELD: u32 = 2;
 const STRESS_FREQUENCY_VERSION_FIELD: u32 = 7;
 const HRV_VALUES_FIELD: u32 = 2;
+const RESPIRATORY_RATE_VALUES_FIELD: u32 = 2;
 const SECONDS_PER_DAY: u32 = 86_400;
 const SECONDS_PER_MINUTE: u32 = 60;
 const FREQUENCY_IN_SECONDS: u32 = 1;
@@ -135,6 +136,22 @@ pub(super) fn sleep_hrv(fields: &[Field<'_>]) -> SleepHrv {
             .unwrap_or_default()
             .to_vec(),
     }
+}
+
+/// One respiratory rate byte per slot from local midnight of the record date, in breaths per minute.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RespiratoryRateDay {
+    pub recorded_at: LocalDateTime,
+    pub breaths_per_minute: Vec<u8>,
+}
+
+pub(super) fn respiratory_rate_day(fields: &[Field<'_>]) -> Result<RespiratoryRateDay, Error> {
+    Ok(RespiratoryRateDay {
+        recorded_at: record_time(fields)?,
+        breaths_per_minute: find_bytes(fields, RESPIRATORY_RATE_VALUES_FIELD)
+            .unwrap_or_default()
+            .to_vec(),
+    })
 }
 
 /// Spot heart rates as instant samples.

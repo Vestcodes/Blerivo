@@ -12,7 +12,7 @@ use crate::time::UtcOffset;
 
 /// The record kinds whose readings have documented units, and stored ECG in raw units; the sync leaves the others
 /// on the watch.
-const SYNCED_KINDS: [FitnessKind; 10] = [
+const SYNCED_KINDS: [FitnessKind; 11] = [
     FitnessKind::Daily,
     FitnessKind::Sleep,
     FitnessKind::ContinuousHeartRate,
@@ -23,6 +23,7 @@ const SYNCED_KINDS: [FitnessKind; 10] = [
     FitnessKind::OfflineStress,
     FitnessKind::ContinuousTemperature,
     FitnessKind::OfflineEcg,
+    FitnessKind::RespiratoryRate,
 ];
 
 /// The listed records the sync fetches one at a time, in list order.
@@ -103,6 +104,7 @@ fn record_samples(record: &FitnessRecord, offset: UtcOffset) -> Result<Vec<Sampl
         FitnessRecord::ContinuousStress(day) => day.samples(offset),
         FitnessRecord::OfflineStress(spots) => stress_spot_samples(spots),
         FitnessRecord::ContinuousTemperature(day) => day.samples(offset),
+        FitnessRecord::RespiratoryRate(day) => day.samples(offset),
         FitnessRecord::OfflineTemperature(_)
         | FitnessRecord::SleepHrv(_)
         | FitnessRecord::OfflineEcg(_) => Ok(Vec::new()),
@@ -136,6 +138,11 @@ mod tests {
         0x08, 0x71, 0x4A, 0x1B, 0x4A, 0x19, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
         0x18, 0x1D, 0x10, 0x05, 0x12, 0x0A, 0x0A, 0x08, 0x08, 0xA8, 0x9C, 0xAE, 0xD8, 0x06, 0x10,
         0x61,
+    ];
+
+    const RESPIRATORY_RATE_ONLY: [u8; 19] = [
+        0x08, 0x70, 0x4A, 0x0F, 0x12, 0x0D, 0x0A, 0x0B, 0x0A, 0x07, 0x08, 0xEA, 0x0F, 0x10, 0x0B,
+        0x18, 0x1D, 0x10, 0x13,
     ];
 
     const STORED_ECG_LIST: [u8; 25] = [
@@ -216,6 +223,14 @@ mod tests {
         });
 
         assert_eq!(confirms, Some([None, None, Some(ECG_CONFIRM.to_vec())]));
+    }
+
+    #[test]
+    fn fetches_a_listed_respiratory_rate_record() {
+        assert_eq!(
+            started(&RESPIRATORY_RATE_ONLY).map(|sync| sync.fetching.kind),
+            Some(FitnessKind::RespiratoryRate)
+        );
     }
 
     #[test]

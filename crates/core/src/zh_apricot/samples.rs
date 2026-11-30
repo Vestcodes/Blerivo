@@ -2,13 +2,16 @@ use std::ops::{RangeFrom, RangeInclusive};
 
 use super::Error;
 use super::records::{DailyActivity, HeartRateDay};
-use super::vitals::{ContinuousSpo2Day, StressDay, TemperatureDay};
+use super::vitals::{ContinuousSpo2Day, RespiratoryRateDay, StressDay, TemperatureDay};
 use crate::readings::{Measurement, Sample, joules_from_kilocalories};
 use crate::time::UtcOffset;
 use crate::zh_common::DaySlots;
 
 /// 0 and 255 mean the slot holds no heart rate.
 const HEART_RATE_READINGS: RangeInclusive<u8> = 1..=254;
+/// Breaths per minute; 0 means no reading, and the unit is the name's, so only plausible rates pass.
+const RESPIRATORY_RATE_READINGS: RangeInclusive<u8> = 4..=60;
+const RESPIRATORY_RATE_SLOT_SECONDS: u32 = 300;
 const SPO2_READINGS: RangeFrom<u8> = 1..;
 const ACTIVITY_COUNTS: RangeFrom<u16> = 1..;
 const STRESS_READINGS: RangeFrom<u16> = 1..;
@@ -115,6 +118,19 @@ impl StressDay {
             .collect::<Result<Vec<_>, _>>()?;
         let slots = DaySlots::of_seconds(self.recorded_at, offset, self.slot_seconds);
         Ok(slots.samples(readings)?)
+    }
+}
+
+impl RespiratoryRateDay {
+    pub fn samples(&self, offset: UtcOffset) -> Result<Vec<Sample>, Error> {
+        let slots = DaySlots::of_seconds(self.recorded_at, offset, RESPIRATORY_RATE_SLOT_SECONDS);
+        Ok(
+            slots.samples(self.breaths_per_minute.iter().map(|&breaths_per_minute| {
+                RESPIRATORY_RATE_READINGS
+                    .contains(&breaths_per_minute)
+                    .then_some(Measurement::RespiratoryRate { breaths_per_minute })
+            }))?,
+        )
     }
 }
 
@@ -348,6 +364,49 @@ mod tests {
                     Measurement::SkinTemperature { deci_celsius: 343 }
                 ),
             ])
+        );
+    }
+
+    fn respiratory_rate_day(breaths_per_minute: Vec<u8>) -> RespiratoryRateDay {
+        RespiratoryRateDay {
+            recorded_at: NOVEMBER_29_2026_AT_9,
+            breaths_per_minute,
+        }
+    }
+
+    fn breaths(start: u32, breaths_per_minute: u8) -> Sample {
+        sample(
+            start,
+            start + 300,
+            Measurement::RespiratoryRate { breaths_per_minute },
+        )
+    }
+
+    #[test]
+    fn places_each_respiratory_rate_slot_five_minutes_after_the_last_from_local_midnight() {
+        assert_eq!(
+            respiratory_rate_day(vec![16, 14]).samples(INDIA),
+            Ok(vec![breaths(1_795_890_600, 16), breaths(1_795_890_900, 14)])
+        );
+    }
+
+    #[test]
+    fn skips_a_respiratory_rate_slot_of_zero() {
+        assert_eq!(
+            respiratory_rate_day(vec![0, 16]).samples(INDIA),
+            Ok(vec![breaths(1_795_890_900, 16)])
+        );
+    }
+
+    #[test]
+    fn keeps_only_respiratory_rates_from_4_to_60() {
+        let kept = respiratory_rate_day(vec![3, 4, 60, 61])
+            .samples(INDIA)
+            .map(|samples| samples.into_iter().map(|sample| sample.start).collect());
+
+        assert_eq!(
+            kept,
+            Ok(vec![UnixSeconds(1_795_890_900), UnixSeconds(1_795_891_200)])
         );
     }
 

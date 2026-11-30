@@ -2,8 +2,9 @@ use super::Error;
 use super::ecg::{EcgUploadReply, ecg_upload_reply};
 use super::sewear::reply_fields;
 use super::vitals::{
-    ContinuousSpo2Day, SleepHrv, SpotMeasurement, StressDay, TemperatureDay, continuous_spo2,
-    sleep_hrv, slot_seconds, spot_measurements, stress_day, temperature_day,
+    ContinuousSpo2Day, RespiratoryRateDay, SleepHrv, SpotMeasurement, StressDay, TemperatureDay,
+    continuous_spo2, respiratory_rate_day, sleep_hrv, slot_seconds, spot_measurements, stress_day,
+    temperature_day,
 };
 use crate::protobuf::{Field, decode_fields, find_all_bytes, find_bytes};
 use crate::readings::SleepStage;
@@ -23,6 +24,7 @@ const OFFLINE_STRESS_FIELD: u32 = 11;
 const CONTINUOUS_TEMPERATURE_FIELD: u32 = 12;
 const OFFLINE_TEMPERATURE_FIELD: u32 = 13;
 const OFFLINE_ECG_FIELD: u32 = 16;
+const RESPIRATORY_RATE_FIELD: u32 = 23;
 const SLEEP_HRV_FIELD: u32 = 31;
 const RECORD_ID_FIELD: u32 = 1;
 const RECORD_TIME_FIELD: u32 = 1;
@@ -59,13 +61,14 @@ pub enum FitnessRecord {
     OfflineTemperature(Vec<SpotMeasurement>),
     /// One reply of a stored ECG, which arrives over several.
     OfflineEcg(EcgUploadReply),
+    RespiratoryRate(RespiratoryRateDay),
     SleepHrv(SleepHrv),
 }
 
 type RecordDecoder = fn(&[Field<'_>]) -> Result<FitnessRecord, Error>;
 
 /// The payload field present in `SEFitness` decides the record type.
-const RECORD_DECODERS: [(u32, RecordDecoder); 12] = [
+const RECORD_DECODERS: [(u32, RecordDecoder); 13] = [
     (DAILY_FIELD, |fields| {
         daily_activity(fields).map(FitnessRecord::Daily)
     }),
@@ -98,6 +101,9 @@ const RECORD_DECODERS: [(u32, RecordDecoder); 12] = [
     }),
     (OFFLINE_ECG_FIELD, |fields| {
         ecg_upload_reply(fields).map(FitnessRecord::OfflineEcg)
+    }),
+    (RESPIRATORY_RATE_FIELD, |fields| {
+        respiratory_rate_day(fields).map(FitnessRecord::RespiratoryRate)
     }),
     (SLEEP_HRV_FIELD, |fields| {
         Ok(FitnessRecord::SleepHrv(sleep_hrv(fields)))
@@ -239,6 +245,7 @@ pub(super) fn big_endian_series(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::zh_apricot::RespiratoryRateDay;
 
     const NOVEMBER_29_2026: LocalDateTime = LocalDateTime {
         year: 2026,
@@ -366,6 +373,22 @@ mod tests {
     #[test]
     fn reads_the_heart_rate_frequency_in_minutes_for_any_other_version() {
         assert_eq!(heart_rate_slot_seconds(2), 300);
+    }
+
+    #[test]
+    fn decodes_a_day_of_ring_respiratory_rate_as_one_byte_per_slot() {
+        let reply = [
+            0x08, 0x71, 0x4A, 0x16, 0xBA, 0x01, 0x13, 0x0A, 0x09, 0x0A, 0x07, 0x08, 0xEA, 0x0F,
+            0x10, 0x0B, 0x18, 0x1D, 0x12, 0x06, 0x03, 0x04, 0x3C, 0x3D, 0x00, 0x0E,
+        ];
+
+        assert_eq!(
+            decode_fitness_record(&reply),
+            Ok(FitnessRecord::RespiratoryRate(RespiratoryRateDay {
+                recorded_at: NOVEMBER_29_2026,
+                breaths_per_minute: vec![3, 4, 60, 61, 0, 14],
+            }))
+        );
     }
 
     #[test]

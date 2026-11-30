@@ -1,6 +1,6 @@
 ---
 title: ZH Apricot
-description: Syncs steps, distance, active energy, sleep, heart rate, resting heart rate, SpO2, stress, temperature and stored ECGs.
+description: Syncs steps, distance, active energy, sleep, heart rate, resting heart rate, SpO2, stress, temperature, respiratory rate and stored ECGs.
 type: reference
 ---
 
@@ -17,6 +17,7 @@ Found in many Noise watches. Brand names describe compatibility only.
 - SpO2
 - Stress
 - Temperature
+- Respiratory rate
 - Spot heart rate
 - Spot SpO2
 - Spot stress
@@ -40,6 +41,7 @@ It takes only `settings` and `saved_state`.
 - The resting heart rate covers the whole day of its record, because the watch gives no time for it. A rate of 0 means none.
 - The watch lists every record it keeps, so `history_days` is ignored.
 - Temperature arrives in hundredths of a degree and is rounded to tenths, as skin temperature.
+- Respiratory rate is one value per 5 minutes from local midnight, in breaths per minute as the watch sends them; values outside 4 to 60 are skipped.
 - HRV is not synced yet: its spacing is unsettled.
 - Each stored ECG comes as an [ECG recording](/concepts/ecg-recordings) of raw signed samples at 250 per second.
   The watch does not state their scale.
