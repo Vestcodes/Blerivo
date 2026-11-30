@@ -1,14 +1,15 @@
 use super::Error;
 use super::commands::{
-    bind_end_request, bind_start_request, check_init_request, decode_init_state,
-    qr_code_bind_start_request, set_time_command,
+    LIVE_HEART_RATE, bind_end_request, bind_start_request, check_init_request, decode_init_state,
+    decode_live_heart_rate, qr_code_bind_start_request, set_time_command,
 };
-use super::frame::{Frame, FrameAssembler};
+use super::frame::{Frame, FrameAssembler, decode_frame};
 use super::link::{Link, Reply};
 use super::sync::{HistorySync, Taken};
-use crate::readings::Sample;
+use crate::readings::{Measurement, Sample};
 use crate::session::{
-    Characteristic, Event, Progress, Request, SavedState, Session, SessionError, Uuid,
+    Characteristic, Clock, Event, LiveMeasurement, LiveSettings, Progress, Request, SavedState,
+    Session, SessionError, UnsupportedMeasurement, Uuid,
 };
 use crate::time::{LocalDateTime, UtcOffset};
 
@@ -21,6 +22,10 @@ const REMOTE_EVENTS: u16 = 0x8004;
 const TRANSPARENT_CHANNEL: Characteristic = on(COMMAND_SERVICE, 0x8005);
 const HEART_RATE_MEASUREMENT: Characteristic = on(Uuid::short(0x180D), 0x2A37);
 const OTA_CONTROL_POINT: Characteristic = on(Uuid::short(0x1530), 0x1531);
+/// The standard Heart Rate Measurement carries the live rate in byte 1; the flags in byte 0 are not read.
+const STANDARD_HEART_RATE_OFFSET: usize = 1;
+/// No watch reports a rate of 0 as a reading, and the facts give no range for the live frames.
+const NO_HEART_RATE: u8 = 0;
 /// 7006 takes the remote pair over from 6006 when it has 8003.
 const REMOTE_SERVICES: [Uuid; 2] = [NEWER_REMOTE_SERVICE, COMMAND_SERVICE];
 const SAVED_STATE_VERSION: u8 = 1;
@@ -62,12 +67,20 @@ pub struct SessionConfig {
     pub pairing: Pairing,
 }
 
-/// One Appscomm sync: subscribe, bind or check the bind, set the clock, then read the history.
+/// One Appscomm sync: subscribe, bind or check the bind, set the clock, then read the history, or listen for the
+/// live heart rate the watch sends until stopped.
 pub struct AppscommSession {
     config: SessionConfig,
+    purpose: Purpose,
     replies: FrameAssembler,
     step: Step,
     pairing: Pairing,
+}
+
+#[derive(Clone, Copy)]
+enum Purpose {
+    History,
+    Live(Clock),
 }
 
 /// The bind commands still to send after the one in flight.
@@ -79,6 +92,7 @@ enum Step {
     CheckingBind(Link),
     SettingClock(Link),
     Syncing(Link, HistorySync),
+    Streaming(Clock),
     Finished,
 }
 
@@ -88,15 +102,38 @@ impl AppscommSession {
     pub fn new(config: SessionConfig) -> Self {
         AppscommSession {
             config,
+            purpose: Purpose::History,
             replies: FrameAssembler::default(),
             step: Step::AwaitingServices,
             pairing: config.pairing,
         }
     }
 
+    /// Listens for the heart rate the watch sends on the standard service and on 8004; the facts name no start
+    /// or stop command for it.
+    pub fn live(config: SessionConfig, live: LiveSettings) -> Result<Self, UnsupportedMeasurement> {
+        match live.measurement {
+            LiveMeasurement::HeartRate => Ok(AppscommSession {
+                purpose: Purpose::Live(live.clock),
+                ..Self::new(config)
+            }),
+            unsupported => Err(UnsupportedMeasurement(unsupported)),
+        }
+    }
+
     fn advance(&mut self, step: Step, event: Event) -> Advance {
         match (step, event) {
             (Step::Finished, _) => Ok((Step::Finished, finished())),
+            (
+                Step::Streaming(clock),
+                Event::Notified {
+                    characteristic,
+                    value,
+                },
+            ) => Ok((
+                Step::Streaming(clock),
+                live_heart_rate(clock, characteristic, &value),
+            )),
             (Step::AwaitingServices, Event::Connected { characteristics }) => {
                 self.connect(&characteristics)
             }
@@ -155,9 +192,10 @@ impl AppscommSession {
             (Step::CheckingBind(link), Reply::Data(init_state)) => {
                 self.checked_bind(link, init_state)
             }
-            (Step::SettingClock(link), Reply::Acknowledged) => {
-                request_history(link, HistorySync::new(), Vec::new())
-            }
+            (Step::SettingClock(link), Reply::Acknowledged) => match self.purpose {
+                Purpose::History => request_history(link, HistorySync::new(), Vec::new()),
+                Purpose::Live(clock) => Ok((Step::Streaming(clock), Progress::default())),
+            },
             (Step::Syncing(link, history), reply) => take_history_reply(link, history, reply),
             (step, _) => unchanged(step),
         }
@@ -213,9 +251,37 @@ impl Step {
             | Step::CheckingBind(link)
             | Step::SettingClock(link)
             | Step::Syncing(link, _) => Some(link),
-            Step::AwaitingServices | Step::Finished => None,
+            Step::AwaitingServices | Step::Streaming(_) | Step::Finished => None,
         }
     }
+}
+
+/// A rate arrives on the standard service or as the e2 frame on 8004, dated when it is heard.
+fn live_heart_rate(clock: Clock, characteristic: Characteristic, value: &[u8]) -> Progress {
+    let beats_per_minute = match characteristic {
+        HEART_RATE_MEASUREMENT => value.get(STANDARD_HEART_RATE_OFFSET).copied(),
+        remote if remote.uuid == Uuid::short(REMOTE_EVENTS) => frame_heart_rate(value),
+        _ => None,
+    };
+    let now = clock();
+    let samples = beats_per_minute
+        .filter(|bpm| *bpm != NO_HEART_RATE)
+        .map(|bpm| Sample {
+            start: now,
+            end: now,
+            measurement: Measurement::HeartRate { bpm },
+        })
+        .into_iter()
+        .collect();
+    sampling(samples)
+}
+
+fn frame_heart_rate(value: &[u8]) -> Option<u8> {
+    let frame = decode_frame(value).ok()?;
+    if frame.command != LIVE_HEART_RATE {
+        return None;
+    }
+    decode_live_heart_rate(&frame.payload).ok()
 }
 
 fn take_history_reply(link: Link, mut history: HistorySync, reply: Reply) -> Advance {
@@ -863,6 +929,171 @@ mod tests {
                     measurement: Measurement::Sleep(SleepStage::Deep),
                 },
             ])
+        );
+    }
+
+    const CLOCK_ACKED: [u8; 8] = [0x6F, 0x01, 0x81, 0x02, 0x00, 0x04, 0x00, 0x8F];
+    const LIVE_RATE_FRAME: [u8; 7] = [0x6F, 0xE2, 0x80, 0x01, 0x00, 0x48, 0x8F];
+    const BATTERY_FRAME: [u8; 7] = [0x6F, 0x08, 0x80, 0x01, 0x00, 0x57, 0x8F];
+    const ZERO_RATE_FRAME: [u8; 7] = [0x6F, 0xE2, 0x80, 0x01, 0x00, 0x00, 0x8F];
+    const SESSION_NOW: UnixSeconds = UnixSeconds(1_796_000_000);
+
+    fn session_clock() -> UnixSeconds {
+        SESSION_NOW
+    }
+
+    fn live_settings(measurement: LiveMeasurement) -> LiveSettings {
+        LiveSettings {
+            measurement,
+            clock: session_clock,
+        }
+    }
+
+    fn live_session() -> AppscommSession {
+        AppscommSession::live(BOUND_WATCH, live_settings(LiveMeasurement::HeartRate))
+            .expect("heart rate streams")
+    }
+
+    /// A live session of a bound watch whose bind check and clock are done.
+    fn listening_session() -> AppscommSession {
+        let mut session = live_session();
+        let _ = session.handle(Event::Connected {
+            characteristics: vec![COMMANDS, REPLIES, REMOTE_WRITES_6006, REMOTE_EVENTS_6006],
+        });
+        let _ = session.handle(notified(&INITIALISED));
+        let _ = session.handle(notified(&CLOCK_ACKED));
+        session
+    }
+
+    fn heard(
+        session: &mut AppscommSession,
+        characteristic: Characteristic,
+        value: &[u8],
+    ) -> Vec<Sample> {
+        session
+            .handle(Event::Notified {
+                characteristic,
+                value: value.to_vec(),
+            })
+            .map(|progress| progress.samples)
+            .unwrap_or_default()
+    }
+
+    fn live_heart_rate_now(bpm: u8) -> Sample {
+        Sample {
+            start: SESSION_NOW,
+            end: SESSION_NOW,
+            measurement: Measurement::HeartRate { bpm },
+        }
+    }
+
+    #[test]
+    fn dates_a_standard_heart_rate_by_the_clock() {
+        let mut session = listening_session();
+
+        assert_eq!(
+            heard(&mut session, HEART_RATE_MEASUREMENT, &[0x00, 72]),
+            vec![live_heart_rate_now(72)]
+        );
+    }
+
+    #[test]
+    fn dates_the_e2_frame_on_8004_by_the_clock() {
+        let mut session = listening_session();
+
+        assert_eq!(
+            heard(&mut session, REMOTE_EVENTS_6006, &LIVE_RATE_FRAME),
+            vec![live_heart_rate_now(72)]
+        );
+    }
+
+    #[test]
+    fn skips_a_standard_rate_of_zero() {
+        let mut session = listening_session();
+
+        assert_eq!(
+            heard(&mut session, HEART_RATE_MEASUREMENT, &[0x00, 0]),
+            Vec::new()
+        );
+    }
+
+    #[test]
+    fn skips_an_e2_frame_with_a_rate_of_zero() {
+        let mut session = listening_session();
+
+        assert_eq!(
+            heard(&mut session, REMOTE_EVENTS_6006, &ZERO_RATE_FRAME),
+            Vec::new()
+        );
+    }
+
+    #[test]
+    fn skips_a_frame_on_8004_that_is_not_the_live_rate() {
+        let mut session = listening_session();
+
+        assert_eq!(
+            heard(&mut session, REMOTE_EVENTS_6006, &BATTERY_FRAME),
+            Vec::new()
+        );
+    }
+
+    #[test]
+    fn skips_a_standard_notification_without_a_rate_byte() {
+        let mut session = listening_session();
+
+        assert_eq!(
+            heard(&mut session, HEART_RATE_MEASUREMENT, &[0x00]),
+            Vec::new()
+        );
+    }
+
+    #[test]
+    fn hears_no_rate_before_the_clock_is_set() {
+        let mut session = live_session();
+        let _ = session.handle(Event::Connected {
+            characteristics: vec![COMMANDS, REPLIES, REMOTE_EVENTS_6006],
+        });
+
+        assert_eq!(
+            heard(&mut session, HEART_RATE_MEASUREMENT, &[0x00, 72]),
+            Vec::new()
+        );
+    }
+
+    #[test]
+    fn reads_no_history_once_the_live_clock_is_set() {
+        let mut session = live_session();
+        let _ = session.handle(Event::Connected {
+            characteristics: vec![COMMANDS, REPLIES],
+        });
+        let _ = session.handle(notified(&INITIALISED));
+
+        assert_eq!(requests_after(&mut session, &CLOCK_ACKED), Some(Vec::new()));
+    }
+
+    #[test]
+    fn keeps_listening_until_stopped() {
+        let mut session = listening_session();
+        let _ = heard(&mut session, HEART_RATE_MEASUREMENT, &[0x00, 72]);
+
+        assert_eq!(
+            session
+                .handle(notified(&[0x01]))
+                .map(|progress| progress.finished)
+                .ok(),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn refuses_a_live_measurement_the_facts_do_not_stream() {
+        assert_eq!(
+            AppscommSession::live(
+                BOUND_WATCH,
+                live_settings(LiveMeasurement::OxygenSaturation)
+            )
+            .err(),
+            Some(UnsupportedMeasurement(LiveMeasurement::OxygenSaturation))
         );
     }
 }

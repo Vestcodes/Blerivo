@@ -464,7 +464,6 @@ impl WatchSession {
         settings: SyncSettings,
         saved_state: Option<Vec<u8>>,
     ) -> Result<Self, SessionError> {
-        settings.require_history()?;
         let pairing = read_saved_state(saved_state, appscomm::Pairing::from_saved_state)?
             .unwrap_or(appscomm::Pairing::Unbound);
         let config = appscomm::SessionConfig {
@@ -472,7 +471,10 @@ impl WatchSession {
             offset: settings.offset(),
             pairing,
         };
-        Ok(Self::driving(appscomm::AppscommSession::new(config)))
+        Ok(Self::driving(match settings.live() {
+            None => appscomm::AppscommSession::new(config),
+            Some(live) => appscomm::AppscommSession::live(config, live)?,
+        }))
     }
 
     /// `user_id` is the app's user id, which the watch keeps once bound.

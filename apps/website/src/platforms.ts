@@ -119,7 +119,7 @@ export const platforms: Platform[] = [
     name: 'Appscomm',
     foundIn: 'Noise’s Hybrid, ColorFit Nav and ColorFit Vision watches',
     syncs: ['Steps', 'Distance', 'Active energy', 'Sleep', 'Heart rate', 'SpO2', 'Stress'],
-    streams: [],
+    streams: ['Heart rate'],
   },
   {
     name: 'Creek',
