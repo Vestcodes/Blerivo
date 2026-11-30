@@ -6,6 +6,8 @@ use crate::time::{LocalDateTime, UtcOffset};
 
 const SET_TIME_KEY: u8 = 0x01;
 const GET_BASIC_PARAMETERS_KEY: u8 = 0x59;
+/// The key of the measure commands, which the watch repeats in its answer to them.
+pub(super) const MEASURE_KEY: u8 = 0x19;
 const SET_TIME_ZONE_KEY: u8 = 0x69;
 const BIND_KEY: u8 = 0x6C;
 const BIND_REQUEST: u8 = 0x00;
@@ -49,6 +51,15 @@ pub fn set_time_zone_command(offset: UtcOffset) -> Result<Vec<u8>, Error> {
         SET_TIME_ZONE_KEY,
         &quarter_hours.to_be_bytes(),
     ))
+}
+
+/// Starts an on-demand heart-rate measurement; the result arrives as a one-key measurement report.
+pub(super) fn measure_start_command() -> Vec<u8> {
+    request_frame(MEASURE_KEY, &[YES])
+}
+
+pub(super) fn measure_stop_command() -> Vec<u8> {
+    request_frame(MEASURE_KEY, &[NO])
 }
 
 /// The watch acknowledges a phone command; the vendor app documents no `status` meanings.
