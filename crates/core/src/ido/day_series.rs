@@ -25,6 +25,7 @@ const RESTING_HEART_RATE_OFFSET: usize = 9;
 const ZONES_OFFSET: usize = 10;
 const ZONE_LENGTH: usize = 3;
 const ZONE_COUNT: usize = 5;
+const LOWEST_SPO2_PERCENT: u8 = 60;
 const LOWEST_STRESS_SCORE: u8 = 1;
 const HIGHEST_STRESS_SCORE: u8 = 100;
 const HRV_MILLISECONDS: RangeInclusive<u8> = 1..=200;
@@ -112,10 +113,10 @@ pub fn decode_spo2_day(record: &[u8]) -> Result<DaySeries, Error> {
     day_series(record, &SPO2_LAYOUT)
 }
 
-/// An SpO2 day as one instant reading per item; offsets count minutes.
+/// An SpO2 day as one instant reading per item; offsets count minutes, and the vendor app keeps only 60 % and up.
 pub fn spo2_samples(day: &DaySeries, offset: UtcOffset) -> Result<Vec<Sample>, InstantOutOfRange> {
     minute_samples(day, offset, |percent| {
-        Some(Measurement::OxygenSaturation { percent })
+        (percent >= LOWEST_SPO2_PERCENT).then_some(Measurement::OxygenSaturation { percent })
     })
 }
 
@@ -368,6 +369,23 @@ mod tests {
             Ok(vec![
                 reading(1_795_908_600, Measurement::OxygenSaturation { percent: 97 }),
                 reading(1_795_924_200, Measurement::OxygenSaturation { percent: 98 }),
+            ])
+        );
+    }
+
+    #[test]
+    fn keeps_spo2_readings_from_60_percent() {
+        let day = DaySeries {
+            date: date(),
+            start_minute: 300,
+            items: items(&[(0, 97), (5, 59), (5, 60), (5, 0)]),
+        };
+
+        assert_eq!(
+            spo2_samples(&day, INDIA),
+            Ok(vec![
+                reading(1_795_908_600, Measurement::OxygenSaturation { percent: 97 }),
+                reading(1_795_909_200, Measurement::OxygenSaturation { percent: 60 }),
             ])
         );
     }
