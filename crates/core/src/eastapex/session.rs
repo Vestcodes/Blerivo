@@ -222,14 +222,14 @@ impl EastApexSession {
     }
 
     fn take_event(&mut self, step: Step, frame: &Frame) -> Advance {
-        if let Step::Streaming(stream) = step {
-            if let Some(sample) = stream.channel.sample(frame, (stream.clock)())? {
-                let progress = Progress {
-                    samples: vec![sample],
-                    ..Progress::default()
-                };
-                return Ok((step, progress));
-            }
+        if let Step::Streaming(stream) = step
+            && let Some(sample) = stream.channel.sample(frame, (stream.clock)())?
+        {
+            let progress = Progress {
+                samples: vec![sample],
+                ..Progress::default()
+            };
+            return Ok((step, progress));
         }
         match (decode_event(frame)?, step) {
             (WatchEvent::MtuReported(piece_size), step) => {
