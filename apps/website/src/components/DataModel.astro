@@ -3,10 +3,11 @@ import { links } from '../links';
 import Icon, { type IconName } from './Icon.astro';
 import SectionHead from './SectionHead.astro';
 
-const measurements: { icon: IconName; name: string; unit: string }[] = [
+const readingTypes: { icon: IconName; name: string; unit: string }[] = [
   { icon: 'steps', name: 'Steps', unit: 'count' },
   { icon: 'distance', name: 'Distance', unit: 'metres' },
   { icon: 'flame', name: 'Active energy', unit: 'joules' },
+  { icon: 'energyBurned', name: 'Energy burned', unit: 'joules · kind unstated' },
   { icon: 'heart', name: 'Heart rate', unit: 'bpm' },
   { icon: 'restingHeart', name: 'Resting heart rate', unit: 'bpm' },
   { icon: 'heartVariability', name: 'Heart-rate variability', unit: 'ms' },
@@ -16,6 +17,7 @@ const measurements: { icon: IconName; name: string; unit: string }[] = [
   { icon: 'thermometer', name: 'Skin temperature', unit: '0.1 °C' },
   { icon: 'bolt', name: 'Stress', unit: 'score 1–100' },
   { icon: 'moon', name: 'Sleep stage', unit: 'awake · light · deep · REM' },
+  { icon: 'ecg', name: 'ECG recording', unit: 'raw waveform · sample rate' },
 ];
 ---
 
@@ -30,25 +32,16 @@ const measurements: { icon: IconName; name: string; unit: string }[] = [
     />
     <ul class="tiles">
       {
-        measurements.map((measurement) => (
+        readingTypes.map((readingType) => (
           <li>
             <span class="icon-tile">
-              <Icon name={measurement.icon} />
+              <Icon name={readingType.icon} />
             </span>
-            <span class="name">{measurement.name}</span>
-            <span class="caption">{measurement.unit}</span>
+            <span class="name">{readingType.name}</span>
+            <span class="caption">{readingType.unit}</span>
           </li>
         ))
       }
-      <li class="recording">
-        <span class="icon-tile">
-          <Icon name="ecg" />
-        </span>
-        <span>
-          <span class="name">ECG recording</span>
-          <span class="caption">raw waveform · sample rate</span>
-        </span>
-      </li>
     </ul>
   </div>
 </section>
@@ -90,28 +83,9 @@ const measurements: { icon: IconName; name: string; unit: string }[] = [
     text-wrap: balance;
   }
 
-  .recording {
-    grid-column: 1 / -1;
-    flex-direction: row;
-    justify-content: center;
-    gap: 1rem;
-    text-align: left;
-  }
-
-  .recording .name,
-  .recording .caption {
-    display: block;
-  }
-
-  @media (width >= 40rem) {
-    .tiles {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-  }
-
   @media (width >= 64rem) {
     .tiles {
-      grid-template-columns: repeat(6, minmax(0, 1fr));
+      grid-template-columns: repeat(7, minmax(0, 1fr));
     }
 
     li {
