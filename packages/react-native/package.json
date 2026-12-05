@@ -7,7 +7,7 @@
   "homepage": "https://blerivo.xyz",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Vestcodes/Blerivo.git"
+    "url": "git+https://github.com/Vestcodes/blerivo.git"
   },
   "main": "src/index.tsx",
   "scripts": {
