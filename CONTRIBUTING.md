@@ -5,7 +5,12 @@ Thanks for helping. This guide covers setup, the checks every change must pass, 
 ## Setup
 
 You need Node.js 24, pnpm (through `corepack enable`) and Rust through [rustup](https://rustup.rs). The Rust
-version is pinned in `rust-toolchain.toml`, and rustup installs it on first use.
+version is pinned in `rust-toolchain.toml`, and rustup installs it on first use. The React Native web build also
+needs the `wasm-bindgen` command at the version `Cargo.lock` names:
+
+```bash
+cargo install wasm-bindgen-cli --locked --version "$(cargo pkgid wasm-bindgen | cut -d@ -f2)"
+```
 
 ```bash
 pnpm install
@@ -21,7 +26,7 @@ pnpm run ci
 | `crates/core` | `blerivo-core`: pure protocol codecs in Rust, bytes in and typed records out |
 | `crates/ffi` | `blerivo-ffi`: Kotlin and Swift bindings for the core, generated with UniFFI into `crates/ffi/dist` |
 | `packages/flutter` | `blerivo`: the Flutter plugin, bindings generated with flutter_rust_bridge from `rust/src/api` |
-| `packages/react-native` | `react-native-blerivo`: the React Native turbo module, bindings generated with uniffi-bindgen-react-native |
+| `packages/react-native` | `react-native-blerivo`: the React Native turbo module, with a WebAssembly build for the web, bindings generated with uniffi-bindgen-react-native |
 | `apps/server` | `@blerivo/server`: the NestJS API |
 | `apps/website` | `@blerivo/website`: the Astro website |
 

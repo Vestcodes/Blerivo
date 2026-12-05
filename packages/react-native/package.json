@@ -10,6 +10,8 @@
     "url": "git+https://github.com/Vestcodes/blerivo.git"
   },
   "main": "src/index.tsx",
+  "react-native": "src/index.tsx",
+  "browser": "src/index.web.ts",
   "scripts": {
     "generate": "./generate.sh",
     "lint": "./generate.sh && git diff --exit-code -- .",
@@ -25,6 +27,7 @@
   },
   "dependencies": {
     "@ubjs/core": "0.31.0-8",
+    "@ubjs/wasm": "0.31.0-8",
     "uniffi-bindgen-react-native": "0.31.0-8"
   },
   "peerDependencies": {

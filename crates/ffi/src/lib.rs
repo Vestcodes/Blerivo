@@ -2,6 +2,9 @@
 
 uniffi::setup_scaffolding!();
 
+#[cfg(target_arch = "wasm32")]
+extern crate uniffi_runtime_wasm as _;
+
 pub mod aggregate;
 pub mod drivers;
 pub mod identify;

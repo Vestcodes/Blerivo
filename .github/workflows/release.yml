@@ -58,9 +58,34 @@ jobs:
           path: packages/react-native/android/src/main/jniLibs
           if-no-files-found: error
 
+  web:
+    name: WebAssembly module
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Install the pinned Rust toolchain and its WebAssembly target
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install the wasm-bindgen the lockfile names
+        run: cargo install wasm-bindgen-cli --locked --version "$(cargo pkgid wasm-bindgen | cut -d@ -f2)"
+      - run: pnpm install --frozen-lockfile
+      - name: Build the module and its bindings
+        working-directory: packages/react-native
+        run: pnpm exec ubrn build wasm2 --config ubrn.config.yaml --release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web
+          path: packages/react-native/src/generated/web
+          if-no-files-found: error
+
   package:
     name: npm package
-    needs: [ios, android]
+    needs: [ios, android, web]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,6 +97,10 @@ jobs:
         with:
           name: android
           path: packages/react-native/android/src/main/jniLibs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web
+          path: packages/react-native/src/generated/web
       - name: Pack the npm tarball
         working-directory: packages/react-native
         run: npm pack
