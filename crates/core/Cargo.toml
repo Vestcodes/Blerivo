@@ -1,11 +1,11 @@
 [package]
 name = "blerivo-core"
-version = "0.0.0"
+version = "0.1.0-dev.1"
 description = "Wearable protocol codecs for Blerivo"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
+exclude = ["package.json", "turbo.json"]
 
 [dependencies]
 aes = "0.9.4"
