@@ -164,7 +164,7 @@ jobs:
         with:
           name: npm-package
       - name: Publish unless npm has this version, with prereleases on the dev dist-tag
-        # OIDC trusted publishing first; NPM_TOKEN only bootstraps the package's first version.
+        # Authenticates through npm trusted publishing (OIDC), so no token is stored.
         run: |
           version="${GITHUB_REF_NAME#v}"
           if [ -n "$(npm view "react-native-blerivo@$version" version 2>/dev/null)" ]; then
@@ -174,4 +174,3 @@ jobs:
           fi
         env:
           DIST_TAG: ${{ contains(github.ref_name, '-') && 'dev' || 'latest' }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
