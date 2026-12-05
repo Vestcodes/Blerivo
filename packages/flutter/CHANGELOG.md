@@ -1,3 +1,7 @@
+## 0.1.0-dev.3
+
+- No API changes; the first release published entirely from CI.
+
 ## 0.1.0-dev.2
 
 - No API changes; the first release published from CI.
