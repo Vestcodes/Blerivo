@@ -21,7 +21,16 @@ updates:
       # Node types follow the Node 24 runtime in .nvmrc.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # The RN bindgen moves with uniffi; bump both by hand together.
+      - dependency-name: "uniffi-bindgen-react-native"
+        versions: [">= 0.32"]
+      - dependency-name: "@ubjs/core"
+        versions: [">= 0.32"]
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # uniffi-bindgen-react-native 0.31 cannot read newer uniffi metadata.
+      - dependency-name: uniffi
+        versions: [">= 0.32"]
