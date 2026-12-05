@@ -6,7 +6,7 @@
 import nativeModule from "./blerivo-ffi";
 import { type UniffiRustFutureContinuationCallback, type UniffiForeignFutureDroppedCallback, type UniffiForeignFutureDroppedCallbackStruct,
 } from "./blerivo-ffi";
-import { type FfiConverter, type UniffiByteArray, type UniffiGcObject, type UniffiHandle, type UniffiObjectFactory, AbstractFfiConverterByteArray, Cursor, FfiConverterArray, FfiConverterArrayBuffer, FfiConverterBool, FfiConverterInt16, FfiConverterInt32, FfiConverterObject, FfiConverterOptional, FfiConverterUInt16, FfiConverterUInt32, FfiConverterUInt8, RustBuffer, UniffiAbstractObject, UniffiEnum, UniffiError, UniffiInternalError, UniffiRustCaller, destructorGuardSymbol, pointerLiteralSymbol, uniffiCreateFfiConverterString, uniffiCreateRecord, uniffiTypeNameSymbol, variantOrdinalSymbol,
+import { type Cursor as UniffiCursor, type FfiConverter, type UniffiByteArray, type UniffiGcObject, type UniffiHandle, type UniffiObjectFactory, AbstractFfiConverterByteArray, FfiConverterArray, FfiConverterArrayBuffer, FfiConverterBool, FfiConverterInt16, FfiConverterInt32, FfiConverterObject, FfiConverterOptional, FfiConverterUInt16, FfiConverterUInt32, FfiConverterUInt8, RustBuffer, UniffiAbstractObject, UniffiEnum, UniffiError, UniffiInternalError, UniffiRustCaller, destructorGuardSymbol, pointerLiteralSymbol, uniffiCreateFfiConverterString, uniffiCreateRecord, uniffiTypeNameSymbol, variantOrdinalSymbol,
 } from "@ubjs/core";
 const uniffiCaller = new UniffiRustCaller(() => ({ code: 0 }));
 
@@ -137,13 +137,13 @@ export const Characteristic = (() => {
 const FfiConverterTypeCharacteristic = (() => {
     type TypeName = Characteristic;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             return {
                 service: FfiConverterString.readFromCursor(c), 
                 uuid: FfiConverterString.readFromCursor(c)
             };
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             FfiConverterString.writeIntoCursor(value.service, c);
             FfiConverterString.writeIntoCursor(value.uuid, c);
         }
@@ -183,13 +183,13 @@ export const MicrovoltsPerUnit = (() => {
 const FfiConverterTypeMicrovoltsPerUnit = (() => {
     type TypeName = MicrovoltsPerUnit;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             return {
                 microvolts: FfiConverterUInt32.readFromCursor(c), 
                 units: FfiConverterUInt32.readFromCursor(c)
             };
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             FfiConverterUInt32.writeIntoCursor(value.microvolts, c);
             FfiConverterUInt32.writeIntoCursor(value.units, c);
         }
@@ -237,7 +237,7 @@ export const EcgRecording = (() => {
 const FfiConverterTypeEcgRecording = (() => {
     type TypeName = EcgRecording;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             return {
                 startUnixSeconds: FfiConverterUInt32.readFromCursor(c), 
                 sampleRateHz: FfiConverterUInt16.readFromCursor(c), 
@@ -245,7 +245,7 @@ const FfiConverterTypeEcgRecording = (() => {
                 microvoltsPerUnit: FfiConverterOptionalTypeMicrovoltsPerUnit.readFromCursor(c)
             };
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             FfiConverterUInt32.writeIntoCursor(value.startUnixSeconds, c);
             FfiConverterUInt16.writeIntoCursor(value.sampleRateHz, c);
             FfiConverterSequenceInt32.writeIntoCursor(value.rawSamples, c);
@@ -293,7 +293,7 @@ export const LocalDateTime = (() => {
 const FfiConverterTypeLocalDateTime = (() => {
     type TypeName = LocalDateTime;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             return {
                 year: FfiConverterUInt16.readFromCursor(c), 
                 month: FfiConverterUInt8.readFromCursor(c), 
@@ -303,7 +303,7 @@ const FfiConverterTypeLocalDateTime = (() => {
                 second: FfiConverterUInt8.readFromCursor(c)
             };
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             FfiConverterUInt16.writeIntoCursor(value.year, c);
             FfiConverterUInt8.writeIntoCursor(value.month, c);
             FfiConverterUInt8.writeIntoCursor(value.day, c);
@@ -484,7 +484,7 @@ export type SleepStage = InstanceType<
 const FfiConverterTypeSleepStage = (() => {
     type TypeName = SleepStage;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             switch (c.readI32()) {
                 case 1: return new SleepStage.Awake();
                 case 2: return new SleepStage.Light();
@@ -494,7 +494,7 @@ const FfiConverterTypeSleepStage = (() => {
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             switch (value.tag) {
                 case SleepStage_Tags.Awake: {
                     c.writeI32(1);
@@ -1027,7 +1027,7 @@ export type Measurement = InstanceType<
 const FfiConverterTypeMeasurement = (() => {
     type TypeName = Measurement;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             switch (c.readI32()) {
                 case 1: return new Measurement.StepCount({steps: FfiConverterUInt32.readFromCursor(c) });
                 case 2: return new Measurement.HeartRate({bpm: FfiConverterUInt8.readFromCursor(c) });
@@ -1045,7 +1045,7 @@ const FfiConverterTypeMeasurement = (() => {
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             switch (value.tag) {
                 case Measurement_Tags.StepCount: {
                     c.writeI32(1);
@@ -1247,14 +1247,14 @@ export const Sample = (() => {
 const FfiConverterTypeSample = (() => {
     type TypeName = Sample;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             return {
                 startUnixSeconds: FfiConverterUInt32.readFromCursor(c), 
                 endUnixSeconds: FfiConverterUInt32.readFromCursor(c), 
                 measurement: FfiConverterTypeMeasurement.readFromCursor(c)
             };
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             FfiConverterUInt32.writeIntoCursor(value.startUnixSeconds, c);
             FfiConverterUInt32.writeIntoCursor(value.endUnixSeconds, c);
             FfiConverterTypeMeasurement.writeIntoCursor(value.measurement, c);
@@ -1293,13 +1293,13 @@ export const MergedSample = (() => {
 const FfiConverterTypeMergedSample = (() => {
     type TypeName = MergedSample;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             return {
                 source: FfiConverterString.readFromCursor(c), 
                 sample: FfiConverterTypeSample.readFromCursor(c)
             };
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             FfiConverterString.writeIntoCursor(value.source, c);
             FfiConverterTypeSample.writeIntoCursor(value.sample, c);
         }
@@ -1346,14 +1346,14 @@ export const NoiseWearTimeZone = (() => {
 const FfiConverterTypeNoiseWearTimeZone = (() => {
     type TypeName = NoiseWearTimeZone;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             return {
                 id: FfiConverterString.readFromCursor(c), 
                 offsetSeconds: FfiConverterInt32.readFromCursor(c), 
                 dstSavingsSeconds: FfiConverterUInt32.readFromCursor(c)
             };
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             FfiConverterString.writeIntoCursor(value.id, c);
             FfiConverterInt32.writeIntoCursor(value.offsetSeconds, c);
             FfiConverterUInt32.writeIntoCursor(value.dstSavingsSeconds, c);
@@ -1604,7 +1604,7 @@ export type Request = InstanceType<
 const FfiConverterTypeRequest = (() => {
     type TypeName = Request;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             switch (c.readI32()) {
                 case 1: return new Request.Subscribe({characteristic: FfiConverterTypeCharacteristic.readFromCursor(c) });
                 case 2: return new Request.Read({characteristic: FfiConverterTypeCharacteristic.readFromCursor(c) });
@@ -1615,7 +1615,7 @@ const FfiConverterTypeRequest = (() => {
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             switch (value.tag) {
                 case Request_Tags.Subscribe: {
                     c.writeI32(1);
@@ -1735,7 +1735,7 @@ export const Progress = (() => {
 const FfiConverterTypeProgress = (() => {
     type TypeName = Progress;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             return {
                 requests: FfiConverterSequenceTypeRequest.readFromCursor(c), 
                 samples: FfiConverterSequenceTypeSample.readFromCursor(c), 
@@ -1743,7 +1743,7 @@ const FfiConverterTypeProgress = (() => {
                 finished: FfiConverterBool.readFromCursor(c)
             };
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             FfiConverterSequenceTypeRequest.writeIntoCursor(value.requests, c);
             FfiConverterSequenceTypeSample.writeIntoCursor(value.samples, c);
             FfiConverterSequenceTypeEcgRecording.writeIntoCursor(value.ecgRecordings, c);
@@ -1793,13 +1793,13 @@ export const RyeexTimeZone = (() => {
 const FfiConverterTypeRyeexTimeZone = (() => {
     type TypeName = RyeexTimeZone;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             return {
                 id: FfiConverterString.readFromCursor(c), 
                 daylightSaving: FfiConverterBool.readFromCursor(c)
             };
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             FfiConverterString.writeIntoCursor(value.id, c);
             FfiConverterBool.writeIntoCursor(value.daylightSaving, c);
         }
@@ -1839,13 +1839,13 @@ export const ServiceData = (() => {
 const FfiConverterTypeServiceData = (() => {
     type TypeName = ServiceData;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             return {
                 uuid: FfiConverterUInt16.readFromCursor(c), 
                 data: FfiConverterArrayBuffer.readFromCursor(c)
             };
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             FfiConverterUInt16.writeIntoCursor(value.uuid, c);
             FfiConverterArrayBuffer.writeIntoCursor(value.data, c);
         }
@@ -1885,13 +1885,13 @@ export const SourceSamples = (() => {
 const FfiConverterTypeSourceSamples = (() => {
     type TypeName = SourceSamples;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             return {
                 source: FfiConverterString.readFromCursor(c), 
                 samples: FfiConverterSequenceTypeSample.readFromCursor(c)
             };
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             FfiConverterString.writeIntoCursor(value.source, c);
             FfiConverterSequenceTypeSample.writeIntoCursor(value.samples, c);
         }
@@ -1924,7 +1924,7 @@ export enum LiveMeasurement {
 const FfiConverterTypeLiveMeasurement = (() => {
     type TypeName = LiveMeasurement;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             switch (c.readI32()) {
                 case 1: return LiveMeasurement.HeartRate;
                 case 2: return LiveMeasurement.OxygenSaturation;
@@ -1937,7 +1937,7 @@ const FfiConverterTypeLiveMeasurement = (() => {
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             switch (value) {
                 case LiveMeasurement.HeartRate: return c.writeI32(1);
                 case LiveMeasurement.OxygenSaturation: return c.writeI32(2);
@@ -1995,7 +1995,7 @@ export const SyncSettings = (() => {
 const FfiConverterTypeSyncSettings = (() => {
     type TypeName = SyncSettings;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             return {
                 now: FfiConverterTypeLocalDateTime.readFromCursor(c), 
                 utcOffsetMinutes: FfiConverterInt16.readFromCursor(c), 
@@ -2003,7 +2003,7 @@ const FfiConverterTypeSyncSettings = (() => {
                 liveMeasurement: FfiConverterOptionalTypeLiveMeasurement.readFromCursor(c)
             };
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             FfiConverterTypeLocalDateTime.writeIntoCursor(value.now, c);
             FfiConverterInt16.writeIntoCursor(value.utcOffsetMinutes, c);
             FfiConverterUInt8.writeIntoCursor(value.historyDays, c);
@@ -2277,7 +2277,7 @@ export type Event = InstanceType<
 const FfiConverterTypeEvent = (() => {
     type TypeName = Event;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             switch (c.readI32()) {
                 case 1: return new Event.Connected({characteristics: FfiConverterSequenceTypeCharacteristic.readFromCursor(c) });
                 case 2: return new Event.Subscribed({characteristic: FfiConverterTypeCharacteristic.readFromCursor(c) });
@@ -2289,7 +2289,7 @@ const FfiConverterTypeEvent = (() => {
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             switch (value.tag) {
                 case Event_Tags.Connected: {
                     c.writeI32(1);
@@ -2404,14 +2404,14 @@ export enum FitCloudAuth {
 const FfiConverterTypeFitCloudAuth = (() => {
     type TypeName = FitCloudAuth;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             switch (c.readI32()) {
                 case 1: return FitCloudAuth.Bind;
                 case 2: return FitCloudAuth.Login;
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             switch (value) {
                 case FitCloudAuth.Bind: return c.writeI32(1);
                 case FitCloudAuth.Login: return c.writeI32(2);
@@ -2432,14 +2432,14 @@ export enum HourFormat {
 const FfiConverterTypeHourFormat = (() => {
     type TypeName = HourFormat;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             switch (c.readI32()) {
                 case 1: return HourFormat.TwelveHour;
                 case 2: return HourFormat.TwentyFourHour;
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             switch (value) {
                 case HourFormat.TwelveHour: return c.writeI32(1);
                 case HourFormat.TwentyFourHour: return c.writeI32(2);
@@ -2469,7 +2469,7 @@ export enum KahaHistory {
 const FfiConverterTypeKahaHistory = (() => {
     type TypeName = KahaHistory;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             switch (c.readI32()) {
                 case 1: return KahaHistory.Steps;
                 case 2: return KahaHistory.Sleep;
@@ -2482,7 +2482,7 @@ const FfiConverterTypeKahaHistory = (() => {
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             switch (value) {
                 case KahaHistory.Steps: return c.writeI32(1);
                 case KahaHistory.Sleep: return c.writeI32(2);
@@ -2512,14 +2512,14 @@ export enum KahaPhoneTypeCommand {
 const FfiConverterTypeKahaPhoneTypeCommand = (() => {
     type TypeName = KahaPhoneTypeCommand;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             switch (c.readI32()) {
                 case 1: return KahaPhoneTypeCommand.Supported;
                 case 2: return KahaPhoneTypeCommand.Unsupported;
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             switch (value) {
                 case KahaPhoneTypeCommand.Supported: return c.writeI32(1);
                 case KahaPhoneTypeCommand.Unsupported: return c.writeI32(2);
@@ -2596,13 +2596,13 @@ export type MergeError = InstanceType<
 const FfiConverterTypeMergeError = (() => {
     type TypeName = MergeError;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             switch (c.readI32()) {
                 case 1: return new MergeError.ReversedSample({source: FfiConverterString.readFromCursor(c), startUnixSeconds: FfiConverterUInt32.readFromCursor(c), endUnixSeconds: FfiConverterUInt32.readFromCursor(c) });
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             switch (value.tag) {
                 case MergeError_Tags.ReversedSample: {
                     c.writeI32(1);
@@ -2645,14 +2645,14 @@ export enum MoyoungEcgFrontEnd {
 const FfiConverterTypeMoyoungEcgFrontEnd = (() => {
     type TypeName = MoyoungEcgFrontEnd;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             switch (c.readI32()) {
                 case 1: return MoyoungEcgFrontEnd.Tyhx;
                 case 2: return MoyoungEcgFrontEnd.Ti;
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             switch (value) {
                 case MoyoungEcgFrontEnd.Tyhx: return c.writeI32(1);
                 case MoyoungEcgFrontEnd.Ti: return c.writeI32(2);
@@ -2674,7 +2674,7 @@ export enum Protocol {
 const FfiConverterTypeProtocol = (() => {
     type TypeName = Protocol;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             switch (c.readI32()) {
                 case 1: return Protocol.MoyoungV2;
                 case 2: return Protocol.ZhApricot;
@@ -2682,7 +2682,7 @@ const FfiConverterTypeProtocol = (() => {
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             switch (value) {
                 case Protocol.MoyoungV2: return c.writeI32(1);
                 case Protocol.ZhApricot: return c.writeI32(2);
@@ -2985,7 +2985,7 @@ export type SessionError = InstanceType<
 const FfiConverterTypeSessionError = (() => {
     type TypeName = SessionError;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             switch (c.readI32()) {
                 case 1: return new SessionError.InvalidUuid({value: FfiConverterString.readFromCursor(c) });
                 case 2: return new SessionError.Watch({message: FfiConverterString.readFromCursor(c) });
@@ -2997,7 +2997,7 @@ const FfiConverterTypeSessionError = (() => {
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             switch (value.tag) {
                 case SessionError_Tags.InvalidUuid: {
                     c.writeI32(1);
@@ -3199,7 +3199,7 @@ export type WiiteerDeviceType = InstanceType<
 const FfiConverterTypeWiiteerDeviceType = (() => {
     type TypeName = WiiteerDeviceType;
     class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-        readFromCursor(c: Cursor): TypeName {
+        readFromCursor(c: UniffiCursor): TypeName {
             switch (c.readI32()) {
                 case 1: return new WiiteerDeviceType.C16();
                 case 2: return new WiiteerDeviceType.N02();
@@ -3207,7 +3207,7 @@ const FfiConverterTypeWiiteerDeviceType = (() => {
                 default: throw new UniffiInternalError.UnexpectedEnumCase();
             }
         }
-        writeIntoCursor(value: TypeName, c: Cursor): void {
+        writeIntoCursor(value: TypeName, c: UniffiCursor): void {
             switch (value.tag) {
                 case WiiteerDeviceType_Tags.C16: {
                     c.writeI32(1);
