@@ -1,3 +1,7 @@
+## 0.1.0-dev.4
+
+- No API changes; React Native gains a WebAssembly build for the web.
+
 ## 0.1.0-dev.3
 
 - No API changes; the first release published entirely from CI.
