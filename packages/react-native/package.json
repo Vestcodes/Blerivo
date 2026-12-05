@@ -1,9 +1,10 @@
 {
   "name": "react-native-blerivo",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0-dev.1",
   "description": "Open wearable connectivity for React Native, backed by the Blerivo Rust core",
   "license": "Apache-2.0",
+  "author": "Vestcodes",
+  "homepage": "https://blerivo.xyz",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Vestcodes/Blerivo.git"
@@ -39,6 +40,7 @@
     "android",
     "ios",
     "Blerivo.podspec",
+    "BlerivoFramework.xcframework",
     "!**/__tests__"
   ]
 }
