@@ -3,6 +3,12 @@
 React Native turbo module for the Blerivo Rust core. The TypeScript and C++ bindings and the turbo-module glue come
 from [uniffi-bindgen-react-native](https://github.com/jhugman/uniffi-bindgen-react-native) over `blerivo-ffi`.
 
+## Install
+
+```bash
+npm install react-native-blerivo@dev
+```
+
 ## Regenerating the bindings
 
 ```bash
