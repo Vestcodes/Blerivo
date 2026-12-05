@@ -3,8 +3,8 @@ name = "blerivo-flutter"
 version = "0.0.0"
 description = "Flutter bindings for blerivo-core"
 edition = "2021"
-license.workspace = true
-repository.workspace = true
+license = "Apache-2.0"
+repository = "https://github.com/Vestcodes/Blerivo"
 publish = false
 
 [lib]
@@ -12,7 +12,7 @@ name = "blerivo_flutter"
 crate-type = ["lib", "cdylib", "staticlib"]
 
 [dependencies]
-blerivo_ffi = { package = "blerivo-ffi", path = "../../../crates/ffi" }
+blerivo_ffi = { package = "blerivo-ffi", version = "0.1.0-dev.1" }
 flutter_rust_bridge = "=2.13.0"
 
 [lints.rust]
