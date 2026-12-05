@@ -4,7 +4,7 @@
     "module": "esnext",
     "moduleResolution": "bundler",
     "jsx": "react-native",
-    "lib": ["ES2022"],
+    "lib": ["ES2022", "DOM"],
     "types": [],
     "strict": true,
     "skipLibCheck": true,

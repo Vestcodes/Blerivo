@@ -4,3 +4,5 @@ rust:
 bindings:
   cpp: cpp/generated
   ts: src/generated
+wasm2:
+  ts: src/generated/web

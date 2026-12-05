@@ -14,3 +14,4 @@ ubrn generate jsi bindings --library --no-format \
   "target/release/libblerivo.$library_extension"
 cd "$package_dir"
 ubrn generate jsi turbo-module --config ubrn.config.yaml blerivo
+ubrn build wasm2 --config ubrn.config.yaml --release

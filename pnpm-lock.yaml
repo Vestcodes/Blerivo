@@ -328,6 +328,9 @@ importers:
       '@ubjs/core':
         specifier: 0.31.0-8
         version: 0.31.0-8
+      '@ubjs/wasm':
+        specifier: 0.31.0-8
+        version: 0.31.0-8(@ubjs/core@0.31.0-8)
       uniffi-bindgen-react-native:
         specifier: 0.31.0-8
         version: 0.31.0-8
@@ -2323,6 +2326,11 @@ packages:
 
   '@ubjs/core@0.31.0-8':
     resolution: {integrity: sha512-jkCckXuDkjX8PUlNRAHg5JzvqzKKZVx9Qxk3s+tVbeuycqdtQYXVdXQse/yJxY4mQjGQzl30+t4jNeDbiDrQ5A==}
+
+  '@ubjs/wasm@0.31.0-8':
+    resolution: {integrity: sha512-wCG3Kzm1/E00x/yRWWNw8yOItocz1KrWJAdkbIMHNKdmhO+nJs7YkPg6fE1q9zVjyU0KioX7QknJpyQo5e5r7A==}
+    peerDependencies:
+      '@ubjs/core': ^0.31.0-8
 
   '@ungap/structured-clone@1.4.0':
     resolution: {integrity: sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ==}
@@ -6947,6 +6955,10 @@ snapshots:
       '@types/yargs-parser': 21.0.3
 
   '@ubjs/core@0.31.0-8': {}
+
+  '@ubjs/wasm@0.31.0-8(@ubjs/core@0.31.0-8)':
+    dependencies:
+      '@ubjs/core': 0.31.0-8
 
   '@ungap/structured-clone@1.4.0': {}
 

@@ -2,3 +2,4 @@
 *.xcframework
 android/build/
 android/src/main/jniLibs/
+src/generated/web/*.wasm
